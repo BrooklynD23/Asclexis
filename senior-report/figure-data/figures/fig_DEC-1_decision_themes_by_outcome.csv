@@ -1,0 +1,34 @@
+theme,outcome,rows,theme_rows,marked_share_of_marked_rows_pct,share_wilson_lo_pct,share_wilson_hi_pct
+"Build program, agents, merges, plans and docs",marked_option,57,88,95.0,86.2995,98.285
+"Build program, agents, merges, plans and docs",another_option,3,88,95.0,86.2995,98.285
+"Build program, agents, merges, plans and docs",no_mark_or_free_text,28,88,95.0,86.2995,98.285
+"Privacy, redaction, exports, audit and backup",marked_option,61,83,88.41,78.7543,94.0065
+"Privacy, redaction, exports, audit and backup",another_option,8,83,88.41,78.7543,94.0065
+"Privacy, redaction, exports, audit and backup",no_mark_or_free_text,14,83,88.41,78.7543,94.0065
+"RSI loops, harness2 and data donation",marked_option,67,79,90.54,81.7377,95.342
+"RSI loops, harness2 and data donation",another_option,7,79,90.54,81.7377,95.342
+"RSI loops, harness2 and data donation",no_mark_or_free_text,5,79,90.54,81.7377,95.342
+"Medical-safety wording, interpretation guards, faithfulness",marked_option,63,75,95.45,87.4667,98.4422
+"Medical-safety wording, interpretation guards, faithfulness",another_option,3,75,95.45,87.4667,98.4422
+"Medical-safety wording, interpretation guards, faithfulness",no_mark_or_free_text,9,75,95.45,87.4667,98.4422
+"CI, dependencies, tests and dev tooling",marked_option,43,64,87.76,75.7556,94.2652
+"CI, dependencies, tests and dev tooling",another_option,6,64,87.76,75.7556,94.2652
+"CI, dependencies, tests and dev tooling",no_mark_or_free_text,15,64,87.76,75.7556,94.2652
+"Lab data pipeline, extraction, ranges, OCR, knowledge base",marked_option,48,60,97.96,89.3065,99.6388
+"Lab data pipeline, extraction, ranges, OCR, knowledge base",another_option,1,60,97.96,89.3065,99.6388
+"Lab data pipeline, extraction, ranges, OCR, knowledge base",no_mark_or_free_text,11,60,97.96,89.3065,99.6388
+"Product UI, copy, settings and showcase",marked_option,27,48,100.0,87.5445,100
+"Product UI, copy, settings and showcase",another_option,0,48,100.0,87.5445,100
+"Product UI, copy, settings and showcase",no_mark_or_free_text,21,48,100.0,87.5445,100
+"Database, auth, sessions and migrations",marked_option,33,41,100.0,89.573,100.0
+"Database, auth, sessions and migrations",another_option,0,41,100.0,89.573,100.0
+"Database, auth, sessions and migrations",no_mark_or_free_text,8,41,100.0,89.573,100.0
+"Models, judges, embeddings and routing",marked_option,16,29,84.21,62.4345,94.4795
+"Models, judges, embeddings and routing",another_option,3,29,84.21,62.4345,94.4795
+"Models, judges, embeddings and routing",no_mark_or_free_text,10,29,84.21,62.4345,94.4795
+"Medications, dosing, timezone and gamification",marked_option,21,25,84.0,65.3464,93.5965
+"Medications, dosing, timezone and gamification",another_option,4,25,84.0,65.3464,93.5965
+"Medications, dosing, timezone and gamification",no_mark_or_free_text,0,25,84.0,65.3464,93.5965
+"Wearables (Garmin, FIT, Apple Health)",marked_option,8,21,66.67,39.0622,86.188
+"Wearables (Garmin, FIT, Apple Health)",another_option,4,21,66.67,39.0622,86.188
+"Wearables (Garmin, FIT, Apple Health)",no_mark_or_free_text,9,21,66.67,39.0622,86.188

@@ -1,0 +1,23 @@
+repo,iso_week,week_start_monday,commits,merge_commits,claude_trailer_commits,partial_week
+Asclexis,2026-W34,2026-08-17,0,0,0,no
+Asclexis,2026-W35,2026-08-24,0,0,0,no
+Asclexis,2026-W36,2026-08-31,0,0,0,no
+Asclexis,2026-W37,2026-09-07,25,1,24,no
+Asclexis,2026-W38,2026-09-14,0,0,0,no
+Asclexis,2026-W39,2026-09-21,0,0,0,no
+Asclexis,2026-W40,2026-09-28,188,38,155,no
+Asclexis,2026-W41,2026-10-05,228,49,189,no
+Asclexis,2026-W42,2026-10-12,560,187,353,no
+Asclexis,2026-W43,2026-10-19,1149,333,724,no
+Asclexis,2026-W44,2026-10-26,206,56,137,yes (through Thu 10-29)
+SmartMatch,2026-W34,2026-08-17,26,0,17,no
+SmartMatch,2026-W35,2026-08-24,133,10,78,no
+SmartMatch,2026-W36,2026-08-31,395,101,258,no
+SmartMatch,2026-W37,2026-09-07,350,79,236,no
+SmartMatch,2026-W38,2026-09-14,186,37,135,no
+SmartMatch,2026-W39,2026-09-21,697,138,586,no
+SmartMatch,2026-W40,2026-09-28,25,8,14,no
+SmartMatch,2026-W41,2026-10-05,226,80,61,no
+SmartMatch,2026-W42,2026-10-12,71,28,43,no
+SmartMatch,2026-W43,2026-10-19,186,58,132,no
+SmartMatch,2026-W44,2026-10-26,9,2,7,yes (through Thu 10-29)

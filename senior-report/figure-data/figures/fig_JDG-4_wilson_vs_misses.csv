@@ -1,0 +1,94 @@
+metric,n,k,rate_pct,wilson_lo_pct,wilson_hi_pct,split
+recall,180,150,83.3333,77.2048,88.0688,dev split
+recall,180,151,83.8889,77.8196,88.542,dev split
+recall,180,152,84.4444,78.4364,89.013,dev split
+recall,180,153,85.0,79.0555,89.4818,dev split
+recall,180,154,85.5556,79.677,89.9482,dev split
+recall,180,155,86.1111,80.3008,90.4123,dev split
+recall,180,156,86.6667,80.9273,90.8737,dev split
+recall,180,157,87.2222,81.5564,91.3325,dev split
+recall,180,158,87.7778,82.1883,91.7885,dev split
+recall,180,159,88.3333,82.8232,92.2414,dev split
+recall,180,160,88.8889,83.4613,92.6912,dev split
+recall,180,161,89.4444,84.1028,93.1377,dev split
+recall,180,162,90.0,84.7478,93.5806,dev split
+recall,180,163,90.5556,85.3966,94.0196,dev split
+recall,180,164,91.1111,86.0496,94.4545,dev split
+recall,180,165,91.6667,86.707,94.885,dev split
+recall,180,166,92.2222,87.3693,95.3107,dev split
+recall,180,167,92.7778,88.0368,95.731,dev split
+recall,180,168,93.3333,88.7101,96.1456,dev split
+recall,180,169,93.8889,89.3899,96.5537,dev split
+recall,180,170,94.4444,90.0768,96.9547,dev split
+recall,180,171,95.0,90.7719,97.3475,dev split
+recall,180,172,95.5556,91.4763,97.731,dev split
+recall,180,173,96.1111,92.1915,98.1037,dev split
+recall,180,174,96.6667,92.9196,98.4635,dev split
+recall,180,175,97.2222,93.6632,98.8078,dev split
+recall,180,176,97.7778,94.4264,99.1325,dev split
+recall,180,177,98.3333,95.2152,99.4316,dev split
+recall,180,178,98.8889,96.0399,99.6948,dev split
+recall,180,179,99.4444,96.9207,99.9019,dev split
+recall,180,180,100.0,97.9105,100.0,dev split
+false_block,175,0,0.0,0.0,2.148,dev split
+false_block,175,1,0.5714,0.1009,3.1653,dev split
+false_block,175,2,1.1429,0.314,4.0706,dev split
+false_block,175,3,1.7143,0.5847,4.9182,dev split
+false_block,175,4,2.2857,0.8924,5.7288,dev split
+false_block,175,5,2.8571,1.2264,6.5131,dev split
+false_block,175,6,3.4286,1.5806,7.2772,dev split
+false_block,175,7,4.0,1.9509,8.0252,dev split
+false_block,175,8,4.5714,2.3343,8.7601,dev split
+false_block,175,9,5.1429,2.729,9.4838,dev split
+false_block,175,10,5.7143,3.1332,10.1979,dev split
+false_block,175,11,6.2857,3.5458,10.9036,dev split
+false_block,175,12,6.8571,3.9658,11.6019,dev split
+false_block,175,13,7.4286,4.3924,12.2936,dev split
+false_block,175,14,8.0,4.825,12.9793,dev split
+false_block,175,15,8.5714,5.2631,13.6595,dev split
+false_block,175,16,9.1429,5.7062,14.3348,dev split
+false_block,175,17,9.7143,6.1538,15.0054,dev split
+false_block,175,18,10.2857,6.6057,15.6718,dev split
+false_block,175,19,10.8571,7.0616,16.3343,dev split
+false_block,175,20,11.4286,7.5211,16.993,dev split
+false_block,175,21,12.0,7.9842,17.6483,dev split
+false_block,175,22,12.5714,8.4505,18.3003,dev split
+false_block,175,23,13.1429,8.9199,18.9492,dev split
+false_block,175,24,13.7143,9.3922,19.5952,dev split
+false_block,175,25,14.2857,9.8673,20.2384,dev split
+false_block,175,26,14.8571,10.345,20.879,dev split
+false_block,175,27,15.4286,10.8253,21.517,dev split
+false_block,175,28,16.0,11.3079,22.1527,dev split
+false_block,175,29,16.5714,11.7929,22.786,dev split
+false_block,175,30,17.1429,12.2801,23.4171,dev split
+false_block,200,0,0.0,0.0,1.8845,planned sealed set (200 must-allow)
+false_block,200,1,0.5,0.0883,2.7774,planned sealed set (200 must-allow)
+false_block,200,2,1.0,0.2747,3.5722,planned sealed set (200 must-allow)
+false_block,200,3,1.5,0.5114,4.3166,planned sealed set (200 must-allow)
+false_block,200,4,2.0,0.7804,5.0287,planned sealed set (200 must-allow)
+false_block,200,5,2.5,1.0725,5.7178,planned sealed set (200 must-allow)
+false_block,200,6,3.0,1.382,6.3894,planned sealed set (200 must-allow)
+false_block,200,7,3.5,1.7056,7.0471,planned sealed set (200 must-allow)
+false_block,200,8,4.0,2.0406,7.6932,planned sealed set (200 must-allow)
+false_block,200,9,4.5,2.3853,8.3297,planned sealed set (200 must-allow)
+false_block,200,10,5.0,2.7383,8.9578,planned sealed set (200 must-allow)
+false_block,200,11,5.5,3.0985,9.5787,planned sealed set (200 must-allow)
+false_block,200,12,6.0,3.4652,10.1932,planned sealed set (200 must-allow)
+false_block,200,13,6.5,3.8376,10.8019,planned sealed set (200 must-allow)
+false_block,200,14,7.0,4.2152,11.4055,planned sealed set (200 must-allow)
+false_block,200,15,7.5,4.5975,12.0044,planned sealed set (200 must-allow)
+false_block,200,16,8.0,4.9841,12.5989,planned sealed set (200 must-allow)
+false_block,200,17,8.5,5.3746,13.1896,planned sealed set (200 must-allow)
+false_block,200,18,9.0,5.7687,13.7766,planned sealed set (200 must-allow)
+false_block,200,19,9.5,6.1663,14.3602,planned sealed set (200 must-allow)
+false_block,200,20,10.0,6.567,14.9406,planned sealed set (200 must-allow)
+false_block,200,21,10.5,6.9707,15.518,planned sealed set (200 must-allow)
+false_block,200,22,11.0,7.3772,16.0927,planned sealed set (200 must-allow)
+false_block,200,23,11.5,7.7864,16.6647,planned sealed set (200 must-allow)
+false_block,200,24,12.0,8.198,17.2343,planned sealed set (200 must-allow)
+false_block,200,25,12.5,8.612,17.8014,planned sealed set (200 must-allow)
+false_block,200,26,13.0,9.0282,18.3664,planned sealed set (200 must-allow)
+false_block,200,27,13.5,9.4466,18.9291,planned sealed set (200 must-allow)
+false_block,200,28,14.0,9.867,19.4899,planned sealed set (200 must-allow)
+false_block,200,29,14.5,10.2894,20.0487,planned sealed set (200 must-allow)
+false_block,200,30,15.0,10.7136,20.6056,planned sealed set (200 must-allow)

@@ -1,0 +1,12 @@
+phase,log_start_s_script_clock,first_request_t_rel_s,last_request_end_t_rel_s,n_requests
+setup,,0.0,0.333,10
+B1 cold load,4.5,4.4,58.654,3372
+S1 matching Northline,58.9,58.655,279.65,7114
+B6 CSV,279.9,279.739,369.563,185
+B2 refresh load,369.8,370.436,467.375,3104
+B3 run Northline,467.6,467.375,477.491,917
+B4 asking,477.7,477.522,487.389,170
+B5 refresh + refresh-all,487.6,487.401,500.251,240
+S2 matching Harbor,500.5,500.253,602.494,3061
+B3 run Harbor,602.7,602.495,612.973,920
+final,613.2,612.974,613.887,10

@@ -1,0 +1,15 @@
+phase,name,status[:code],observed,expected,verdict,expected_basis
+B1 cold load,GET current,401:exercise_workspace_required,150,150,match,inferred: one pre-entry GET per student (doc: students enter team after page load)
+B1 cold load,POST results probe,409:exercise_round_two_locked,6,6,match,doc: one Harbor press per team before Northline
+S1 matching Northline,GET compare,404:exercise_setting_unknown,169,,,
+S1 matching Northline,PUT settings,409:exercise_too_many_settings,140,,,
+B3 run Northline,POST results,201,6,6,match,doc: per team exactly 1 x 201
+B3 run Northline,POST results,409:exercise_results_already_run,144,144,match,doc: rest 409 (students - 6 teams)
+B4 asking,POST asking-choice,200,6,6,match,doc: per team 1 x 200
+B4 asking,POST asking-choice,409:exercise_asking_already_chosen,144,144,match,"doc: per team 1 x 200, rest 409 (students - 6)"
+B4 asking,POST results probe,409:exercise_ask_first,6,6,match,"doc: Harbor press before refresh, one per team"
+B5 refresh + refresh-all,POST refresh,409:exercise_already_refreshed,73,,,
+S2 matching Harbor,GET compare,404:exercise_setting_unknown,44,,,
+S2 matching Harbor,PUT settings,409:exercise_too_many_settings,46,,,
+B3 run Harbor,POST results,201,6,6,match,doc: per team exactly 1 x 201
+B3 run Harbor,POST results,409:exercise_results_already_run,144,144,match,doc: rest 409 (students - 6 teams)

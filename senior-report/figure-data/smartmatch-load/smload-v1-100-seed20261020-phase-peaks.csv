@@ -1,0 +1,11 @@
+phase,n_samples,peak_api_cpu,peak_api_rss_mb,peak_web_cpu,peak_web_rss_mb,peak_loadgen_cpu,peak_loadgen_rss_mb,peak_host_load1,peak_db_total,peak_db_active,peak_db_idle,peak_db_idle_tx,peak_db_advisory_waiters,mean_api_cpu
+B1 cold load,30,52.8,187,63.8,147,28.9,200,0.35,8,1,8,1,0,11.2
+S1 matching Northline,222,50.9,298,17.0,143,11.0,202,0.36,10,1,10,3,0,18.1
+B6 CSV,87,20.0,275,1.0,143,2.0,202,0.07,10,0,10,0,0,1.2
+B2 refresh load,47,45.9,275,70.9,148,34.9,203,0.25,10,0,10,2,0,5.8
+B3 run Northline,10,55.9,276,5.0,148,13.0,204,0.26,12,0,12,5,0,39.5
+B4 asking,10,43.9,276,2.0,148,6.0,204,0.24,12,1,12,1,0,9.7
+B5 refresh + refresh-all,13,41.9,278,2.0,148,5.0,204,0.31,12,0,12,1,0,10.0
+S2 matching Harbor,101,54.9,293,11.0,150,9.0,204,0.59,12,1,12,3,0,18.3
+B3 run Harbor,11,102.9,299,3.0,150,10.0,205,0.59,20,1,20,5,0,46.4
+final,1,12.0,299,1.0,150,1.0,205,0.59,20,0,20,0,0,12.0

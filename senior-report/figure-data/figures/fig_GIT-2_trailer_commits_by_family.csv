@@ -1,0 +1,85 @@
+month,model_family,commits_naming_family
+2025-12,Opus,0
+2025-12,Sonnet,0
+2025-12,Haiku,0
+2025-12,Fable,0
+2025-12,Claude (no model),0
+2025-12,Cursor,0
+2025-12,Devin,0
+2026-01,Opus,10
+2026-01,Sonnet,0
+2026-01,Haiku,0
+2026-01,Fable,0
+2026-01,Claude (no model),0
+2026-01,Cursor,0
+2026-01,Devin,0
+2026-02,Opus,8
+2026-02,Sonnet,0
+2026-02,Haiku,9
+2026-02,Fable,0
+2026-02,Claude (no model),0
+2026-02,Cursor,1
+2026-02,Devin,0
+2026-03,Opus,1
+2026-03,Sonnet,0
+2026-03,Haiku,0
+2026-03,Fable,0
+2026-03,Claude (no model),0
+2026-03,Cursor,0
+2026-03,Devin,0
+2026-04,Opus,0
+2026-04,Sonnet,0
+2026-04,Haiku,0
+2026-04,Fable,0
+2026-04,Claude (no model),0
+2026-04,Cursor,0
+2026-04,Devin,0
+2026-05,Opus,0
+2026-05,Sonnet,0
+2026-05,Haiku,0
+2026-05,Fable,0
+2026-05,Claude (no model),0
+2026-05,Cursor,0
+2026-05,Devin,0
+2026-06,Opus,6
+2026-06,Sonnet,2
+2026-06,Haiku,0
+2026-06,Fable,0
+2026-06,Claude (no model),19
+2026-06,Cursor,0
+2026-06,Devin,0
+2026-07,Opus,39
+2026-07,Sonnet,10
+2026-07,Haiku,0
+2026-07,Fable,107
+2026-07,Claude (no model),0
+2026-07,Cursor,0
+2026-07,Devin,0
+2026-08,Opus,16
+2026-08,Sonnet,0
+2026-08,Haiku,0
+2026-08,Fable,0
+2026-08,Claude (no model),0
+2026-08,Cursor,0
+2026-08,Devin,0
+2026-09,Opus,58
+2026-09,Sonnet,0
+2026-09,Haiku,0
+2026-09,Fable,0
+2026-09,Claude (no model),0
+2026-09,Cursor,0
+2026-09,Devin,0
+2026-10,Opus,1077
+2026-10,Sonnet,228
+2026-10,Haiku,279
+2026-10,Fable,0
+2026-10,Claude (no model),0
+2026-10,Cursor,8
+2026-10,Devin,2
+2026-11,Opus,278
+2026-11,Sonnet,526
+2026-11,Haiku,0
+2026-11,Fable,0
+2026-11,Claude (no model),0
+2026-11,Cursor,0
+2026-11,Devin,1

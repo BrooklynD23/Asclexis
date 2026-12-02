@@ -1,0 +1,29 @@
+endpoint,pending_items,stat,seconds
+"GET /api/health (no auth, no DB)",0,min,0.0028
+"GET /api/health (no auth, no DB)",0,p50,0.0036
+"GET /api/health (no auth, no DB)",0,p95,0.0053
+"GET /api/health (no auth, no DB)",0,max,0.0111
+GET /v1/me,0,min,0.0082
+GET /v1/me,0,p50,0.0118
+GET /v1/me,0,p95,0.0163
+GET /v1/me,0,max,0.0243
+GET /v1/units/{unit}/metrics (6 metrics),0,min,0.0097
+GET /v1/units/{unit}/metrics (6 metrics),0,p50,0.0169
+GET /v1/units/{unit}/metrics (6 metrics),0,p95,0.0248
+GET /v1/units/{unit}/metrics (6 metrics),0,max,0.0390
+drill-down pending_review_items,0,min,0.0085
+drill-down pending_review_items,0,p50,0.0181
+drill-down pending_review_items,0,p95,0.0387
+drill-down pending_review_items,0,max,0.1182
+drill-down pipeline_matched (unknown metric; no DB work),0,min,0.0082
+drill-down pipeline_matched (unknown metric; no DB work),0,p50,0.0137
+drill-down pipeline_matched (unknown metric; no DB work),0,p95,0.0280
+drill-down pipeline_matched (unknown metric; no DB work),0,max,0.0652
+GET /v1/units/{unit}/metrics (6 metrics),5000,min,0.0368
+GET /v1/units/{unit}/metrics (6 metrics),5000,p50,0.0430
+GET /v1/units/{unit}/metrics (6 metrics),5000,p95,0.0911
+GET /v1/units/{unit}/metrics (6 metrics),5000,max,0.1070
+drill-down pending_review_items,5000,min,0.0409
+drill-down pending_review_items,5000,p50,0.0778
+drill-down pending_review_items,5000,p95,0.1208
+drill-down pending_review_items,5000,max,0.1256

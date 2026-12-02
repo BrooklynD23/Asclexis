@@ -1,0 +1,7 @@
+run,split,threshold_margin,k,n,rate_pct,wilson_lo_pct,wilson_hi_pct
+seed 0,calibration,-7.651,15,300,5.0,3.0532,8.0847
+seed 0,development,-7.651,45,175,25.7143,19.8092,32.6627
+seed 1,calibration,-7.632,15,300,5.0,3.0532,8.0847
+seed 1,development,-7.632,45,175,25.7143,19.8092,32.6627
+seed 2,calibration,-7.626,15,300,5.0,3.0532,8.0847
+seed 2,development,-7.626,52,175,29.7143,23.4381,36.8619

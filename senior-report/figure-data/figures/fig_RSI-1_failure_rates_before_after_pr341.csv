@@ -1,0 +1,9 @@
+metric,baseline,side,cut_utc,k,n,rate_pct,wilson_lo_pct,wilson_hi_pct
+tool_failure,all_rows,before,2026-10-24T10:21:51Z,135,6302,2.1422,1.8128,2.5299
+no_such_file,all_rows,before,2026-10-24T10:21:51Z,15,6302,0.238,0.1443,0.3924
+tool_failure,all_rows,after,2026-10-24T10:21:51Z,148,7957,1.86,1.5855,2.1809
+no_such_file,all_rows,after,2026-10-24T10:21:51Z,45,7957,0.5655,0.4229,0.7558
+tool_failure,post_classifier,before,2026-10-24T10:21:51Z,80,4322,1.851,1.4898,2.2977
+no_such_file,post_classifier,before,2026-10-24T10:21:51Z,15,4322,0.3471,0.2104,0.5719
+tool_failure,post_classifier,after,2026-10-24T10:21:51Z,148,7957,1.86,1.5855,2.1809
+no_such_file,post_classifier,after,2026-10-24T10:21:51Z,45,7957,0.5655,0.4229,0.7558

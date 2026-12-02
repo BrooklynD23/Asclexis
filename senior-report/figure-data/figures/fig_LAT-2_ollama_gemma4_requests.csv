@@ -1,0 +1,46 @@
+section,kind,case,load_ms,prompt_eval_count,prompt_eval_ms,eval_count,eval_ms,total_ms,model_state,at_1024_cap,decode_tok_per_s,answer_chars
+"raw runs (step 4, 3 repeats)",cold,c,6797,3585,1202,508,2777,10809,cold,0,182.93,
+"raw runs (step 4, 3 repeats)",same,c,1,3585,49,510,2848,2926,warm,0,179.07,
+"raw runs (step 4, 3 repeats)",cold,a,7393,2476,891,1024,5846,14159,cold,1,175.16,
+"raw runs (step 4, 3 repeats)",same,a,1,2476,88,1024,5748,5873,warm,1,178.15,
+"raw runs (step 4, 3 repeats)",cold_before_new,c,7104,3585,1144,511,2919,11210,cold,0,175.06,
+"raw runs (step 4, 3 repeats)",new_question,c2,1,2532,584,1016,5888,6646,warm,0,172.55,
+"raw runs (step 4, 3 repeats)",cold_before_a2,a,7415,2476,876,1024,5520,13841,cold,1,185.51,
+"raw runs (step 4, 3 repeats)",new_analyte,a2,1,2221,527,1024,5518,6170,warm,1,185.57,
+"raw runs (step 4, 3 repeats)",cold,c,7693,3585,1163,511,2876,11772,cold,0,177.68,
+"raw runs (step 4, 3 repeats)",same,c,1,3585,48,509,2854,2939,warm,0,178.35,
+"raw runs (step 4, 3 repeats)",cold,a,7096,2476,859,1024,5500,13490,cold,1,186.18,
+"raw runs (step 4, 3 repeats)",same,a,1,2476,109,1024,5771,5920,warm,1,177.44,
+"raw runs (step 4, 3 repeats)",cold_before_new,c,7168,3585,1204,509,2958,11362,cold,0,172.08,
+"raw runs (step 4, 3 repeats)",new_question,c2,1,2532,590,1010,5786,6566,warm,0,174.56,
+"raw runs (step 4, 3 repeats)",cold_before_a2,a,7138,2476,844,1024,5310,13330,cold,1,192.84,
+"raw runs (step 4, 3 repeats)",new_analyte,a2,1,2221,523,1024,5487,6136,warm,1,186.62,
+"raw runs (step 4, 3 repeats)",cold,c,7088,3585,1106,510,3022,11246,cold,0,168.76,
+"raw runs (step 4, 3 repeats)",same,c,1,3585,37,510,2961,3029,warm,0,172.24,
+"raw runs (step 4, 3 repeats)",cold,a,7348,2476,913,1024,5654,13943,cold,1,181.11,
+"raw runs (step 4, 3 repeats)",same,a,1,2476,134,1024,5350,5511,warm,1,191.4,
+"raw runs (step 4, 3 repeats)",cold_before_new,c,7407,3585,1187,510,2986,11626,cold,0,170.8,
+"raw runs (step 4, 3 repeats)",new_question,c2,1,2532,577,1024,5435,6163,warm,1,188.41,
+"raw runs (step 4, 3 repeats)",cold_before_a2,a,7383,2476,949,1024,5310,13676,cold,1,192.84,
+"raw runs (step 4, 3 repeats)",new_analyte,a2,1,2221,525,1024,5400,6035,warm,1,189.63,
+"raw runs (step 4, 3 repeats)",warm_before_expiry,c,1,3585,772,508,3087,4041,warm,0,164.56,
+"raw runs (step 4, 3 repeats)",after_expiry,c,7423,3585,1106,510,2837,11408,cold,0,179.77,
+"raw runs (step 4, 3 repeats)",warm_before_expiry,c,1,3585,36,508,2972,3038,warm,0,170.93,
+"raw runs (step 4, 3 repeats)",after_expiry,c,7195,3585,1117,511,2955,11308,cold,0,172.93,
+"raw runs (step 4, 3 repeats)",warm_before_expiry,c,1,3585,52,509,2789,2873,warm,0,182.5,
+"raw runs (step 4, 3 repeats)",after_expiry,c,7712,3585,1143,511,3194,12084,cold,0,159.99,
+cold after load (extra.py),cold_after_load,c2,7141,2532,847,914,,,cold,0,,641
+cold after load (extra.py),cold_after_load,a2,6922,2221,803,1024,,,cold,1,,520
+cold after load (extra.py),cold_after_load,c2,8587,2532,893,1024,,,cold,1,,572
+cold after load (extra.py),cold_after_load,a2,7406,2221,834,1024,,,cold,1,,0
+cold after load (extra.py),cold_after_load,c2,7155,2532,857,836,,,cold,0,,765
+cold after load (extra.py),cold_after_load,a2,7118,2221,819,1024,,,cold,1,,0
+"warm, no shared prefix (extra2.py)",warm_noprefix,c,1,3585,840,511,,,warm,0,,0
+"warm, no shared prefix (extra2.py)",warm_noprefix,c2,1,2532,582,1024,,,warm,1,,456
+"warm, no shared prefix (extra2.py)",warm_noprefix,a2,1,2221,538,1024,,,warm,1,,746
+"warm, no shared prefix (extra2.py)",warm_noprefix,c,1,3585,833,508,,,warm,0,,0
+"warm, no shared prefix (extra2.py)",warm_noprefix,c2,1,2532,575,975,,,warm,0,,615
+"warm, no shared prefix (extra2.py)",warm_noprefix,a2,1,2221,517,1024,,,warm,1,,99
+"warm, no shared prefix (extra2.py)",warm_noprefix,c,1,3585,829,509,,,warm,0,,0
+"warm, no shared prefix (extra2.py)",warm_noprefix,c2,1,2532,578,924,,,warm,0,,547
+"warm, no shared prefix (extra2.py)",warm_noprefix,a2,1,2221,520,1024,,,warm,1,,783

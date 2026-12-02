@@ -1,0 +1,132 @@
+phase,name,method,n,p50_s,p90_s,p95_s,p99_s,max_s,unexpected,status_mix
+setup,POST instructor login,POST,1,0.2366,0.2366,0.2366,0.2366,0.2366,0,200=1
+setup,POST reset,POST,6,0.0084,0.0288,0.0288,0.0288,0.0288,0,200=6
+setup,POST lock,POST,2,0.0063,0.0095,0.0095,0.0095,0.0095,0,200=2
+setup,GET team codes,GET,1,0.0038,0.0038,0.0038,0.0038,0.0038,0,200=1
+B1 cold load,page_load,PAGE,150,0.0826,0.1851,0.3478,0.4061,0.4081,0,200=150
+B1 cold load,POST workspaces,POST,150,0.0135,0.0409,0.0735,0.1273,0.1288,0,200=150
+B1 cold load,GET events,GET,300,0.0143,0.0365,0.0705,0.0873,0.1001,0,200=300
+B1 cold load,GET list,GET,156,0.0146,0.0364,0.0697,0.0952,0.1035,0,200=156
+B1 cold load,GET settings,GET,150,0.0116,0.0319,0.0619,0.0809,0.0858,0,200=150
+B1 cold load,asset,GET,1950,0.0084,0.0218,0.0292,0.0417,0.0733,0,200=1950
+B1 cold load,GET current,GET,300,0.0045,0.0157,0.024,0.0542,0.0771,0,200=150|401:exercise_workspace_required=150
+B1 cold load,GET instructor workspaces,GET,5,0.0079,0.0148,0.0148,0.0148,0.0148,0,200=5
+B1 cold load,GET instructor detail,GET,1,0.0134,0.0134,0.0134,0.0134,0.0134,0,200=1
+B1 cold load,canary GET current,GET,54,0.0067,0.0089,0.0126,0.0266,0.0266,0,200=54
+B1 cold load,GET /v1/exercise,GET,150,0.0026,0.0086,0.0124,0.0439,0.0529,0,200=150
+B1 cold load,POST results probe,POST,6,0.0051,0.0068,0.0068,0.0068,0.0068,0,409:exercise_round_two_locked=6
+S1 matching Northline,page_load,PAGE,113,0.0587,0.1047,0.1267,0.1498,0.4385,0,200=113
+S1 matching Northline,GET list,GET,2052,0.0273,0.0589,0.1046,0.2055,0.3889,0,200=2052
+S1 matching Northline,PUT settings,PUT,237,0.0115,0.0453,0.0992,0.1823,0.3144,0,200=97|409:exercise_too_many_settings=140
+S1 matching Northline,GET compare,GET,201,0.0135,0.0473,0.0652,0.1824,0.2287,0,200=32|404:exercise_setting_unknown=169
+S1 matching Northline,GET instructor detail,GET,10,0.0328,0.0432,0.061,0.061,0.061,0,200=10
+S1 matching Northline,GET settings,GET,2202,0.0108,0.0302,0.0446,0.1402,0.3709,0,200=2202
+S1 matching Northline,GET events,GET,283,0.0118,0.0286,0.0436,0.068,0.1437,0,200=283
+S1 matching Northline,canary GET current,GET,218,0.0061,0.0198,0.0346,0.1339,0.1811,0,200=218
+S1 matching Northline,GET list.csv,GET,88,0.0083,0.0247,0.0292,0.0783,0.0783,0,200=88
+S1 matching Northline,GET current,GET,113,0.0049,0.0189,0.0244,0.03,0.0379,0,200=113
+S1 matching Northline,GET instructor workspaces,GET,15,0.0073,0.0168,0.0234,0.0234,0.0234,0,200=15
+S1 matching Northline,asset,GET,1469,0.007,0.0196,0.0231,0.0344,0.0649,0,200=1469
+S1 matching Northline,GET /v1/exercise,GET,113,0.0024,0.0088,0.0133,0.0359,0.0429,0,200=113
+B6 CSV,GET instructor detail,GET,2,0.0346,0.0423,0.0423,0.0423,0.0423,0,200=2
+B6 CSV,GET list.csv,GET,87,0.0096,0.012,0.0127,0.024,0.024,0,200=87
+B6 CSV,GET instructor workspaces,GET,6,0.0083,0.0124,0.0124,0.0124,0.0124,0,200=6
+B6 CSV,canary GET current,GET,90,0.0067,0.0082,0.009,0.01,0.01,0,200=90
+B2 refresh load,page_load,PAGE,150,0.0709,0.1485,0.1754,0.22,0.2288,0,200=150
+B2 refresh load,GET events,GET,300,0.0176,0.0391,0.0517,0.0613,0.0741,0,200=300
+B2 refresh load,GET settings,GET,150,0.0115,0.0321,0.0473,0.0656,0.0764,0,200=150
+B2 refresh load,GET list,GET,150,0.012,0.0368,0.0456,0.0605,0.0608,0,200=150
+B2 refresh load,GET instructor detail,GET,1,0.0315,0.0315,0.0315,0.0315,0.0315,0,200=1
+B2 refresh load,asset,GET,1950,0.0085,0.0237,0.029,0.042,0.0653,0,200=1950
+B2 refresh load,GET current,GET,150,0.0066,0.0194,0.0261,0.0407,0.0417,0,200=150
+B2 refresh load,GET /v1/exercise,GET,150,0.0028,0.0085,0.0125,0.0223,0.0272,0,200=150
+B2 refresh load,canary GET current,GET,97,0.007,0.0089,0.0105,0.021,0.021,0,200=97
+B2 refresh load,GET instructor workspaces,GET,6,0.0077,0.0089,0.0089,0.0089,0.0089,0,200=6
+B3 run Northline,GET asking-choice,GET,150,0.0509,0.1346,0.2953,0.3539,0.3805,0,200=150
+B3 run Northline,POST results,POST,150,0.033,0.1328,0.283,0.3446,0.3522,0,201=6|409:exercise_results_already_run=144
+B3 run Northline,GET events,GET,150,0.0492,0.1363,0.2735,0.3439,0.344,0,200=150
+B3 run Northline,GET list,GET,150,0.0338,0.1243,0.2312,0.3358,0.3417,0,200=150
+B3 run Northline,GET settings,GET,150,0.0373,0.1086,0.1824,0.3039,0.328,0,200=150
+B3 run Northline,canary GET current,GET,9,0.0227,0.1657,0.1657,0.1657,0.1657,0,200=9
+B3 run Northline,GET results,GET,150,0.0138,0.1071,0.1574,0.3286,0.3636,0,200=150
+B3 run Northline,GET instructor detail,GET,6,0.0356,0.0367,0.0367,0.0367,0.0367,0,200=6
+B3 run Northline,POST unlock,POST,1,0.0112,0.0112,0.0112,0.0112,0.0112,0,200=1
+B3 run Northline,GET instructor workspaces,GET,1,0.0055,0.0055,0.0055,0.0055,0.0055,0,200=1
+B4 asking,GET instructor detail,GET,1,0.0446,0.0446,0.0446,0.0446,0.0446,0,200=1
+B4 asking,canary GET current,GET,10,0.0069,0.0108,0.017,0.017,0.017,0,200=10
+B4 asking,POST asking-choice,POST,150,0.0097,0.0153,0.0166,0.0186,0.0227,0,200=6|409:exercise_asking_already_chosen=144
+B4 asking,POST unlock,POST,1,0.0082,0.0082,0.0082,0.0082,0.0082,0,200=1
+B4 asking,POST results probe,POST,6,0.0072,0.0075,0.0075,0.0075,0.0075,0,409:exercise_ask_first=6
+B4 asking,POST lock,POST,1,0.0071,0.0071,0.0071,0.0071,0.0071,0,200=1
+B4 asking,GET instructor workspaces,GET,1,0.0068,0.0068,0.0068,0.0068,0.0068,0,200=1
+B5 refresh + refresh-all,GET asking-choice,GET,150,0.0169,0.2502,0.2857,0.3687,0.3905,0,200=150
+B5 refresh + refresh-all,canary GET current,GET,13,0.0064,0.0144,0.1458,0.1458,0.1458,0,200=13
+B5 refresh + refresh-all,POST refresh-all,POST,1,0.1128,0.1128,0.1128,0.1128,0.1128,0,200=1
+B5 refresh + refresh-all,POST refresh,POST,75,0.0074,0.013,0.0198,0.0362,0.0362,0,200=2|409:exercise_already_refreshed=73
+B5 refresh + refresh-all,GET instructor workspaces,GET,1,0.0098,0.0098,0.0098,0.0098,0.0098,0,200=1
+S2 matching Harbor,GET instructor workspaces,GET,6,0.0078,0.2193,0.2193,0.2193,0.2193,0,200=6
+S2 matching Harbor,page_load,PAGE,45,0.0659,0.1375,0.1522,0.2812,0.2812,0,200=45
+S2 matching Harbor,PUT settings,PUT,109,0.0146,0.0554,0.1334,0.2259,0.2549,0,200=63|409:exercise_too_many_settings=46
+S2 matching Harbor,GET list,GET,865,0.032,0.0698,0.1137,0.2318,0.3115,0,200=865
+S2 matching Harbor,GET compare,GET,79,0.0203,0.063,0.0694,0.1097,0.1097,0,200=35|404:exercise_setting_unknown=44
+S2 matching Harbor,GET instructor detail,GET,7,0.0597,0.0639,0.0639,0.0639,0.0639,0,200=7
+S2 matching Harbor,GET settings,GET,1015,0.0115,0.0315,0.0459,0.1248,0.2401,0,200=1015
+S2 matching Harbor,canary GET current,GET,100,0.0074,0.0219,0.0442,0.1517,0.167,0,200=100
+S2 matching Harbor,GET current,GET,45,0.0059,0.0339,0.0403,0.0607,0.0607,0,200=45
+S2 matching Harbor,GET list.csv,GET,48,0.0097,0.0301,0.0389,0.2001,0.2001,0,200=48
+S2 matching Harbor,GET events,GET,112,0.0129,0.0361,0.0385,0.0669,0.0677,0,200=112
+S2 matching Harbor,asset,GET,585,0.0073,0.0191,0.0211,0.027,0.0325,0,200=585
+S2 matching Harbor,GET /v1/exercise,GET,45,0.0026,0.0088,0.0165,0.0263,0.0263,0,200=45
+B3 run Harbor,POST results,POST,150,0.0283,0.0986,0.1483,0.2476,0.3182,0,201=6|409:exercise_results_already_run=144
+B3 run Harbor,GET asking-choice,GET,150,0.046,0.0857,0.1015,0.14,0.2076,0,200=150
+B3 run Harbor,GET events,GET,150,0.0442,0.0815,0.0978,0.1365,0.2009,0,200=150
+B3 run Harbor,GET list,GET,150,0.0336,0.0766,0.0954,0.1334,0.1999,0,200=150
+B3 run Harbor,canary GET current,GET,11,0.016,0.0347,0.0825,0.0825,0.0825,0,200=11
+B3 run Harbor,GET settings,GET,150,0.0324,0.0616,0.0816,0.1073,0.1975,0,200=150
+B3 run Harbor,GET instructor detail,GET,7,0.0615,0.0737,0.0737,0.0737,0.0737,0,200=7
+B3 run Harbor,GET results,GET,150,0.016,0.0575,0.0652,0.0861,0.1417,0,200=150
+B3 run Harbor,GET instructor workspaces,GET,1,0.0245,0.0245,0.0245,0.0245,0.0245,0,200=1
+B3 run Harbor,POST unlock,POST,1,0.0077,0.0077,0.0077,0.0077,0.0077,0,200=1
+final,POST reset,POST,6,0.009,0.0136,0.0136,0.0136,0.0136,0,200=6
+final,POST lock,POST,2,0.0072,0.0075,0.0075,0.0075,0.0075,0,200=2
+final,GET instructor workspaces,GET,1,0.0055,0.0055,0.0055,0.0055,0.0055,0,200=1
+final,GET team codes,GET,1,0.0032,0.0032,0.0032,0.0032,0.0032,0,200=1
+ALL,GET /v1/exercise,GET,458,0.0026,0.0088,0.0131,0.0272,0.0529,0,200=458
+ALL,GET asking-choice,GET,450,0.0391,0.131,0.2536,0.3486,0.3905,0,200=450
+ALL,GET compare,GET,280,0.0148,0.0485,0.0669,0.1824,0.2287,0,200=67|404:exercise_setting_unknown=213
+ALL,GET current,GET,608,0.0052,0.019,0.0262,0.0497,0.0771,0,200=458|401:exercise_workspace_required=150
+ALL,GET events,GET,1295,0.0185,0.0588,0.0768,0.1608,0.344,0,200=1295
+ALL,GET instructor detail,GET,35,0.0423,0.0632,0.0683,0.0737,0.0737,0,200=35
+ALL,GET instructor workspaces,GET,43,0.0078,0.0168,0.0245,0.2193,0.2193,0,200=43
+ALL,GET list,GET,3523,0.0286,0.0633,0.1008,0.2183,0.3889,0,200=3523
+ALL,GET list.csv,GET,223,0.0093,0.0215,0.0263,0.047,0.2001,0,200=223
+ALL,GET results,GET,300,0.0155,0.0648,0.1309,0.1786,0.3636,0,200=300
+ALL,GET settings,GET,3817,0.0114,0.0373,0.0566,0.1416,0.3709,0,200=3817
+ALL,GET team codes,GET,2,0.0032,0.0038,0.0038,0.0038,0.0038,0,200=2
+ALL,POST asking-choice,POST,150,0.0097,0.0153,0.0166,0.0186,0.0227,0,200=6|409:exercise_asking_already_chosen=144
+ALL,POST instructor login,POST,1,0.2366,0.2366,0.2366,0.2366,0.2366,0,200=1
+ALL,POST lock,POST,5,0.0072,0.0095,0.0095,0.0095,0.0095,0,200=5
+ALL,POST refresh,POST,75,0.0074,0.013,0.0198,0.0362,0.0362,0,200=2|409:exercise_already_refreshed=73
+ALL,POST refresh-all,POST,1,0.1128,0.1128,0.1128,0.1128,0.1128,0,200=1
+ALL,POST reset,POST,12,0.009,0.0139,0.0288,0.0288,0.0288,0,200=12
+ALL,POST results,POST,300,0.0302,0.1054,0.2091,0.3267,0.3522,0,201=12|409:exercise_results_already_run=288
+ALL,POST results probe,POST,12,0.0066,0.0075,0.0075,0.0075,0.0075,0,409:exercise_ask_first=6|409:exercise_round_two_locked=6
+ALL,POST unlock,POST,3,0.0082,0.0112,0.0112,0.0112,0.0112,0,200=3
+ALL,POST workspaces,POST,150,0.0135,0.0409,0.0735,0.1273,0.1288,0,200=150
+ALL,PUT settings,PUT,346,0.0122,0.051,0.1076,0.2259,0.3144,0,200=160|409:exercise_too_many_settings=186
+ALL,asset,GET,5954,0.008,0.0212,0.0267,0.0407,0.0733,0,200=5954
+ALL,canary GET current,GET,602,0.0068,0.0162,0.0266,0.1339,0.1811,0,200=602
+ALL,page_load,PAGE,458,0.0703,0.1566,0.1865,0.4027,0.4385,0,200=458
+setup,*ALL REQUESTS*,*,10,0.0084,0.0288,0.2366,0.2366,0.2366,0,200=10
+B1 cold load,*ALL REQUESTS*,*,3372,0.0096,0.0323,0.0607,0.1551,0.4081,0,200=3216|401:exercise_workspace_required=150|409:exercise_round_two_locked=6
+S1 matching Northline,*ALL REQUESTS*,*,7114,0.0132,0.0418,0.0616,0.1659,0.4385,0,200=6805|404:exercise_setting_unknown=169|409:exercise_too_many_settings=140
+B6 CSV,*ALL REQUESTS*,*,185,0.0079,0.0108,0.0121,0.0346,0.0423,0,200=185
+B2 refresh load,*ALL REQUESTS*,*,3104,0.0099,0.0316,0.05,0.1249,0.2288,0,200=3104
+B3 run Northline,*ALL REQUESTS*,*,917,0.0361,0.1288,0.2149,0.3417,0.3805,0,200=767|201=6|409:exercise_results_already_run=144
+B4 asking,*ALL REQUESTS*,*,170,0.0096,0.0153,0.0166,0.0227,0.0446,0,200=20|409:exercise_ask_first=6|409:exercise_asking_already_chosen=144
+B5 refresh + refresh-all,*ALL REQUESTS*,*,240,0.0132,0.207,0.2596,0.3288,0.3905,0,200=167|409:exercise_already_refreshed=73
+S2 matching Harbor,*ALL REQUESTS*,*,3061,0.0142,0.0506,0.0693,0.1907,0.3115,0,200=2971|404:exercise_setting_unknown=44|409:exercise_too_many_settings=46
+B3 run Harbor,*ALL REQUESTS*,*,920,0.0341,0.0795,0.0974,0.1816,0.3182,0,200=770|201=6|409:exercise_results_already_run=144
+final,*ALL REQUESTS*,*,10,0.0082,0.0102,0.0136,0.0136,0.0136,0,200=10
+ALL,*ALL API (no asset/page_load)*,*,12691,0.0165,0.0533,0.0779,0.2091,0.3905,0,200=11613|201=12|401:exercise_workspace_required=150|404:exercise_setting_unknown=213|409:exercise_already_refreshed=73|409:exercise_ask_first=6|409:exercise_asking_already_chosen=144|409:exercise_results_already_run=288|409:exercise_round_two_locked=6|409:exercise_too_many_settings=186
+ALL,*ALL REQUESTS*,*,19103,0.0127,0.0491,0.0722,0.1824,0.4385,0,200=18025|201=12|401:exercise_workspace_required=150|404:exercise_setting_unknown=213|409:exercise_already_refreshed=73|409:exercise_ask_first=6|409:exercise_asking_already_chosen=144|409:exercise_results_already_run=288|409:exercise_round_two_locked=6|409:exercise_too_many_settings=186

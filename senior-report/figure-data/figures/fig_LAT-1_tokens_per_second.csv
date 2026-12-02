@@ -1,0 +1,97 @@
+tool,state,model,threads,metric,stat,rep,tok_per_s
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,4,pp512,rep,1,90.6
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,4,pp512,rep,2,92.4
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,4,pp512,rep,3,100.1
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,4,pp512,mean,,94.4
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,4,tg128,rep,1,13.03
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,4,tg128,rep,2,13.09
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,4,tg128,rep,3,12.87
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,4,tg128,mean,,13.0
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,8,pp512,rep,1,97.5
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,8,pp512,rep,2,98.0
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,8,pp512,rep,3,81.5
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,8,pp512,mean,,92.3
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,8,tg128,rep,1,13.53
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,8,tg128,rep,2,13.46
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,8,tg128,rep,3,13.61
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Qwen3-4B,8,tg128,mean,,13.53
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,4,pp512,rep,1,99.2
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,4,pp512,rep,2,65.7
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,4,pp512,rep,3,40.0
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,4,pp512,mean,,68.3
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,4,tg128,rep,1,12.80
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,4,tg128,rep,2,13.32
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,4,tg128,rep,3,13.37
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,4,tg128,mean,,13.17
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,8,pp512,rep,1,106.0
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,8,pp512,rep,2,98.7
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,8,pp512,rep,3,93.9
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,8,pp512,mean,,99.5
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,8,tg128,rep,1,14.42
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,8,tg128,rep,2,14.36
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,8,tg128,rep,3,14.43
+llama-cpp-python 0.3.35 (local build),loaded box 2026-10-28 (1-min load 9 to 18),Phi-4-mini,8,tg128,mean,,14.4
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,4,pp512,rep,1,119.24
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,4,pp512,rep,2,121.03
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,4,pp512,rep,3,121.88
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,4,pp512,mean,,120.7
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,4,tg128,rep,1,14.53
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,4,tg128,rep,2,14.51
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,4,tg128,rep,3,14.48
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,4,tg128,mean,,14.5
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,8,pp512,rep,1,120.39
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,8,pp512,rep,2,124.39
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,8,pp512,rep,3,120.35
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,8,pp512,mean,,121.7
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,8,tg128,rep,1,14.25
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,8,tg128,rep,2,14.31
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,8,tg128,rep,3,14.48
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Qwen3-4B,8,tg128,mean,,14.34
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,4,pp512,rep,1,126.89
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,4,pp512,rep,2,126.91
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,4,pp512,rep,3,128.57
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,4,pp512,mean,,127.5
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,4,tg128,rep,1,15.15
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,4,tg128,rep,2,14.79
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,4,tg128,rep,3,15.09
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,4,tg128,mean,,15.01
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,8,pp512,rep,1,126.54
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,8,pp512,rep,2,126.91
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,8,pp512,rep,3,129.65
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,8,pp512,mean,,127.7
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,8,tg128,rep,1,15.17
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,8,tg128,rep,2,15.10
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,8,tg128,rep,3,15.07
+llama-cpp-python 0.3.35 (local build),quiet 2026-11-06,Phi-4-mini,8,tg128,mean,,15.11
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,4,pp512,mean,,33.8
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,4,pp512,sd,,0.81
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,4,tg128,mean,,7.29
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,4,tg128,sd,,0.3
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,8,pp512,mean,,58.08
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,8,pp512,sd,,1.92
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,8,tg128,mean,,8.29
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,8,tg128,sd,,0.5
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,12,pp512,mean,,79.6
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,12,pp512,sd,,5.52
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,12,tg128,mean,,6.97
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,12,tg128,sd,,0.24
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,24,pp512,mean,,53.82
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,24,pp512,sd,,4.03
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,24,tg128,mean,,1.57
+llama-bench b10453 (release build),quiet 2026-11-06,Qwen3-4B,24,tg128,sd,,0.29
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,4,pp512,mean,,38.7
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,4,pp512,sd,,1.5
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,4,tg128,mean,,8.1
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,4,tg128,sd,,0.52
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,8,pp512,mean,,58.87
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,8,pp512,sd,,1.13
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,8,tg128,mean,,8.82
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,8,tg128,sd,,0.08
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,12,pp512,mean,,70.07
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,12,pp512,sd,,2.04
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,12,tg128,mean,,9.3
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,12,tg128,sd,,0.07
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,24,pp512,mean,,61.96
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,24,pp512,sd,,5.17
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,24,tg128,mean,,2.32
+llama-bench b10453 (release build),quiet 2026-11-06,Phi-4-mini,24,tg128,sd,,0.08

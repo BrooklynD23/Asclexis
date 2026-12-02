@@ -1,0 +1,49 @@
+question,answer,count,n
+Q1 experience,1 to 3 years,3,5
+Q1 experience,8 to 15 years,1,5
+Q1 experience,4 to 7 years,1,5
+Q2 org size,"Large (over 1,000 people)",4,5
+Q2 org size,Small (under 50 people),1,5
+Q3 agent use frequency,Many times every day,5,5
+Q4 tools used (multi),Terminal or command-line coding agent,5,5
+Q4 tools used (multi),Agent or assistant inside an IDE,4,5
+Q4 tools used (multi),Hosted or cloud background agent,3,5
+Q4 tools used (multi),"Chat assistant, pasting code in and out",2,5
+Q4 tools used (multi),In-house or self-hosted agent,2,5
+Q5 share agent-written,Over 75%,5,5
+Q6 PR volume vs 12 months ago,Many more,5,5
+Q7 step taking most time (multi in practice),Testing and checking it works,5,5
+Q7 step taking most time (multi in practice),Specifying or planning the task,3,5
+Q7 step taking most time (multi in practice),Reviewing agent-written code,2,5
+Q7 step taking most time (multi in practice),Waiting for or steering the agent,1,5
+Q8 review capacity kept up,Disagree,3,5
+Q8 review capacity kept up,Neither agree nor disagree,1,5
+Q8 review capacity kept up,Agree,1,5
+Q9 expected output,Raised a lot,3,5
+Q9 expected output,Not changed,1,5
+Q9 expected output,Raised slightly,1,5
+Q10a read every line,Disagree,2,5
+Q10a read every line,Strongly disagree,2,5
+Q10a read every line,Agree,1,5
+Q10b rely on tests not diff,Agree,3,5
+Q10b rely on tests not diff,Strongly agree,2,5
+Q10c merged wrong agent change,Agree,3,5
+Q10c merged wrong agent change,Neither,1,5
+Q10c merged wrong agent change,Disagree,1,5
+Q11 verification (multi),Run the existing test suite,4,5
+Q11 verification (multi),Have a second agent or model review it,4,5
+Q11 verification (multi),Run the program or feature by hand,4,5
+Q11 verification (multi),Ask the agent to write or extend tests first,2,5
+Q11 verification (multi),Spot-check only,1,5
+Q11 verification (multi),Read the full diff,1,5
+Q11 verification (multi),Have a human teammate review it,1,5
+Q12 guardrails (multi),"Reusable skills, playbooks or prompt templates",4,5
+Q12 guardrails (multi),Subagents or multi-agent workflows,3,5
+Q12 guardrails (multi),Hooks or scripts that run automatically,2,5
+Q12 guardrails (multi),Written instruction files,2,5
+Q12 guardrails (multi),Pre-commit or CI checks the agent must pass,2,5
+Q12 guardrails (multi),Limits on data or repositories accessed,1,5
+Q12 guardrails (multi),Limits or sandboxing on commands and files,1,5
+Q13 adoption speed,About the same,3,5
+Q13 adoption speed,(no answer),1,5
+Q13 adoption speed,Somewhat slower,1,5

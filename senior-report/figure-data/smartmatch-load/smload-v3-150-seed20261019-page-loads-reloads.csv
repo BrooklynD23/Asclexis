@@ -1,0 +1,5 @@
+phase,detail,count
+B1 cold load,reloads=0,150
+S1 matching Northline,reloads=0,113
+B2 refresh load,reloads=0,150
+S2 matching Harbor,reloads=0,45

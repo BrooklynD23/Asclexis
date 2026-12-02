@@ -1,0 +1,25 @@
+mode_no,first_authored_date_utc,cumulative_by_authored,landed_on_main_date_utc,cumulative_by_landing,group_A_to_D (to be filled by the author),title
+1,2026-08-04,8,2026-09-07,8,,A green suite that could not have failed
+2,2026-08-04,8,2026-09-07,8,,The fix that creates the next bug one layer over
+3,2026-08-04,8,2026-09-07,8,,Figures asserted instead of measured
+4,2026-08-04,8,2026-09-07,8,,Environment-dependent results written as absolutes
+5,2026-08-04,8,2026-09-07,8,,Gates run in a contaminated tree
+6,2026-08-04,8,2026-09-07,8,,Documented commands nobody ran
+7,2026-08-04,8,2026-09-07,8,,SQL three-valued logic
+8,2026-08-04,8,2026-09-07,8,,Stale guidance that reads as authority
+9,2026-09-08,9,2026-10-01,9,,"An invariant enforced at one site, not across its class"
+10,2026-10-01,10,2026-10-02,10,,A fully unit-tested feature that was never started
+11,2026-10-18,11,2026-10-18,11,,Harness rule text broader than the plan it summarises
+12,2026-10-19,12,2026-10-19,12,,A gate merged beside PRs built before it
+13,2026-10-25,13,2026-10-25,13,,An agent returns while its own background RED/mutation run is still editing the worktree
+14,2026-10-26,14,2026-10-26,14,,A probe that charges its own work to the thing it measures
+15,2026-11-02,15,2026-11-02,15,,"A test runner returns while its command is still queued or running, and the result reads as a test failure"
+16,2026-11-03,17,2026-11-04,17,,A deliberate break that never reached the code the test loaded
+17,2026-11-03,17,2026-11-04,17,,A fixture that answers every call the same way hides the second event
+18,2026-11-05,18,2026-11-05,18,,A batch that reports done while most of its lines never ran
+19,2026-11-08,19,2026-11-10,19,,Acceptance scoped to the row's own spec misses the spec that shares the component
+20,2026-11-09,21,2026-11-11,21,,A hold-everything wrapper that enumerates fewer locks than the pool it excludes
+21,2026-11-09,21,2026-11-11,21,,A captured subprocess whose background grandchild keeps the pipe open
+22,2026-11-12,23,2026-11-12,23,,A fixer and its validator disagree on a threshold
+23,2026-11-12,23,2026-11-12,23,,quiet_run counts slot waiters as busy
+24,2026-11-13,24,2026-11-13,24,,A table-row edit adds cells instead of replacing them

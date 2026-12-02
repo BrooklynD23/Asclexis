@@ -1,0 +1,14 @@
+panel,stage,values_correct,spurious_or_wrong,k_found,n,rate_pct,wilson_lo_pct,wilson_hi_pct
+ten pages (development set),"Research note, as published (no ruled-line removal)",116,1,117,140,83.5714,76.5536,88.7962
+ten pages (development set),"My re-run, research's line grouping and scorer",115,1,116,140,82.8571,75.7584,88.2009
+ten pages (development set),"Product path, OCR on",128,0,129,140,92.1429,86.4785,95.5563
+ten pages (development set),"Clean generator text, same extractor",140,0,140,140,100.0,97.3294,100
+fresh 30 pages,"RapidOCR, product path",,5,366,420,87.1429,83.6018,90.0106
+ten pages (development set),"RapidOCR, product path (ten-page score)",,,129,140,92.1429,86.4785,95.5563
+fresh 30 pages,"RapidOCR, ruled-line removal off",,not recorded,323,420,76.9048,72.6413,80.6805
+ten pages (development set),"RapidOCR, ruled-line removal off (ten-page score)",,,116,140,82.8571,75.7584,88.2009
+fresh 30 pages,Tesseract fallback,,3,238,420,56.6667,51.8883,61.3242
+ten pages (development set),Tesseract fallback (ten-page score),,,101,140,72.1429,64.2016,78.9014
+"golden gates (different set, different task)","lab golden set, 8 documents (after parser fix)",,,28,28,100.0,87.9357,100
+"golden gates (different set, different task)","lab golden set, fixture as first committed",,,26,28,92.8571,77.3546,98.0188
+"golden gates (different set, different task)","visit-note golden set, 13 fixtures",,,79,79,100.0,95.3629,100

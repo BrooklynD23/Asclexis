@@ -1,0 +1,100 @@
+phase,result,check_and_detail
+B1 cold load,PASS,"instructor lists all 6 teams [1, 2, 3, 4, 5, 6]"
+B1 cold load,PASS,team 1: list limit 60 invite_limit=60 entries=60
+B1 cold load,PASS,team 2: list limit 60 invite_limit=60 entries=60
+B1 cold load,PASS,team 3: list limit 60 invite_limit=60 entries=60
+B1 cold load,PASS,team 4: list limit 60 invite_limit=60 entries=60
+B1 cold load,PASS,team 5: list limit 60 invite_limit=60 entries=60
+B1 cold load,PASS,team 6: list limit 60 invite_limit=60 entries=60
+B1 cold load,PASS,team 1: Harbor run before Northline refused 409 exercise_round_two_locked
+B1 cold load,PASS,team 2: Harbor run before Northline refused 409 exercise_round_two_locked
+B1 cold load,PASS,team 3: Harbor run before Northline refused 409 exercise_round_two_locked
+B1 cold load,PASS,team 4: Harbor run before Northline refused 409 exercise_round_two_locked
+B1 cold load,PASS,team 5: Harbor run before Northline refused 409 exercise_round_two_locked
+B1 cold load,PASS,team 6: Harbor run before Northline refused 409 exercise_round_two_locked
+S1 matching Northline,PASS,every student sees only own team's settings leaks=[]
+S1 matching Northline,PASS,"instructor detail team 1: only own settings ['t1-A', 't1-x23', 't1-x68']"
+S1 matching Northline,PASS,"instructor detail team 2: only own settings ['t2-A', 't2-B', 't2-C']"
+S1 matching Northline,PASS,"instructor detail team 3: only own settings ['t3-A', 't3-x1', 't3-x78']"
+S1 matching Northline,PASS,"instructor detail team 4: only own settings ['t4-A', 't4-C', 't4-x37']"
+S1 matching Northline,PASS,"instructor detail team 5: only own settings ['t5-A', 't5-C', 't5-x42']"
+S1 matching Northline,PASS,"instructor detail team 6: only own settings ['t6-A', 't6-B', 't6-x81']"
+B3 run Northline,PASS,"team 1: 1 x 201, rest 409 already_run {409: 16, 201: 1}"
+B3 run Northline,PASS,"team 1: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Northline,PASS,team 1: instructor shows exactly 1 run for E11 runs=1
+B3 run Northline,PASS,"team 2: 1 x 201, rest 409 already_run {409: 16, 201: 1}"
+B3 run Northline,PASS,"team 2: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Northline,PASS,team 2: instructor shows exactly 1 run for E11 runs=1
+B3 run Northline,PASS,"team 3: 1 x 201, rest 409 already_run {409: 16, 201: 1}"
+B3 run Northline,PASS,"team 3: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Northline,PASS,team 3: instructor shows exactly 1 run for E11 runs=1
+B3 run Northline,PASS,"team 4: 1 x 201, rest 409 already_run {409: 16, 201: 1}"
+B3 run Northline,PASS,"team 4: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Northline,PASS,team 4: instructor shows exactly 1 run for E11 runs=1
+B3 run Northline,PASS,"team 5: 1 x 201, rest 409 already_run {409: 15, 201: 1}"
+B3 run Northline,PASS,"team 5: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Northline,PASS,team 5: instructor shows exactly 1 run for E11 runs=1
+B3 run Northline,PASS,"team 6: 1 x 201, rest 409 already_run {409: 15, 201: 1}"
+B3 run Northline,PASS,"team 6: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Northline,PASS,team 6: instructor shows exactly 1 run for E11 runs=1
+B4 asking,PASS,"team 1: asking 1 x 200, rest 409 {409: 16, 200: 1}"
+B4 asking,PASS,"team 2: asking 1 x 200, rest 409 {200: 1, 409: 16}"
+B4 asking,PASS,"team 3: asking 1 x 200, rest 409 {409: 16, 200: 1}"
+B4 asking,PASS,"team 4: asking 1 x 200, rest 409 {409: 16, 200: 1}"
+B4 asking,PASS,"team 5: asking 1 x 200, rest 409 {409: 15, 200: 1}"
+B4 asking,PASS,"team 6: asking 1 x 200, rest 409 {200: 1, 409: 15}"
+B4 asking,PASS,team 1: Harbor run before the refresh refused 409 exercise_ask_first
+B4 asking,PASS,team 2: Harbor run before the refresh refused 409 exercise_ask_first
+B4 asking,PASS,team 3: Harbor run before the refresh refused 409 exercise_ask_first
+B4 asking,PASS,team 4: Harbor run before the refresh refused 409 exercise_ask_first
+B4 asking,PASS,team 5: Harbor run before the refresh refused 409 exercise_ask_first
+B4 asking,PASS,team 6: Harbor run before the refresh refused 409 exercise_ask_first
+B5 refresh + refresh-all,PASS,team 1: refreshed exactly once (students+instructor) student_200=0 instructor=True
+B5 refresh + refresh-all,PASS,team 2: refreshed exactly once (students+instructor) student_200=1 instructor=False
+B5 refresh + refresh-all,PASS,team 3: refreshed exactly once (students+instructor) student_200=1 instructor=False
+B5 refresh + refresh-all,PASS,team 4: refreshed exactly once (students+instructor) student_200=0 instructor=True
+B5 refresh + refresh-all,PASS,team 5: refreshed exactly once (students+instructor) student_200=0 instructor=True
+B5 refresh + refresh-all,PASS,team 6: refreshed exactly once (students+instructor) student_200=0 instructor=True
+B5 refresh + refresh-all,PASS,team 1: all devices agree on asking + refreshed choices={'required'}
+B5 refresh + refresh-all,PASS,team 1: 230 without a card asked asked={230}
+B5 refresh + refresh-all,PASS,team 2: all devices agree on asking + refreshed choices={'required'}
+B5 refresh + refresh-all,PASS,team 2: 230 without a card asked asked={230}
+B5 refresh + refresh-all,PASS,team 3: all devices agree on asking + refreshed choices={'small_reward'}
+B5 refresh + refresh-all,PASS,team 3: 230 without a card asked asked={230}
+B5 refresh + refresh-all,PASS,team 4: all devices agree on asking + refreshed choices={'small_reward'}
+B5 refresh + refresh-all,PASS,team 4: 230 without a card asked asked={230}
+B5 refresh + refresh-all,PASS,team 5: all devices agree on asking + refreshed choices={'required'}
+B5 refresh + refresh-all,PASS,team 5: 230 without a card asked asked={230}
+B5 refresh + refresh-all,PASS,team 6: all devices agree on asking + refreshed choices={'better_recommendations'}
+B5 refresh + refresh-all,PASS,team 6: 230 without a card asked asked={230}
+S2 matching Harbor,PASS,every student sees only own team's settings leaks=[]
+S2 matching Harbor,PASS,"instructor detail team 1: only own settings ['t1-A', 't1-B', 't1-x4']"
+S2 matching Harbor,PASS,"instructor detail team 2: only own settings ['t2-A', 't2-B', 't2-C']"
+S2 matching Harbor,PASS,"instructor detail team 3: only own settings ['t3-A', 't3-B', 't3-C']"
+S2 matching Harbor,PASS,"instructor detail team 4: only own settings ['t4-A', 't4-C', 't4-x18']"
+S2 matching Harbor,PASS,"instructor detail team 5: only own settings ['t5-A', 't5-x24', 't5-x97']"
+S2 matching Harbor,PASS,"instructor detail team 6: only own settings ['t6-A', 't6-x14', 't6-x91']"
+B3 run Harbor,PASS,"team 1: 1 x 201, rest 409 already_run {409: 16, 201: 1}"
+B3 run Harbor,PASS,"team 1: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Harbor,PASS,team 1: instructor shows exactly 1 run for E12 runs=1
+B3 run Harbor,PASS,"team 2: 1 x 201, rest 409 already_run {409: 16, 201: 1}"
+B3 run Harbor,PASS,"team 2: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Harbor,PASS,team 2: instructor shows exactly 1 run for E12 runs=1
+B3 run Harbor,PASS,"team 3: 1 x 201, rest 409 already_run {409: 16, 201: 1}"
+B3 run Harbor,PASS,"team 3: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Harbor,PASS,team 3: instructor shows exactly 1 run for E12 runs=1
+B3 run Harbor,PASS,"team 4: 1 x 201, rest 409 already_run {409: 16, 201: 1}"
+B3 run Harbor,PASS,"team 4: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Harbor,PASS,team 4: instructor shows exactly 1 run for E12 runs=1
+B3 run Harbor,PASS,"team 5: 1 x 201, rest 409 already_run {409: 15, 201: 1}"
+B3 run Harbor,PASS,"team 5: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Harbor,PASS,team 5: instructor shows exactly 1 run for E12 runs=1
+B3 run Harbor,PASS,"team 6: 1 x 201, rest 409 already_run {409: 15, 201: 1}"
+B3 run Harbor,PASS,"team 6: one run, every device sees it distinct_runs=1 devices_without_a_result_read=0"
+B3 run Harbor,PASS,team 6: instructor shows exactly 1 run for E12 runs=1
+final,PASS,"instructor team 1: 2 runs, asked, refreshed runs=2 asking=required refreshed=True"
+final,PASS,"instructor team 2: 2 runs, asked, refreshed runs=2 asking=required refreshed=True"
+final,PASS,"instructor team 3: 2 runs, asked, refreshed runs=2 asking=small_reward refreshed=True"
+final,PASS,"instructor team 4: 2 runs, asked, refreshed runs=2 asking=small_reward refreshed=True"
+final,PASS,"instructor team 5: 2 runs, asked, refreshed runs=2 asking=required refreshed=True"
+final,PASS,"instructor team 6: 2 runs, asked, refreshed runs=2 asking=better_recommendations refreshed=True"

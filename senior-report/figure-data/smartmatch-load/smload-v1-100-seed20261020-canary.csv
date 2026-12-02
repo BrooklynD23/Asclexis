@@ -1,0 +1,529 @@
+t_rel_s,latency_s,status,phase
+3.192,0.0074,200,B1 cold load
+4.2,0.0065,200,B1 cold load
+5.207,0.0068,200,B1 cold load
+6.214,0.009,200,B1 cold load
+7.224,0.0051,200,B1 cold load
+8.23,0.0094,200,B1 cold load
+9.241,0.0075,200,B1 cold load
+10.249,0.0065,200,B1 cold load
+11.256,0.0064,200,B1 cold load
+12.264,0.0053,200,B1 cold load
+13.27,0.0134,200,B1 cold load
+14.285,0.0045,200,B1 cold load
+15.29,0.0056,200,B1 cold load
+16.296,0.0063,200,B1 cold load
+17.303,0.0063,200,B1 cold load
+18.31,0.0065,200,B1 cold load
+19.317,0.0064,200,B1 cold load
+20.325,0.0049,200,B1 cold load
+21.331,0.0073,200,B1 cold load
+22.339,0.0066,200,B1 cold load
+23.346,0.0067,200,B1 cold load
+24.354,0.0063,200,B1 cold load
+25.363,0.0119,200,B1 cold load
+26.377,0.0092,200,B1 cold load
+27.388,0.0069,200,B1 cold load
+28.396,0.0069,200,B1 cold load
+29.404,0.0062,200,B1 cold load
+30.411,0.0056,200,B1 cold load
+31.418,0.0061,200,B1 cold load
+32.425,0.0073,200,B1 cold load
+33.433,0.0064,200,B1 cold load
+34.441,0.0097,200,S1 matching Northline
+35.452,0.0075,200,S1 matching Northline
+36.461,0.0081,200,S1 matching Northline
+37.471,0.0066,200,S1 matching Northline
+38.478,0.006,200,S1 matching Northline
+39.485,0.0075,200,S1 matching Northline
+40.494,0.0344,200,S1 matching Northline
+41.529,0.0058,200,S1 matching Northline
+42.535,0.0069,200,S1 matching Northline
+43.543,0.0051,200,S1 matching Northline
+44.549,0.0065,200,S1 matching Northline
+45.557,0.0118,200,S1 matching Northline
+46.57,0.0069,200,S1 matching Northline
+47.577,0.0068,200,S1 matching Northline
+48.585,0.0047,200,S1 matching Northline
+49.591,0.0438,200,S1 matching Northline
+50.636,0.0115,200,S1 matching Northline
+51.648,0.006,200,S1 matching Northline
+52.655,0.0067,200,S1 matching Northline
+53.663,0.0061,200,S1 matching Northline
+54.67,0.0049,200,S1 matching Northline
+55.676,0.0085,200,S1 matching Northline
+56.685,0.0045,200,S1 matching Northline
+57.69,0.0043,200,S1 matching Northline
+58.697,0.0065,200,S1 matching Northline
+59.704,0.0062,200,S1 matching Northline
+60.712,0.0048,200,S1 matching Northline
+61.718,0.0051,200,S1 matching Northline
+62.724,0.0061,200,S1 matching Northline
+63.731,0.0072,200,S1 matching Northline
+64.739,0.0087,200,S1 matching Northline
+65.749,0.0058,200,S1 matching Northline
+66.757,0.008,200,S1 matching Northline
+67.765,0.0048,200,S1 matching Northline
+68.77,0.0124,200,S1 matching Northline
+69.784,0.0064,200,S1 matching Northline
+70.791,0.0066,200,S1 matching Northline
+71.799,0.0064,200,S1 matching Northline
+72.806,0.0056,200,S1 matching Northline
+73.812,0.004,200,S1 matching Northline
+74.817,0.0047,200,S1 matching Northline
+75.823,0.0063,200,S1 matching Northline
+76.83,0.01,200,S1 matching Northline
+77.84,0.0047,200,S1 matching Northline
+78.845,0.0047,200,S1 matching Northline
+79.852,0.0049,200,S1 matching Northline
+80.857,0.0066,200,S1 matching Northline
+81.865,0.0049,200,S1 matching Northline
+82.871,0.0057,200,S1 matching Northline
+83.877,0.008,200,S1 matching Northline
+84.885,0.0049,200,S1 matching Northline
+85.891,0.0067,200,S1 matching Northline
+86.899,0.0042,200,S1 matching Northline
+87.904,0.0069,200,S1 matching Northline
+88.911,0.0053,200,S1 matching Northline
+89.917,0.0064,200,S1 matching Northline
+90.924,0.0092,200,S1 matching Northline
+91.934,0.0052,200,S1 matching Northline
+92.94,0.0054,200,S1 matching Northline
+93.946,0.0066,200,S1 matching Northline
+94.954,0.1722,200,S1 matching Northline
+96.127,0.0089,200,S1 matching Northline
+97.137,0.0064,200,S1 matching Northline
+98.144,0.0136,200,S1 matching Northline
+99.158,0.0067,200,S1 matching Northline
+100.166,0.0089,200,S1 matching Northline
+101.175,0.0052,200,S1 matching Northline
+102.182,0.0053,200,S1 matching Northline
+103.189,0.0054,200,S1 matching Northline
+104.195,0.0098,200,S1 matching Northline
+105.206,0.0066,200,S1 matching Northline
+106.213,0.0064,200,S1 matching Northline
+107.221,0.0063,200,S1 matching Northline
+108.228,0.0158,200,S1 matching Northline
+109.244,0.0061,200,S1 matching Northline
+110.252,0.0054,200,S1 matching Northline
+111.257,0.0072,200,S1 matching Northline
+112.266,0.009,200,S1 matching Northline
+113.275,0.006,200,S1 matching Northline
+114.282,0.0067,200,S1 matching Northline
+115.289,0.0069,200,S1 matching Northline
+116.296,0.0051,200,S1 matching Northline
+117.302,0.0063,200,S1 matching Northline
+118.309,0.0055,200,S1 matching Northline
+119.315,0.0048,200,S1 matching Northline
+120.32,0.0045,200,S1 matching Northline
+121.326,0.0133,200,S1 matching Northline
+122.34,0.0044,200,S1 matching Northline
+123.344,0.022,200,S1 matching Northline
+124.368,0.0053,200,S1 matching Northline
+125.374,0.0039,200,S1 matching Northline
+126.378,0.0258,200,S1 matching Northline
+127.404,0.0101,200,S1 matching Northline
+128.415,0.0048,200,S1 matching Northline
+129.42,0.1352,200,S1 matching Northline
+130.556,0.0067,200,S1 matching Northline
+131.564,0.0065,200,S1 matching Northline
+132.572,0.0067,200,S1 matching Northline
+133.58,0.0046,200,S1 matching Northline
+134.586,0.0063,200,S1 matching Northline
+135.593,0.005,200,S1 matching Northline
+136.598,0.006,200,S1 matching Northline
+137.604,0.0043,200,S1 matching Northline
+138.609,0.0273,200,S1 matching Northline
+139.638,0.0069,200,S1 matching Northline
+140.646,0.0058,200,S1 matching Northline
+141.653,0.0063,200,S1 matching Northline
+142.66,0.029,200,S1 matching Northline
+143.689,0.0075,200,S1 matching Northline
+144.697,0.0064,200,S1 matching Northline
+145.705,0.0051,200,S1 matching Northline
+146.711,0.0062,200,S1 matching Northline
+147.718,0.0067,200,S1 matching Northline
+148.725,0.0312,200,S1 matching Northline
+149.757,0.0055,200,S1 matching Northline
+150.762,0.0051,200,S1 matching Northline
+151.768,0.0294,200,S1 matching Northline
+152.799,0.0066,200,S1 matching Northline
+153.806,0.0042,200,S1 matching Northline
+154.81,0.0145,200,S1 matching Northline
+155.826,0.0035,200,S1 matching Northline
+156.831,0.0074,200,S1 matching Northline
+157.839,0.0058,200,S1 matching Northline
+158.846,0.0056,200,S1 matching Northline
+159.852,0.0054,200,S1 matching Northline
+160.858,0.0041,200,S1 matching Northline
+161.863,0.0045,200,S1 matching Northline
+162.868,0.006,200,S1 matching Northline
+163.874,0.0054,200,S1 matching Northline
+164.883,0.0179,200,S1 matching Northline
+165.901,0.0055,200,S1 matching Northline
+166.907,0.0054,200,S1 matching Northline
+167.913,0.0049,200,S1 matching Northline
+168.919,0.0055,200,S1 matching Northline
+169.925,0.0045,200,S1 matching Northline
+170.931,0.0047,200,S1 matching Northline
+171.937,0.0065,200,S1 matching Northline
+172.944,0.0058,200,S1 matching Northline
+173.95,0.0063,200,S1 matching Northline
+174.957,0.007,200,S1 matching Northline
+175.965,0.0043,200,S1 matching Northline
+176.97,0.0053,200,S1 matching Northline
+177.976,0.0108,200,S1 matching Northline
+178.987,0.0068,200,S1 matching Northline
+179.995,0.0076,200,S1 matching Northline
+181.003,0.0057,200,S1 matching Northline
+182.01,0.0075,200,S1 matching Northline
+183.019,0.0067,200,S1 matching Northline
+184.027,0.0075,200,S1 matching Northline
+185.035,0.0052,200,S1 matching Northline
+186.041,0.0063,200,S1 matching Northline
+187.049,0.0055,200,S1 matching Northline
+188.055,0.0066,200,S1 matching Northline
+189.062,0.0179,200,S1 matching Northline
+190.081,0.008,200,S1 matching Northline
+191.089,0.0272,200,S1 matching Northline
+192.117,0.0084,200,S1 matching Northline
+193.126,0.0055,200,S1 matching Northline
+194.132,0.0091,200,S1 matching Northline
+195.142,0.0054,200,S1 matching Northline
+196.149,0.0195,200,S1 matching Northline
+197.171,0.0051,200,S1 matching Northline
+198.177,0.0061,200,S1 matching Northline
+199.185,0.0071,200,S1 matching Northline
+200.193,0.0068,200,S1 matching Northline
+201.2,0.0074,200,S1 matching Northline
+202.209,0.0062,200,S1 matching Northline
+203.216,0.0051,200,S1 matching Northline
+204.221,0.0328,200,S1 matching Northline
+205.255,0.007,200,S1 matching Northline
+206.263,0.0061,200,S1 matching Northline
+207.27,0.0067,200,S1 matching Northline
+208.278,0.004,200,S1 matching Northline
+209.284,0.0046,200,S1 matching Northline
+210.289,0.0058,200,S1 matching Northline
+211.295,0.0047,200,S1 matching Northline
+212.301,0.0103,200,S1 matching Northline
+213.311,0.0049,200,S1 matching Northline
+214.316,0.0111,200,S1 matching Northline
+215.328,0.0149,200,S1 matching Northline
+216.344,0.0239,200,S1 matching Northline
+217.368,0.0039,200,S1 matching Northline
+218.373,0.0054,200,S1 matching Northline
+219.379,0.004,200,S1 matching Northline
+220.383,0.0113,200,S1 matching Northline
+221.395,0.0052,200,S1 matching Northline
+222.4,0.0063,200,S1 matching Northline
+223.408,0.0078,200,S1 matching Northline
+224.417,0.0089,200,S1 matching Northline
+225.428,0.0047,200,S1 matching Northline
+226.434,0.0043,200,S1 matching Northline
+227.439,0.0042,200,S1 matching Northline
+228.444,0.0325,200,S1 matching Northline
+229.478,0.0063,200,S1 matching Northline
+230.486,0.0068,200,S1 matching Northline
+231.493,0.0073,200,S1 matching Northline
+232.501,0.0064,200,S1 matching Northline
+233.508,0.0054,200,S1 matching Northline
+234.514,0.0045,200,S1 matching Northline
+235.519,0.0252,200,S1 matching Northline
+236.545,0.0043,200,S1 matching Northline
+237.55,0.0042,200,S1 matching Northline
+238.555,0.0054,200,S1 matching Northline
+239.562,0.0042,200,S1 matching Northline
+240.568,0.0076,200,S1 matching Northline
+241.576,0.0058,200,S1 matching Northline
+242.583,0.0067,200,S1 matching Northline
+243.59,0.0054,200,S1 matching Northline
+244.596,0.0056,200,S1 matching Northline
+245.603,0.0066,200,S1 matching Northline
+246.61,0.0056,200,S1 matching Northline
+247.616,0.0057,200,S1 matching Northline
+248.622,0.0048,200,S1 matching Northline
+249.627,0.0051,200,S1 matching Northline
+250.634,0.0053,200,S1 matching Northline
+251.64,0.0054,200,S1 matching Northline
+252.646,0.0049,200,S1 matching Northline
+253.651,0.0037,200,S1 matching Northline
+254.655,0.0038,200,S1 matching Northline
+255.66,0.004,200,S1 matching Northline
+256.664,0.0054,200,B6 CSV
+257.67,0.0057,200,B6 CSV
+258.677,0.004,200,B6 CSV
+259.681,0.0054,200,B6 CSV
+260.688,0.0059,200,B6 CSV
+261.695,0.0065,200,B6 CSV
+262.701,0.0057,200,B6 CSV
+263.707,0.0059,200,B6 CSV
+264.714,0.0062,200,B6 CSV
+265.721,0.0064,200,B6 CSV
+266.729,0.0057,200,B6 CSV
+267.737,0.0063,200,B6 CSV
+268.744,0.0084,200,B6 CSV
+269.753,0.0054,200,B6 CSV
+270.759,0.0059,200,B6 CSV
+271.766,0.0065,200,B6 CSV
+272.773,0.0059,200,B6 CSV
+273.781,0.0063,200,B6 CSV
+274.788,0.006,200,B6 CSV
+275.795,0.0066,200,B6 CSV
+276.803,0.0075,200,B6 CSV
+277.811,0.008,200,B6 CSV
+278.82,0.0068,200,B6 CSV
+279.828,0.0069,200,B6 CSV
+280.837,0.0063,200,B6 CSV
+281.844,0.006,200,B6 CSV
+282.852,0.0059,200,B6 CSV
+283.859,0.0071,200,B6 CSV
+284.867,0.0062,200,B6 CSV
+285.874,0.0067,200,B6 CSV
+286.883,0.007,200,B6 CSV
+287.89,0.0074,200,B6 CSV
+288.898,0.0073,200,B6 CSV
+289.906,0.0073,200,B6 CSV
+290.914,0.0064,200,B6 CSV
+291.921,0.0066,200,B6 CSV
+292.93,0.0064,200,B6 CSV
+293.937,0.0064,200,B6 CSV
+294.945,0.0068,200,B6 CSV
+295.952,0.0088,200,B6 CSV
+296.962,0.0065,200,B6 CSV
+297.971,0.0062,200,B6 CSV
+298.978,0.0054,200,B6 CSV
+299.984,0.0072,200,B6 CSV
+300.993,0.0065,200,B6 CSV
+302.0,0.0068,200,B6 CSV
+303.008,0.0076,200,B6 CSV
+304.017,0.0112,200,B6 CSV
+305.029,0.0063,200,B6 CSV
+306.038,0.0075,200,B6 CSV
+307.046,0.0068,200,B6 CSV
+308.054,0.0061,200,B6 CSV
+309.061,0.007,200,B6 CSV
+310.068,0.0075,200,B6 CSV
+311.077,0.006,200,B6 CSV
+312.085,0.0072,200,B6 CSV
+313.092,0.0055,200,B6 CSV
+314.099,0.0068,200,B6 CSV
+315.108,0.0121,200,B6 CSV
+316.121,0.0066,200,B6 CSV
+317.128,0.0062,200,B6 CSV
+318.136,0.0067,200,B6 CSV
+319.144,0.0063,200,B6 CSV
+320.151,0.0064,200,B6 CSV
+321.159,0.0069,200,B6 CSV
+322.168,0.0072,200,B6 CSV
+323.176,0.0061,200,B6 CSV
+324.182,0.005,200,B6 CSV
+325.188,0.0066,200,B6 CSV
+326.197,0.0079,200,B6 CSV
+327.206,0.0073,200,B6 CSV
+328.214,0.0072,200,B6 CSV
+329.222,0.0082,200,B6 CSV
+330.232,0.0069,200,B6 CSV
+331.24,0.0094,200,B6 CSV
+332.25,0.0058,200,B6 CSV
+333.257,0.0066,200,B6 CSV
+334.265,0.0057,200,B6 CSV
+335.271,0.0061,200,B6 CSV
+336.279,0.0068,200,B6 CSV
+337.288,0.0069,200,B6 CSV
+338.296,0.0059,200,B6 CSV
+339.303,0.0053,200,B6 CSV
+340.309,0.0055,200,B6 CSV
+341.315,0.0064,200,B6 CSV
+342.323,0.006,200,B6 CSV
+343.33,0.006,200,B6 CSV
+344.336,0.0099,200,B2 refresh load
+345.347,0.0041,200,B2 refresh load
+346.351,0.0041,200,B2 refresh load
+347.356,0.008,200,B2 refresh load
+348.366,0.0048,200,B2 refresh load
+349.372,0.0054,200,B2 refresh load
+350.378,0.0042,200,B2 refresh load
+351.383,0.0045,200,B2 refresh load
+352.388,0.0095,200,B2 refresh load
+353.399,0.006,200,B2 refresh load
+354.406,0.006,200,B2 refresh load
+355.413,0.0042,200,B2 refresh load
+356.419,0.0062,200,B2 refresh load
+357.426,0.0068,200,B2 refresh load
+358.433,0.0051,200,B2 refresh load
+359.439,0.007,200,B2 refresh load
+360.447,0.0071,200,B2 refresh load
+361.454,0.0071,200,B2 refresh load
+362.463,0.008,200,B2 refresh load
+363.472,0.008,200,B2 refresh load
+364.481,0.0072,200,B2 refresh load
+365.49,0.0072,200,B2 refresh load
+366.499,0.0064,200,B2 refresh load
+367.506,0.0061,200,B2 refresh load
+368.514,0.0072,200,B2 refresh load
+369.522,0.0063,200,B2 refresh load
+370.53,0.0083,200,B2 refresh load
+371.539,0.0062,200,B2 refresh load
+372.547,0.0067,200,B2 refresh load
+373.555,0.0071,200,B2 refresh load
+374.562,0.006,200,B2 refresh load
+375.569,0.0069,200,B2 refresh load
+376.577,0.011,200,B2 refresh load
+377.589,0.0069,200,B2 refresh load
+378.597,0.0073,200,B2 refresh load
+379.606,0.0063,200,B2 refresh load
+380.614,0.0123,200,B2 refresh load
+381.627,0.0082,200,B2 refresh load
+382.637,0.0071,200,B2 refresh load
+383.645,0.0072,200,B2 refresh load
+384.654,0.0069,200,B2 refresh load
+385.663,0.0075,200,B2 refresh load
+386.672,0.0082,200,B2 refresh load
+387.682,0.0072,200,B2 refresh load
+388.691,0.0068,200,B2 refresh load
+389.699,0.0064,200,B2 refresh load
+390.707,0.0052,200,B3 run Northline
+391.712,0.0047,200,B3 run Northline
+392.718,0.028,200,B3 run Northline
+393.747,0.0152,200,B3 run Northline
+394.763,0.0049,200,B3 run Northline
+395.768,0.0052,200,B3 run Northline
+396.774,0.0491,200,B3 run Northline
+397.824,0.0044,200,B3 run Northline
+398.829,0.0046,200,B3 run Northline
+399.834,0.0068,200,B3 run Northline
+400.841,0.005,200,B4 asking
+401.847,0.0053,200,B4 asking
+402.852,0.008,200,B4 asking
+403.862,0.0071,200,B4 asking
+404.871,0.0057,200,B4 asking
+405.878,0.0074,200,B4 asking
+406.886,0.0051,200,B4 asking
+407.892,0.0048,200,B4 asking
+408.897,0.0049,200,B4 asking
+409.903,0.005,200,B4 asking
+410.909,0.0184,200,B5 refresh + refresh-all
+411.929,0.0067,200,B5 refresh + refresh-all
+412.937,0.0071,200,B5 refresh + refresh-all
+413.944,0.007,200,B5 refresh + refresh-all
+414.951,0.0062,200,B5 refresh + refresh-all
+415.958,0.0053,200,B5 refresh + refresh-all
+416.963,0.0061,200,B5 refresh + refresh-all
+417.97,0.0055,200,B5 refresh + refresh-all
+418.976,0.0049,200,B5 refresh + refresh-all
+419.982,0.0056,200,B5 refresh + refresh-all
+420.988,0.005,200,B5 refresh + refresh-all
+421.993,0.0085,200,B5 refresh + refresh-all
+423.004,0.0056,200,B5 refresh + refresh-all
+424.01,0.0067,200,S2 matching Harbor
+425.018,0.0064,200,S2 matching Harbor
+426.025,0.0064,200,S2 matching Harbor
+427.032,0.006,200,S2 matching Harbor
+428.039,0.0063,200,S2 matching Harbor
+429.046,0.0059,200,S2 matching Harbor
+430.053,0.0111,200,S2 matching Harbor
+431.065,0.0075,200,S2 matching Harbor
+432.073,0.0071,200,S2 matching Harbor
+433.081,0.0049,200,S2 matching Harbor
+434.086,0.0059,200,S2 matching Harbor
+435.092,0.0078,200,S2 matching Harbor
+436.101,0.0083,200,S2 matching Harbor
+437.11,0.0059,200,S2 matching Harbor
+438.117,0.0069,200,S2 matching Harbor
+439.124,0.0063,200,S2 matching Harbor
+440.13,0.0193,200,S2 matching Harbor
+441.151,0.0049,200,S2 matching Harbor
+442.156,0.0066,200,S2 matching Harbor
+443.163,0.0059,200,S2 matching Harbor
+444.17,0.0072,200,S2 matching Harbor
+445.178,0.0077,200,S2 matching Harbor
+446.186,0.0046,200,S2 matching Harbor
+447.192,0.0062,200,S2 matching Harbor
+448.199,0.0112,200,S2 matching Harbor
+449.211,0.0173,200,S2 matching Harbor
+450.229,0.0071,200,S2 matching Harbor
+451.237,0.0073,200,S2 matching Harbor
+452.246,0.0064,200,S2 matching Harbor
+453.252,0.0058,200,S2 matching Harbor
+454.258,0.0045,200,S2 matching Harbor
+455.263,0.0105,200,S2 matching Harbor
+456.275,0.0059,200,S2 matching Harbor
+457.281,0.0061,200,S2 matching Harbor
+458.288,0.0056,200,S2 matching Harbor
+459.295,0.007,200,S2 matching Harbor
+460.303,0.0073,200,S2 matching Harbor
+461.311,0.0055,200,S2 matching Harbor
+462.318,0.0067,200,S2 matching Harbor
+463.325,0.0197,200,S2 matching Harbor
+464.345,0.0108,200,S2 matching Harbor
+465.357,0.0063,200,S2 matching Harbor
+466.364,0.0067,200,S2 matching Harbor
+467.372,0.0062,200,S2 matching Harbor
+468.378,0.0658,200,S2 matching Harbor
+469.445,0.0183,200,S2 matching Harbor
+470.464,0.0297,200,S2 matching Harbor
+471.494,0.0056,200,S2 matching Harbor
+472.5,0.0078,200,S2 matching Harbor
+473.509,0.0049,200,S2 matching Harbor
+474.514,0.0098,200,S2 matching Harbor
+475.524,0.0042,200,S2 matching Harbor
+476.529,0.0048,200,S2 matching Harbor
+477.534,0.0063,200,S2 matching Harbor
+478.541,0.005,200,S2 matching Harbor
+479.547,0.0048,200,S2 matching Harbor
+480.552,0.0075,200,S2 matching Harbor
+481.561,0.0055,200,S2 matching Harbor
+482.567,0.0074,200,S2 matching Harbor
+483.575,0.0049,200,S2 matching Harbor
+484.581,0.0053,200,S2 matching Harbor
+485.587,0.0084,200,S2 matching Harbor
+486.596,0.007,200,S2 matching Harbor
+487.604,0.0057,200,S2 matching Harbor
+488.61,0.0064,200,S2 matching Harbor
+489.618,0.0049,200,S2 matching Harbor
+490.623,0.0049,200,S2 matching Harbor
+491.629,0.0101,200,S2 matching Harbor
+492.639,0.007,200,S2 matching Harbor
+493.647,0.0048,200,S2 matching Harbor
+494.653,0.0063,200,S2 matching Harbor
+495.66,0.0138,200,S2 matching Harbor
+496.675,0.0085,200,S2 matching Harbor
+497.684,0.0072,200,S2 matching Harbor
+498.692,0.0338,200,S2 matching Harbor
+499.726,0.0063,200,S2 matching Harbor
+500.733,0.0069,200,S2 matching Harbor
+501.74,0.0069,200,S2 matching Harbor
+502.747,0.0073,200,S2 matching Harbor
+503.755,0.0077,200,S2 matching Harbor
+504.764,0.0067,200,S2 matching Harbor
+505.771,0.0053,200,S2 matching Harbor
+506.777,0.005,200,S2 matching Harbor
+507.783,0.0068,200,S2 matching Harbor
+508.79,0.0081,200,S2 matching Harbor
+509.8,0.0045,200,S2 matching Harbor
+510.805,0.0055,200,S2 matching Harbor
+511.811,0.0183,200,S2 matching Harbor
+512.83,0.0061,200,S2 matching Harbor
+513.837,0.0064,200,S2 matching Harbor
+514.844,0.0052,200,S2 matching Harbor
+515.85,0.0053,200,S2 matching Harbor
+516.856,0.0075,200,S2 matching Harbor
+517.864,0.0073,200,S2 matching Harbor
+518.872,0.0075,200,S2 matching Harbor
+519.881,0.0049,200,S2 matching Harbor
+520.887,0.0079,200,S2 matching Harbor
+521.895,0.0044,200,S2 matching Harbor
+522.9,0.0044,200,S2 matching Harbor
+523.905,0.0044,200,S2 matching Harbor
+524.91,0.0045,200,B3 run Harbor
+525.915,0.0449,200,B3 run Harbor
+526.961,0.0187,200,B3 run Harbor
+527.98,0.0047,200,B3 run Harbor
+528.987,0.0049,200,B3 run Harbor
+529.994,0.0067,200,B3 run Harbor
+531.001,0.0065,200,B3 run Harbor
+532.008,0.0063,200,B3 run Harbor
+533.015,0.0075,200,B3 run Harbor
+534.023,0.0278,200,B3 run Harbor
+535.051,0.0445,200,B3 run Harbor

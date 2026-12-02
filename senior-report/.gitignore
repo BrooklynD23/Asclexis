@@ -1,0 +1,7 @@
+demo/node_modules
+demo/recordings/
+demo/run-*/
+video/
+*.mp4
+*.webm
+*.wav
