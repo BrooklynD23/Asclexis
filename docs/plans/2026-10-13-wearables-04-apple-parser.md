@@ -1,16 +1,17 @@
 # WEAR-04 — Apple Export Parser (Streaming, Guarded) — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5).
 **Owner:** repository owner
 **Status:** PROPOSED — not executed (code waits for program M0, OM-1, and WEAR-03 merged)
-**Base measured:** `origin/main` @ `8234990`
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`)
 **Refresh trigger:** OM-1 notes land (every INFERRED row is re-checked and the size caps are re-sized); WEAR-03 merges (record shape and reason strings are re-read from its code); D4 is answered (upload size sets the ratio and byte caps); any edit to `modules/wearables/`.
 **Program:** [`2026-10-13-wearables-00-program.md`](2026-10-13-wearables-00-program.md) (A8, A9, A10)
 **Depends on:** WEAR-03 (`timeparse.py`, `records.py`). Used by WEAR-06; the zip guard is reused by WEAR-11.
 **Owner decisions it depends on:** D1 (b): the parser never writes the ZIP anywhere; D4: the byte and ratio caps below are placeholders sized from OM-1 and from the signed upload cap.
 **Size target:** M, about 700 lines including about 420 of tests. That is over the one-PR target of 400. **Recommended split at the Task 3/4 boundary:** PR 04a = `_zipguard.py` + its tests (about 300), PR 04b = `apple.py` + its tests (about 400). The orchestrator decides (see report).
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:test-driven-development, then superpowers:subagent-driven-development. Domain skill for backend: `asclexis-backend`. Steps use `- [ ]` checkboxes.
+> **For agentic workers:** REQUIRED SUB-SKILL: test-driven-development, then subagent-driven-development. Domain skill for backend: `asclexis-backend`. Steps use `- [ ]` checkboxes.
 
 **Goal.** Take a binary file object holding an Apple Health export ZIP and yield normalized records for three metrics (resting heart rate, sleep asleep intervals, steps), counting everything else as skipped. Hostile input is refused with a coded error before it can use unbounded memory. The parser is pure: stdlib only, no database, no HealthCentral import, no write to disk.
 
@@ -30,9 +31,9 @@
 
 ## 2. Evidence
 
-| Fact | Path:line @8234990 |
+| Fact | Path:line @d9c46952 (refreshed 2026-12-05; originally 8234990) |
 |---|---|
-| The only ZIP code in the app today is a writer (backup); there is no ZIP reader to reuse | `src/backend/api/backup.py:25`, `:346` |
+| The only ZIP code in the app today is a writer (backup); there is no ZIP reader to reuse | `src/backend/api/backup.py:27`, `:349` |
 | Skip results elsewhere are `{reason, detail}` dict lists; the wearable summary uses reason counts only | `src/backend/modules/import_structured.py:45`, `:50` |
 | Existing per-field text cap discipline (`_MAX_FIELD_LEN = 2000`, `_cap`) | `src/backend/modules/import_structured.py:41`, `:55` |
 | Stdlib ZIP layout read from source: end record `structEndArchive = "<4s4H2LH"`, signature `PK\005\006`, total-entries is index 4 | `/usr/lib/python3.12/zipfile/__init__.py:78`, `:79`, `:86` |
@@ -40,7 +41,7 @@
 | `XMLParser` in this CPython has no `.parser` attribute, so expat entity hooks cannot be attached through `xml.etree` | measured on 3.12.3: `hasattr(ET.XMLParser(), 'parser')` is `False` |
 | `iterparse` signature is `(source, events=None, parser=None)` | measured on 3.12.3 |
 | Time and unit rules, record dict shape, `WearableParseError`: WEAR-03 section 5 | `docs/plans/2026-10-13-wearables-03-time-units.md` |
-| Backend baseline at this base: 1487 collected | `CLAUDE.md:30`, `AGENT.md:76` |
+| Backend baseline at `d9c46952`: 5114 collected | `CLAUDE.md:30`, `AGENT.md:77` |
 | Export lives at `apple_health_export/export.xml` inside the ZIP | **INFERRED** (OM-1 confirms; folder name may be localised) |
 | Root element `HealthData`; children `Record`, `Workout`, `ActivitySummary`, `Correlation`, `ClinicalRecord` | **INFERRED** |
 | `Record` attributes: `type`, `sourceName`, `sourceVersion`, `device`, `unit`, `creationDate`, `startDate`, `endDate`, `value`; a `Record` may hold `MetadataEntry` children | **INFERRED** |
@@ -181,8 +182,8 @@ Expected new tests: 6 + 17 = 23 functions (count `--collect-only` items if param
 - [ ] Write `test_wearables_apple.py` with the synthetic-export builder (`build_export(records: list[dict], extra_members: dict, doctype: str | None)`). Run `python -m pytest tests/test_wearables_apple.py ...`. Expect `ModuleNotFoundError: modules.wearables.apple` on all.
 
 ### Task 4 — GREEN (parser)
-- [ ] Implement `apple.py`: member selection, prolog scan, token/depth guards, record mapping, device map. Rerun; expect 16 pass. Then the full suite: `cd src/backend && flock /tmp/claude-1000/hc-pytest.lock env HF_HUB_OFFLINE=1 python -m pytest tests/ -p no:cacheprovider -q`. Only `test_api_rag_index_002b` may fail (CLAUDE.md:30-33).
-- [ ] Update `CLAUDE.md:30`, `AGENT.md:76`.
+- [ ] Implement `apple.py`: member selection, prolog scan, token/depth guards, record mapping, device map. Rerun; expect 16 pass. Then the full suite: `cd src/backend && flock /tmp/claude-1000/hc-pytest.lock env HF_HUB_OFFLINE=1 python -m pytest tests/ -p no:cacheprovider -q`. Only the 5 known environmental embedding failures may fail (CLAUDE.md:30-42).
+- [ ] Update `CLAUDE.md:30`, `AGENT.md:77`.
 
 ### Task 5 — refactor and checks
 - [ ] Functions under 50 lines; no mutation of arguments; run the lint command named in `AGENT.md`. Run section 8 breaks. `git diff --name-only origin/main...HEAD` lists only section 3 files.
