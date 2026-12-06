@@ -16,9 +16,12 @@ local directories with local_files_only=True; a repo id is never used. Quality m
 devices record the max abs score difference against it. Each (model, device) runs in a
 fresh subprocess (this script with a hidden --_worker flag) so cold-load time and peak
 RSS (Linux ru_maxrss) are clean. On CUDA the context is initialised before the load is
-timed; peak VRAM is torch's max allocated since process start (weights included).
-EmbeddingGemma 2 must not run in float16; on CUDA a bfloat16 latency row is added
-and quality always comes from float32. Writes <out-dir>/bench_embeddings.json and .md.
+timed. Peak RSS and the two peak VRAM figures (torch max allocated and max reserved, weights
+included; not nvidia-smi totals) are read at the end of the worker, so they cover the whole
+run including the fp32 quality encodes. EmbeddingGemma 2 must not run in float16; on CUDA a
+bfloat16 latency row is added when the GPU supports bf16 (else it is recorded "unavailable")
+and quality always comes from float32. The run exits 1 when any model has no fp32 quality
+run on the quality device. Writes <out-dir>/bench_embeddings.json and .md.
 Refuses to run inside pytest (exit 3).
 """
 
@@ -184,7 +187,7 @@ def _load_model(cfg: ModelConfig, model_dir: Path, device: str, dtype: str):
         str(model_dir), device=device, local_files_only=True,
         config_kwargs={"vision_config": None, "audio_config": None},  # text-only use
         model_kwargs={"dtype": getattr(torch, dtype)})
-    model.max_seq_length = 2048  # the config leaves it unbounded
+    model.max_seq_length = 8192  # the model card's context; the config leaves it unbounded
     return model
 
 
@@ -213,7 +216,10 @@ def _worker(args: argparse.Namespace) -> int:
     cfg = next(m for m in MODELS if m.name == args.model)
     cuda = args.device == "cuda"
     if cuda and not torch.cuda.is_available():
-        print(WORKER_PREFIX + json.dumps({"status": "unavailable"}))
+        print(WORKER_PREFIX + json.dumps({"status": "unavailable", "reason": "cuda unavailable"}))
+        return 0
+    if cuda and args.dtype == "bfloat16" and not torch.cuda.is_bf16_supported():
+        print(WORKER_PREFIX + json.dumps({"status": "unavailable", "reason": "bf16 unsupported"}))
         return 0
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -229,6 +235,7 @@ def _worker(args: argparse.Namespace) -> int:
 
     if cuda:
         torch.zeros(1, device="cuda")  # CUDA context init is not part of the model load time
+        torch.cuda.synchronize()
     start = time.perf_counter()
     model = _load_model(cfg, args.model_dir, args.device, args.dtype)
     sync()
@@ -256,8 +263,7 @@ def _worker(args: argparse.Namespace) -> int:
         "torch_threads": torch.get_num_threads(), "cold_load_s": cold_load_s,
         "embed_ms_per_chunk": float(np.median(per_chunk_ms)),
         "query_ms_p50": float(np.percentile(query_ms, 50)), "query_ms_p95": float(np.percentile(query_ms, 95)),
-        "peak_rss_mb": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0,
-        "peak_vram_mb": torch.cuda.max_memory_allocated() / 1024 ** 2 if cuda else None,
+        "max_seq_length": model.max_seq_length,
         "params": sum(p.numel() for p in model.parameters()), "disk_mb": _dir_size_mb(args.model_dir),
         "bytes_per_chunk": {str(d): d * 4 for d in cfg.dims},
         "prompts": {k: model.prompts.get(k) for k in ("query", "document")} if cfg.name != "minilm" else None,
@@ -268,6 +274,11 @@ def _worker(args: argparse.Namespace) -> int:
             docs = _encode(model, cfg, corpus, "document", dim, args.batch_size)
             qs = _encode(model, cfg, query_texts, "query", dim, args.batch_size)
             result["scores"][str(dim)] = (qs @ docs.T).tolist()
+    sync()
+    # peaks are read last so they cover the whole worker, quality encodes included
+    result["peak_rss_mb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+    result["peak_torch_alloc_mb"] = torch.cuda.max_memory_allocated() / 1024 ** 2 if cuda else None
+    result["peak_torch_reserved_mb"] = torch.cuda.max_memory_reserved() / 1024 ** 2 if cuda else None
     print(WORKER_PREFIX + json.dumps(result))
     return 0
 
@@ -303,8 +314,19 @@ def _git_sha() -> str | None:
         return None
 
 
+def quality_device(devices: list[str]) -> str:
+    return "cpu" if "cpu" in devices else devices[0]
+
+
+def models_missing_quality(runs: list[dict], source: str) -> list[str]:
+    """Models with no successful fp32 run carrying scores on the quality device (the report would lack them)."""
+    have = {r["model"] for r in runs if r.get("device") == source and r.get("dtype") == "float32"
+            and r.get("status") == "ok" and r.get("scores")}
+    return [cfg.name for cfg in MODELS if cfg.name not in have]
+
+
 def build_report(args: argparse.Namespace, chunk_ids: list[str], queries: list[dict], runs: list[dict]) -> dict:
-    source = "cpu" if "cpu" in args.devices else args.devices[0]
+    source = quality_device(args.devices)
     scores = {(r["model"], r["device"]): {int(d): np.asarray(m) for d, m in r["scores"].items()}
               for r in runs if r.get("status") == "ok" and "scores" in r}
     models = {}
@@ -372,14 +394,16 @@ def render_markdown(report: dict) -> str:
     perf = []
     for r in report["performance"]:
         if r.get("status") != "ok":
-            perf.append([r.get("model", "?"), r.get("device", "?"), r.get("dtype", "?"), r.get("status", "?")] + [""] * 9)
+            status = r.get("status", "?") + (f" ({r['reason']})" if r.get("reason") else "")
+            perf.append([r.get("model", "?"), r.get("device", "?"), r.get("dtype", "?"), status] + [""] * 10)
             continue
         perf.append([r["model"], r["device"], r["dtype"], r["status"], _f(r["cold_load_s"], 2), _f(r["embed_ms_per_chunk"], 2),
-                     _f(r["query_ms_p50"], 1), _f(r["query_ms_p95"], 1), _f(r["peak_rss_mb"], 0), _f(r["peak_vram_mb"], 0),
+                     _f(r["query_ms_p50"], 1), _f(r["query_ms_p95"], 1), _f(r["peak_rss_mb"], 0), _f(r["peak_torch_alloc_mb"], 0),
+                     _f(r["peak_torch_reserved_mb"], 0),
                      f"{r['params'] / 1e6:.1f}", _f(r["disk_mb"], 0), " / ".join(f"{d}:{b}" for d, b in r["bytes_per_chunk"].items())])
     out += ["", "## Performance (one fresh process per row)", ""]
     out += _table(["model", "device", "dtype", "status", "cold load s", "embed ms/chunk", "query p50 ms", "query p95 ms",
-                   "peak RSS MB", "peak VRAM MB", "params M", "disk MB", "bytes/chunk by dim"], perf)
+                   "peak RSS MB", "peak torch alloc MB", "peak torch reserved MB", "params M", "disk MB", "bytes/chunk by dim"], perf)
     prompts = {n: m["prompts"] for n, m in report["models"].items() if m["prompts"]}
     if prompts:
         out += ["", "Prompts used: " + json.dumps(prompts)]
@@ -420,7 +444,10 @@ def _parent(args: argparse.Namespace) -> int:
     (out_dir / "bench_embeddings.md").write_text(markdown, encoding="utf-8")
     print(markdown)
     print(f"wrote {out_dir / 'bench_embeddings.json'} and {out_dir / 'bench_embeddings.md'}")
-    return 1 if any(r["status"] == "error" for r in runs) else 0
+    missing = models_missing_quality(runs, quality_device(args.devices))
+    if missing:
+        print(f"no successful fp32 quality run on {quality_device(args.devices)} for: {', '.join(missing)}", file=sys.stderr)
+    return 1 if missing or any(r["status"] == "error" for r in runs) else 0
 
 
 # --------------------------------------------------------------------------- CLI

@@ -1,4 +1,4 @@
-"""HC-EMB-BENCH-001..013: offline embedding benchmark (scripts/bench_embeddings.py).
+"""HC-EMB-BENCH-001..016: offline embedding benchmark (scripts/bench_embeddings.py).
 
 HC-EMB-BENCH-001  recall@k on a hand-computed example (multiple relevant, none in top-k)
 HC-EMB-BENCH-002  MRR@10: first hit wins, a hit beyond rank 10 scores 0
@@ -13,6 +13,9 @@ HC-EMB-BENCH-010  fixture_sha256 is CRLF-insensitive
 HC-EMB-BENCH-011  importing the script does not import torch or sentence_transformers
 HC-EMB-BENCH-012  main refuses under pytest (exit 3)
 HC-EMB-BENCH-013  a missing model directory fails (exit 2) before any model loads
+HC-EMB-BENCH-014  models_missing_quality: a model without an ok fp32 run with scores on the quality device
+HC-EMB-BENCH-015  render_markdown: renamed VRAM columns, an unavailable row keeps its reason and the column count
+HC-EMB-BENCH-016  q59 (fatty liver ultrasound) also lists the clinic-note chunk that restates the finding
 
 No test loads a real model or touches the network. The fixture is synthetic.
 """
@@ -35,7 +38,7 @@ from scripts import bench_embeddings as bench
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 FIXTURE = bench.DEFAULT_FIXTURE
 # A fixture edit must change this line in the same diff (benchmark results cite the hash).
-FIXTURE_SHA256 = "1c006ce504a9e994a08d0347875a9017ec6c2de19b76c8646234df900534b65b"
+FIXTURE_SHA256 = "4e8ed13b45fe55e009acd9f7446c2af131671ffe42256142943570308264689a"
 
 
 @pytest.fixture(scope="module")
@@ -183,3 +186,48 @@ def test_hc_emb_bench_013_missing_model_dir_fails_before_loading(tmp_path, capsy
     assert bench._parent(args) == 2
     assert "--minilm-dir" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
+
+
+def _ok(model, device="cpu", dtype="float32", scores=True):
+    run = {"model": model, "device": device, "dtype": dtype, "status": "ok"}
+    return {**run, "scores": {"384": [[0.1]]}} if scores else run
+
+
+def test_hc_emb_bench_014_models_missing_quality():
+    both = [_ok("minilm"), _ok("embeddinggemma2")]
+    assert bench.models_missing_quality(both, "cpu") == []
+    assert bench.models_missing_quality([], "cuda") == ["minilm", "embeddinggemma2"]  # e.g. --devices cuda, no GPU
+    unavailable = [{"model": "minilm", "device": "cuda", "dtype": "float32", "status": "unavailable"},
+                   {"model": "embeddinggemma2", "device": "cuda", "dtype": "float32", "status": "unavailable"}]
+    assert bench.models_missing_quality(unavailable, "cuda") == ["minilm", "embeddinggemma2"]
+    assert bench.models_missing_quality(both[:1], "cpu") == ["embeddinggemma2"]
+    assert bench.models_missing_quality(both + [_ok("embeddinggemma2", "cuda", "bfloat16", False)], "cuda") == \
+        ["minilm", "embeddinggemma2"]  # a bf16 or other-device run is not a quality run
+    assert bench.models_missing_quality([_ok("minilm"), _ok("embeddinggemma2", scores=False)], "cpu") == ["embeddinggemma2"]
+    # unavailable rows on a non-quality device do not matter
+    assert bench.models_missing_quality(both + unavailable, "cpu") == []
+
+
+def test_hc_emb_bench_015_render_markdown_perf_columns():
+    perf_ok = {"status": "ok", "model": "embeddinggemma2", "device": "cuda", "dtype": "float32", "cold_load_s": 2.0,
+               "embed_ms_per_chunk": 3.0, "query_ms_p50": 4.0, "query_ms_p95": 5.0, "peak_rss_mb": 1500.0,
+               "peak_torch_alloc_mb": 2000.0, "peak_torch_reserved_mb": 2500.0, "params": 3e8, "disk_mb": 600.0,
+               "bytes_per_chunk": {"768": 3072}}
+    perf_na = {"status": "unavailable", "reason": "bf16 unsupported", "model": "embeddinggemma2", "device": "cuda",
+               "dtype": "bfloat16"}
+    report = {"fixture": {"name": "v1.json", "sha256": "0" * 64, "chunks": 1, "queries": 1}, "quality_device": "cpu",
+              "seed": 1, "models": {}, "performance": [perf_ok, perf_na],
+              "environment": {"git_sha": None, "python": "3", "torch": None, "transformers": None,
+                              "sentence_transformers": None, "cpu_count": 1, "torch_threads": 1, "device_names": {}}}
+    md = bench.render_markdown(report)
+    assert "peak torch alloc MB" in md and "peak torch reserved MB" in md and "peak VRAM" not in md
+    rows = [ln for ln in md.splitlines() if ln.startswith("| embeddinggemma2 | cuda")]
+    assert len(rows) == 2 and "unavailable (bf16 unsupported)" in rows[1]
+    assert rows[0].count("|") == rows[1].count("|")  # same column count as the header
+    assert " 2000 " in rows[0] and " 2500 " in rows[0]
+
+
+def test_hc_emb_bench_016_q59_lists_the_clinic_note_chunk(fixture_doc, chunks):
+    q59 = next(q for q in fixture_doc["queries"] if q["query_id"] == "q59")
+    assert set(q59["relevant"]) == {"d083:1", "d088:0"}
+    assert "showed fatty liver" in dict(chunks)["d083:1"]
