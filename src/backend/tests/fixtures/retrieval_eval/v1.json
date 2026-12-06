@@ -1,0 +1,1659 @@
+{
+  "schema_version": 1,
+  "description": "Synthetic patient-style retrieval set for comparing embedding models. Written by a model (Claude, 2026-12-05) and reviewed by the orchestrator: every document and label is invented; no real patients, names or identifiers, and nothing is extracted from a real record. Chunk ids are '<doc_id>:<chunk_index>' where chunk_index comes from modules.chunking.ChunkingModule().chunk_document with default settings. A query lists every chunk that answers it.",
+  "documents": [
+    {
+      "doc_id": "d001",
+      "kind": "med_list",
+      "title": "Medication list 2024-02-13",
+      "text": "CURRENT MEDICATIONS (reconciled 2024-02-13)\nLevothyroxine 75 mcg by mouth every morning on an empty stomach\nCalcium carbonate 500 mg by mouth twice daily, separate from levothyroxine by 4 hours"
+    },
+    {
+      "doc_id": "d002",
+      "kind": "lab_panel",
+      "title": "Basic Metabolic Panel 2026-05-19",
+      "text": "Basic Metabolic Panel\nCollected: 2026-05-19\nSpecimen: Serum, non-fasting\nSodium: 142 mmol/L (135-145)\nPotassium: 4.3 mmol/L (3.5-5.1)\nChloride: 105 mmol/L (98-107)\nCarbon Dioxide: 26 mmol/L (22-29)\nBUN: 13 mg/dL (7-20)\nCreatinine: 0.8 mg/dL (0.6-1.2)\neGFR: 99 mL/min/1.73m2 (>60)\nGlucose: 101 mg/dL (70-140)\nCalcium: 9.2 mg/dL (8.6-10.2)"
+    },
+    {
+      "doc_id": "d003",
+      "kind": "lab_panel",
+      "title": "Kidney Function and Urine Albumin Screen 2024-06-04",
+      "text": "Kidney Function and Urine Albumin Screen\nCollected: 2024-06-04\nSpecimen: Serum and random urine\nCreatinine: 1.1 mg/dL (0.6-1.2)\neGFR: 71 mL/min/1.73m2 (>60)\nCystatin C: 1.0 mg/L (0.53-0.95)\nUrine Albumin/Creatinine Ratio: 45 mg/g (<30)"
+    },
+    {
+      "doc_id": "d004",
+      "kind": "med_list",
+      "title": "Medication list 2025-06-10",
+      "text": "CURRENT MEDICATIONS (reconciled 2025-06-10)\nSertraline 50 mg by mouth once daily\nMelatonin 3 mg by mouth at bedtime as needed for sleep"
+    },
+    {
+      "doc_id": "d005",
+      "kind": "pathology",
+      "title": "Colon, sigmoid polyp, polypectomy 2025-03-19",
+      "text": "SURGICAL PATHOLOGY REPORT\nColon, sigmoid polyp, polypectomy\nDate received: 2025-03-19\nFINAL DIAGNOSIS: Tubular adenoma with low-grade dysplasia. No high-grade dysplasia or invasive carcinoma identified. The polypectomy margin is free of adenomatous tissue.\nCLINICAL NOTE: Screening colonoscopy. Repeat colonoscopy in 5 to 7 years is suggested by the endoscopist."
+    },
+    {
+      "doc_id": "d006",
+      "kind": "lab_panel",
+      "title": "Uric Acid 2024-12-17",
+      "text": "Uric Acid\nCollected: 2024-12-17\nSpecimen: Serum\nUric Acid: 9.1 mg/dL (3.5-7.2)"
+    },
+    {
+      "doc_id": "d007",
+      "kind": "visit_note",
+      "title": "Clinic Note 2025-05-20",
+      "text": "CLINIC NOTE\nDate of visit: 2025-05-20\nReason for visit: follow-up of type 2 diabetes and high cholesterol.\nInterval history: no low blood sugar episodes. Checks fingerstick glucose most mornings with readings between 110 and 140 mg/dL. Reports tingling in both feet at night.\nHemoglobin A1c today is 6.7 percent, improved from 7.0 percent in October 2024. Continue metformin 1000 mg twice daily and empagliflozin 10 mg daily. Blood pressure is 128/78 on losartan.\nA monofilament foot exam showed reduced sensation in the toes. Pulses are intact and the skin is intact with no ulcers. A dilated eye exam is due this year and a referral was placed.\nThe urine albumin screen is due in July. Counseled on a Mediterranean-style eating pattern, 150 minutes of walking per week, and daily foot checks. Return in 3 months with a repeat hemoglobin A1c."
+    },
+    {
+      "doc_id": "d008",
+      "kind": "lab_panel",
+      "title": "Urine Culture 2026-04-02",
+      "text": "Urine Culture\nCollected: 2026-04-02\nSpecimen: Clean catch urine\nColony Count: >100,000 CFU/mL (<10,000)\nOrganism: Escherichia coli (no growth)\nNitrofurantoin: Susceptible (S)\nCiprofloxacin: Resistant (S)\nTrimethoprim-Sulfamethoxazole: Susceptible (S)"
+    },
+    {
+      "doc_id": "d009",
+      "kind": "lab_panel",
+      "title": "Rapid Group A Strep Antigen 2025-01-09",
+      "text": "Rapid Group A Strep Antigen\nCollected: 2025-01-09\nSpecimen: Throat swab\nGroup A Streptococcus Antigen: Positive (negative)"
+    },
+    {
+      "doc_id": "d010",
+      "kind": "med_list",
+      "title": "Medication list 2025-03-18",
+      "text": "CURRENT MEDICATIONS (reconciled 2025-03-18)\nLisinopril 10 mg by mouth once daily\nAmlodipine 5 mg by mouth once daily\nMultivitamin 1 tablet daily\nNo known drug allergies."
+    },
+    {
+      "doc_id": "d011",
+      "kind": "med_list",
+      "title": "Medication list 2026-04-02",
+      "text": "CURRENT MEDICATIONS (reconciled 2026-04-02)\nNitrofurantoin 100 mg by mouth twice daily for 5 days\nPhenazopyridine 200 mg by mouth three times daily for 2 days as needed for urinary discomfort"
+    },
+    {
+      "doc_id": "d012",
+      "kind": "imaging",
+      "title": "Ultrasound Breast, left 2025-10-14",
+      "text": "ULTRASOUND BREAST, LEFT\nExam date: 2025-10-14\nFINDINGS: There is an oval, circumscribed, hypoechoic mass at 2 o'clock measuring 9 x 6 x 7 mm, parallel to the skin. No posterior acoustic shadowing. No axillary lymphadenopathy.\nIMPRESSION: 9 mm probably benign appearing left breast mass. Ultrasound-guided core biopsy is recommended for tissue diagnosis."
+    },
+    {
+      "doc_id": "d013",
+      "kind": "lab_panel",
+      "title": "Potassium Recheck 2025-10-10",
+      "text": "Potassium Recheck\nCollected: 2025-10-10\nSpecimen: Serum, repeat draw without tourniquet\nPotassium: 4.4 mmol/L (3.5-5.1)"
+    },
+    {
+      "doc_id": "d014",
+      "kind": "lab_panel",
+      "title": "Thyroid Stimulating Hormone 2026-03-04",
+      "text": "Thyroid Stimulating Hormone\nCollected: 2026-03-04\nSpecimen: Serum\nTSH: 4.0 mIU/L (0.4-4.0)"
+    },
+    {
+      "doc_id": "d015",
+      "kind": "visit_note",
+      "title": "Clinic Note 2025-01-09",
+      "text": "CLINIC NOTE\nDate of visit: 2025-01-09\nReason for visit: sore throat and fever for 2 days\nThe rapid strep test was positive. Assessment: streptococcal pharyngitis. Plan: penicillin V potassium 500 mg twice daily for 10 days. Return to school or work after 24 hours on antibiotics and without fever."
+    },
+    {
+      "doc_id": "d016",
+      "kind": "lab_panel",
+      "title": "Hemoglobin A1c 2026-01-13",
+      "text": "Hemoglobin A1c\nCollected: 2026-01-13\nSpecimen: Whole blood, EDTA\nHemoglobin A1c: 6.5 % (4.0-5.6)\nEstimated Average Glucose: 140 mg/dL (68-114)"
+    },
+    {
+      "doc_id": "d017",
+      "kind": "imaging",
+      "title": "CT Pulmonary Angiogram 2026-06-12",
+      "text": "CT PULMONARY ANGIOGRAM\nExam date: 2026-06-12\nFINDINGS: The pulmonary arteries are well opacified with no filling defect to suggest pulmonary embolism. The right heart is not enlarged. Lungs show mild dependent atelectasis.\nIMPRESSION: No pulmonary embolism."
+    },
+    {
+      "doc_id": "d018",
+      "kind": "imaging",
+      "title": "Diagnostic Mammogram, left breast 2025-10-14",
+      "text": "DIAGNOSTIC MAMMOGRAM, LEFT BREAST\nExam date: 2025-10-14\nFINDINGS: A 9 mm irregular hyperdense mass is present in the upper outer left breast with no corresponding abnormality on the right. Recommend ultrasound correlation.\nIMPRESSION: BI-RADS 4, suspicious abnormality. Biopsy should be considered."
+    },
+    {
+      "doc_id": "d019",
+      "kind": "med_list",
+      "title": "Medication list 2026-05-26",
+      "text": "CURRENT MEDICATIONS (reconciled 2026-05-26)\nTamsulosin 0.4 mg by mouth once daily after the same meal each day\nFinasteride 5 mg by mouth once daily"
+    },
+    {
+      "doc_id": "d020",
+      "kind": "visit_note",
+      "title": "After Visit Summary 2024-05-20",
+      "text": "AFTER VISIT SUMMARY\nDate of visit: 2024-05-20\nReason for visit: low back pain that travels down the left leg\nYou have sciatica on the left side. Stay active and avoid long periods of bed rest. We ordered an MRI of the lumbar spine and physical therapy. Seek care right away for new weakness in the leg, numbness in the groin, or trouble controlling your bladder or bowels."
+    },
+    {
+      "doc_id": "d021",
+      "kind": "lab_panel",
+      "title": "Complete Blood Count 2025-03-18",
+      "text": "Complete Blood Count\nCollected: 2025-03-18\nSpecimen: Whole blood, EDTA\nWBC: 6.5 x10^3/uL (4.0-11.0)\nRBC: 4.3 x10^6/uL (4.2-5.8)\nHemoglobin: 10.6 g/dL (12.0-16.0)\nHematocrit: 33 % (36-48)\nMCV: 78 fL (80-100)\nPlatelets: 372 x10^3/uL (150-400)"
+    },
+    {
+      "doc_id": "d022",
+      "kind": "imaging",
+      "title": "MRI Brain with and without contrast 2025-01-21",
+      "text": "MRI BRAIN WITH AND WITHOUT CONTRAST\nExam date: 2025-01-21\nFINDINGS: A few scattered nonspecific T2 hyperintense foci in the periventricular white matter. No restricted diffusion, mass, or abnormal enhancement. Ventricles are normal in size.\nIMPRESSION: Mild nonspecific white matter changes. No acute infarct or mass."
+    },
+    {
+      "doc_id": "d023",
+      "kind": "lab_panel",
+      "title": "Kidney Function and Urine Albumin Screen 2025-07-15",
+      "text": "Kidney Function and Urine Albumin Screen\nCollected: 2025-07-15\nSpecimen: Serum and random urine\nCreatinine: 1.4 mg/dL (0.6-1.2)\neGFR: 58 mL/min/1.73m2 (>60)\nCystatin C: 1.3 mg/L (0.53-0.95)\nUrine Albumin/Creatinine Ratio: 88 mg/g (<30)"
+    },
+    {
+      "doc_id": "d024",
+      "kind": "lab_panel",
+      "title": "Thyroid Stimulating Hormone 2024-02-13",
+      "text": "Thyroid Stimulating Hormone\nCollected: 2024-02-13\nSpecimen: Serum\nTSH: 6.8 mIU/L (0.4-4.0)"
+    },
+    {
+      "doc_id": "d025",
+      "kind": "discharge",
+      "title": "Discharge Summary 2024-02-10",
+      "text": "DISCHARGE SUMMARY\nAdmission: 2024-02-07 to 2024-02-10\nDiagnosis: diabetic ketoacidosis, new diagnosis of diabetes.\nYou presented with extreme thirst, frequent urination, nausea and abdominal pain. Blood glucose was 512 mg/dL with ketones in the blood and a low bicarbonate. You were treated in the intensive care unit with an insulin infusion and intravenous fluids until the acid levels normalized.\nDiabetes education was completed. You were taught to check your blood sugar four times a day, inject insulin, count carbohydrates and recognize low blood sugar. Always carry glucose tablets.\nAt discharge: basal insulin glargine at bedtime and mealtime insulin with food. Follow up with the diabetes clinic in one week. Return right away for vomiting, abdominal pain, fast breathing, or a blood sugar above 300 that does not come down."
+    },
+    {
+      "doc_id": "d026",
+      "kind": "imaging",
+      "title": "Ultrasound Kidneys and Bladder 2026-06-23",
+      "text": "ULTRASOUND KIDNEYS AND BLADDER\nExam date: 2026-06-23\nFINDINGS: Both kidneys are normal in size at 10.5 cm with increased cortical echogenicity. No hydronephrosis or calculi. The bladder is normally distended with no wall thickening.\nIMPRESSION: Increased renal cortical echogenicity compatible with medical renal disease. No obstruction."
+    },
+    {
+      "doc_id": "d027",
+      "kind": "visit_note",
+      "title": "Clinic Note 2024-11-12",
+      "text": "CLINIC NOTE\nDate of visit: 2024-11-12\nReason for visit: facial pressure and thick nasal drainage for 12 days\nAssessment: recurrent sinusitis with symptoms lasting more than 10 days. Plan: amoxicillin-clavulanate for 10 days, saline nasal rinses, and a CT of the sinuses to evaluate for chronic disease. ENT referral if symptoms return within two months."
+    },
+    {
+      "doc_id": "d028",
+      "kind": "imaging",
+      "title": "MRI Cervical Spine without contrast 2025-03-25",
+      "text": "MRI CERVICAL SPINE WITHOUT CONTRAST\nExam date: 2025-03-25\nFINDINGS: Multilevel degenerative disc disease, most pronounced at C5-C6 with a posterior osteophyte and mild central canal narrowing. The cervical cord signal is normal.\nIMPRESSION: C5-C6 degenerative changes with mild canal stenosis. No cord compression."
+    },
+    {
+      "doc_id": "d029",
+      "kind": "lab_panel",
+      "title": "Prothrombin Time and INR 2024-05-07",
+      "text": "Prothrombin Time and INR\nCollected: 2024-05-07\nSpecimen: Citrated plasma\nProthrombin Time: 27.4 seconds (11.0-13.5)\nINR: 2.4 ratio (0.9-1.1)\nTherapeutic INR goal for anticoagulation: 2.0-3.0 ratio (monitoring)"
+    },
+    {
+      "doc_id": "d030",
+      "kind": "lab_panel",
+      "title": "Thyroid Panel 2025-10-21",
+      "text": "Thyroid Panel\nCollected: 2025-10-21\nSpecimen: Serum\nTSH: 1.9 mIU/L (0.4-4.0)\nFree T4: 1.2 ng/dL (0.8-1.8)\nFree T3: 3.1 pg/mL (2.3-4.2)"
+    },
+    {
+      "doc_id": "d031",
+      "kind": "imaging",
+      "title": "DEXA Bone Density Scan 2024-09-24",
+      "text": "DEXA BONE DENSITY SCAN\nExam date: 2024-09-24\nFINDINGS: Lumbar spine L1-L4 T-score is -2.7. Total left hip T-score is -1.9. Femoral neck T-score is -2.1.\nIMPRESSION: Osteoporosis by lumbar spine T-score criteria."
+    },
+    {
+      "doc_id": "d032",
+      "kind": "lab_panel",
+      "title": "Vitamin B12 and Folate 2025-09-02",
+      "text": "Vitamin B12 and Folate\nCollected: 2025-09-02\nSpecimen: Serum\nVitamin B12: 540 pg/mL (232-1245)\nFolate: 14.0 ng/mL (>5.4)"
+    },
+    {
+      "doc_id": "d033",
+      "kind": "lab_panel",
+      "title": "Prostate Specific Antigen 2026-05-26",
+      "text": "Prostate Specific Antigen\nCollected: 2026-05-26\nSpecimen: Serum\nPSA, Total: 2.4 ng/mL (<4.0)"
+    },
+    {
+      "doc_id": "d034",
+      "kind": "lab_panel",
+      "title": "Hemoglobin A1c 2025-05-20",
+      "text": "Hemoglobin A1c\nCollected: 2025-05-20\nSpecimen: Whole blood, EDTA\nHemoglobin A1c: 6.7 % (4.0-5.6)\nEstimated Average Glucose: 146 mg/dL (68-114)"
+    },
+    {
+      "doc_id": "d035",
+      "kind": "lab_panel",
+      "title": "Inflammatory Markers 2026-07-14",
+      "text": "Inflammatory Markers\nCollected: 2026-07-14\nSpecimen: Serum and whole blood\nC-Reactive Protein: 2.1 mg/L (<5.0)\nESR: 12 mm/hr (0-20)"
+    },
+    {
+      "doc_id": "d036",
+      "kind": "med_list",
+      "title": "Medication list 2025-09-23",
+      "text": "CURRENT MEDICATIONS (reconciled 2025-09-23)\nTiotropium inhaler 18 mcg once daily\nAlbuterol inhaler 2 puffs every 4 to 6 hours as needed\nPrednisone taper completed 2025-09-10"
+    },
+    {
+      "doc_id": "d037",
+      "kind": "med_list",
+      "title": "Medication list 2024-06-26",
+      "text": "CURRENT MEDICATIONS (reconciled 2024-06-26)\nOmeprazole 20 mg by mouth daily before breakfast\nAmoxicillin 1000 mg by mouth twice daily for 14 days\nClarithromycin 500 mg by mouth twice daily for 14 days\nHelicobacter pylori eradication regimen."
+    },
+    {
+      "doc_id": "d038",
+      "kind": "imaging",
+      "title": "12-lead Electrocardiogram 2025-04-29",
+      "text": "12-LEAD ELECTROCARDIOGRAM\nExam date: 2025-04-29\nINTERPRETATION: Sinus tachycardia at 104 beats per minute. ST-segment depression of 1.5 mm in leads V4 to V6 with T-wave inversion in the lateral leads.\nIMPRESSION: Lateral ST depression and T-wave inversion, abnormal electrocardiogram."
+    },
+    {
+      "doc_id": "d039",
+      "kind": "lab_panel",
+      "title": "Fasting Plasma Glucose 2024-02-06",
+      "text": "Fasting Plasma Glucose\nCollected: 2024-02-06\nSpecimen: Plasma, fasting 10 hours\nGlucose, Fasting: 138 mg/dL (70-99)"
+    },
+    {
+      "doc_id": "d040",
+      "kind": "lab_panel",
+      "title": "Comprehensive Metabolic Panel 2025-09-30",
+      "text": "Comprehensive Metabolic Panel\nCollected: 2025-09-30\nSpecimen: Serum, non-fasting\nSodium: 138 mmol/L (135-145)\nPotassium: 4.2 mmol/L (3.5-5.1)\nCreatinine: 0.9 mg/dL (0.6-1.2)\neGFR: 91 mL/min/1.73m2 (>60)\nGlucose: 108 mg/dL (70-140)\nAlbumin: 4.3 g/dL (3.5-5.0)\nALT: 25 U/L (7-40)\nAST: 22 U/L (10-40)\nAlkaline Phosphatase: 71 U/L (40-130)\nTotal Bilirubin: 0.5 mg/dL (0.1-1.2)"
+    },
+    {
+      "doc_id": "d041",
+      "kind": "discharge",
+      "title": "Discharge Summary 2024-10-29",
+      "text": "DISCHARGE SUMMARY\nAdmission: 2024-10-28 to 2024-10-29\nDiagnosis: acute appendicitis. A laparoscopic appendectomy was performed on 2024-10-28 without complications. Diet as tolerated. Keep the small incisions clean and dry and you may shower after 48 hours. No lifting over 10 pounds for 2 weeks. Return for fever, worsening abdominal pain or drainage from a wound."
+    },
+    {
+      "doc_id": "d042",
+      "kind": "visit_note",
+      "title": "Clinic Note 2024-03-05",
+      "text": "CLINIC NOTE\nDate of visit: 2024-03-05\nReason for visit: fatigue, cold intolerance and weight gain\nAssessment: Primary hypothyroidism, undertreated. The TSH on 2024-02-13 was 6.8 mIU/L with a normal free T4. Plan: increase levothyroxine from 75 mcg to 88 mcg every morning and repeat the TSH in 6 to 8 weeks. Take the tablet on an empty stomach, 30 to 60 minutes before breakfast."
+    },
+    {
+      "doc_id": "d043",
+      "kind": "med_list",
+      "title": "Medication list 2025-10-14",
+      "text": "CURRENT MEDICATIONS (reconciled 2025-10-14)\nAlbuterol inhaler 2 puffs every 4 to 6 hours as needed for wheezing\nFluticasone inhaler 110 mcg 2 puffs twice daily, rinse mouth after use\nMontelukast 10 mg by mouth at bedtime"
+    },
+    {
+      "doc_id": "d044",
+      "kind": "lab_panel",
+      "title": "B-type Natriuretic Peptide 2026-02-17",
+      "text": "B-type Natriuretic Peptide\nCollected: 2026-02-17\nSpecimen: Plasma, EDTA\nBNP: 180 pg/mL (<100)"
+    },
+    {
+      "doc_id": "d045",
+      "kind": "discharge",
+      "title": "Discharge Summary 2025-11-19",
+      "text": "DISCHARGE SUMMARY\nAdmission: 2025-11-18 to 2025-11-19\nDiagnosis: left ureteral stone, 5 mm, with mild hydronephrosis. Pain was controlled with ketorolac and the stone moved toward the bladder. Take tamsulosin at bedtime, drink at least 2.5 liters of water daily, and strain the urine to catch the stone. Urology follow-up in 1 week. Return for fever, uncontrolled pain or inability to urinate."
+    },
+    {
+      "doc_id": "d046",
+      "kind": "discharge",
+      "title": "Discharge Summary 2025-05-02",
+      "text": "DISCHARGE SUMMARY\nAdmission: 2025-04-29 to 2025-05-02\nDiagnosis: non-ST elevation myocardial infarction (heart attack).\nHospital course: you came to the emergency department with 2 hours of pressure-like chest pain spreading to the left arm. The ECG showed ST depression in the lateral leads. Troponin I was 0.08 ng/mL on arrival and 1.82 ng/mL three hours later, confirming damage to the heart muscle. The BNP was 640 pg/mL. The echocardiogram showed an ejection fraction of 30 percent.\nCoronary angiography showed a 90 percent blockage of the left circumflex artery. One drug-eluting stent was placed on 2025-04-30 with good flow.\nMedicines at discharge: aspirin, clopidogrel, atorvastatin, metoprolol and lisinopril. Do not stop aspirin or clopidogrel unless your cardiologist tells you to. Carry nitroglycerin and call 911 if chest pain is not relieved 5 minutes after one dose.\nEnroll in cardiac rehabilitation. No driving for 1 week and no lifting over 10 pounds for the first week. The access site in the wrist should be kept clean. Follow up with cardiology in 2 weeks.\nDiet and activity: follow a low-sodium, low-saturated-fat diet and walk a little farther each day as tolerated. Do not smoke and avoid secondhand smoke. Take your medicines at the same time every day and bring all bottles to your cardiology visit. Ask before taking over-the-counter pain medicines such as ibuprofen. Your blood pressure on discharge was 118/72 with a heart rate of 64. A repeat echocardiogram will be done in about 3 months to see whether the heart pumping function recovers. Please schedule a cholesterol check in 6 to 8 weeks. Bring this summary to every appointment."
+    },
+    {
+      "doc_id": "d047",
+      "kind": "lab_panel",
+      "title": "Influenza and COVID-19 PCR 2025-12-15",
+      "text": "Influenza and COVID-19 PCR\nCollected: 2025-12-15\nSpecimen: Nasopharyngeal swab\nInfluenza A RNA: Detected (not detected)\nInfluenza B RNA: Not detected (not detected)\nSARS-CoV-2 RNA: Not detected (not detected)"
+    },
+    {
+      "doc_id": "d048",
+      "kind": "lab_panel",
+      "title": "Thyroid Stimulating Hormone 2025-01-28",
+      "text": "Thyroid Stimulating Hormone\nCollected: 2025-01-28\nSpecimen: Serum\nTSH: 3.1 mIU/L (0.4-4.0)"
+    },
+    {
+      "doc_id": "d049",
+      "kind": "visit_note",
+      "title": "Clinic Note 2025-08-21",
+      "text": "CLINIC NOTE\nDate of visit: 2025-08-21\nReason for visit: recurrent headaches after a fall two days ago.\nThe patient fell from a ladder and struck the head on 2025-08-19 without loss of consciousness. A CT of the head the same day showed no bleeding or fracture. Headaches are on the right side with throbbing, light sensitivity and nausea, lasting 6 to 10 hours, about twice a week for the past 4 months.\nNeurologic exam is normal. Assessment: migraine without aura, with a mild post-concussion component from the fall. Plan: sumatriptan 50 mg at onset of a migraine and propranolol 40 mg twice daily for prevention. Keep a headache diary noting sleep, food, stress and screen time.\nReturn immediately for the worst headache of your life, repeated vomiting, confusion, weakness, trouble speaking, or drowsiness. Avoid contact sports until the headaches settle."
+    },
+    {
+      "doc_id": "d050",
+      "kind": "imaging",
+      "title": "MRI Lumbar Spine without contrast 2024-05-29",
+      "text": "MRI LUMBAR SPINE WITHOUT CONTRAST\nExam date: 2024-05-29\nFINDINGS: At L4-L5 there is a broad-based disc bulge with a left paracentral protrusion contacting the descending left L5 nerve root and moderate canal narrowing. Mild disc desiccation at L5-S1. Vertebral body heights are maintained.\nIMPRESSION: L4-L5 disc protrusion with left L5 nerve root contact and moderate spinal canal stenosis."
+    },
+    {
+      "doc_id": "d051",
+      "kind": "discharge",
+      "title": "Discharge Summary 2025-03-03",
+      "text": "DISCHARGE SUMMARY\nAdmission: 2025-03-02 to 2025-03-03\nProcedure: laparoscopic cholecystectomy (gallbladder removal) for symptomatic gallstones.\nThe operation was done on 2025-03-02 without complications and the gallbladder was sent to pathology. You have four small incisions on your abdomen covered with surgical glue or small strips that will fall off in 1 to 2 weeks.\nPain after the surgery is common, including pain in the right shoulder from the gas used during the procedure. Take acetaminophen first and use the prescribed medicine only for severe pain. Walk several times a day. You may shower, but do not soak in a bath for 2 weeks.\nStart with a low-fat diet and increase it as tolerated. Loose stools can occur for a few weeks. No lifting over 10 pounds for 2 weeks. Call for fever, yellow skin or eyes, severe abdominal pain, persistent vomiting or redness around the incisions. Surgical follow-up in 2 weeks."
+    },
+    {
+      "doc_id": "d052",
+      "kind": "lab_panel",
+      "title": "Urinalysis 2026-04-02",
+      "text": "Urinalysis\nCollected: 2026-04-02\nSpecimen: Random urine, clean catch\nColor: Cloudy yellow (yellow)\nSpecific Gravity: 1.022 (1.005-1.030)\npH: 7.0 (5.0-8.0)\nGlucose, Urine: Negative (negative)\nProtein, Urine: Trace (negative)\nKetones: Negative (negative)\nBlood: 1+ (negative)\nLeukocyte Esterase: 3+ (negative)\nNitrite: Positive (negative)"
+    },
+    {
+      "doc_id": "d053",
+      "kind": "imaging",
+      "title": "MRI Lumbar Spine without contrast 2026-04-14",
+      "text": "MRI LUMBAR SPINE WITHOUT CONTRAST\nExam date: 2026-04-14\nFINDINGS: The L4-L5 disc protrusion has decreased in size compared with 2024-05-29, with no residual nerve root compression. Mild degenerative facet arthropathy at L4-L5 and L5-S1.\nIMPRESSION: Interval improvement of the L4-L5 disc protrusion. No high-grade stenosis."
+    },
+    {
+      "doc_id": "d054",
+      "kind": "imaging",
+      "title": "12-lead Electrocardiogram 2024-06-11",
+      "text": "12-LEAD ELECTROCARDIOGRAM\nExam date: 2024-06-11\nINTERPRETATION: Normal sinus rhythm at 72 beats per minute. Normal axis. PR interval 160 ms, QRS 90 ms, QTc 420 ms. No ST-segment changes.\nIMPRESSION: Normal electrocardiogram."
+    },
+    {
+      "doc_id": "d055",
+      "kind": "pathology",
+      "title": "Skin, left nasal ala, shave biopsy 2025-08-05",
+      "text": "SURGICAL PATHOLOGY REPORT\nSkin, left nasal ala, shave biopsy\nDate received: 2025-08-05\nFINAL DIAGNOSIS: Basal cell carcinoma, nodular type. The tumor extends to the deep margin of the specimen.\nCLINICAL NOTE: Pearly papule on the nose present for several months. Referral for Mohs surgery recommended."
+    },
+    {
+      "doc_id": "d056",
+      "kind": "lab_panel",
+      "title": "Iron Studies 2025-03-18",
+      "text": "Iron Studies\nCollected: 2025-03-18\nSpecimen: Serum\nIron: 31 ug/dL (50-170)\nTIBC: 455 ug/dL (250-450)\nTransferrin Saturation: 7 % (20-50)\nFerritin: 11 ng/mL (15-200)"
+    },
+    {
+      "doc_id": "d057",
+      "kind": "lab_panel",
+      "title": "Basic Metabolic Panel 2024-03-12",
+      "text": "Basic Metabolic Panel\nCollected: 2024-03-12\nSpecimen: Serum, non-fasting\nSodium: 140 mmol/L (135-145)\nPotassium: 4.2 mmol/L (3.5-5.1)\nChloride: 103 mmol/L (98-107)\nCarbon Dioxide: 26 mmol/L (22-29)\nBUN: 14 mg/dL (7-20)\nCreatinine: 0.9 mg/dL (0.6-1.2)\neGFR: 92 mL/min/1.73m2 (>60)\nGlucose: 118 mg/dL (70-140)\nCalcium: 9.4 mg/dL (8.6-10.2)"
+    },
+    {
+      "doc_id": "d058",
+      "kind": "visit_note",
+      "title": "Clinic Note 2024-04-30",
+      "text": "CLINIC NOTE\nDate of visit: 2024-04-30\nReason for visit: follow-up after an emergency visit for a fast, irregular heartbeat.\nThe ECG on 2024-04-26 showed atrial fibrillation with a rapid ventricular response at 128 beats per minute. Today the heart rate is 96 and irregularly irregular. Blood pressure 134/82. Thyroid function was normal. A normal echocardiogram from March 2024 was reviewed.\nThe CHA2DS2-VASc score is 3, so long-term anticoagulation is recommended to lower stroke risk. Plan: start warfarin 5 mg every evening with an INR check every 4 weeks, goal INR 2.0 to 3.0. Explained bleeding precautions, consistent intake of leafy greens, and avoiding aspirin and ibuprofen unless approved.\nFor rate control, diltiazem extended-release 180 mg daily was started. Limit caffeine and alcohol. Call for fainting, chest pain, black stools or any fall with a head strike.\nPatient education: the new diagnosis of atrial fibrillation was explained, including that it can come and go and that treatment aims to control the heart rate and prevent a stroke. Written instructions about the warfarin schedule were given along with a card to carry in the wallet. A dietitian visit was arranged for review of foods high in vitamin K. Contact the clinic before starting any new medicine, herbal product or antibiotic, because these can change the INR. Follow-up visit in 2 weeks with a repeat heart rate and blood pressure check."
+    },
+    {
+      "doc_id": "d059",
+      "kind": "imaging",
+      "title": "Chest X-ray, 2 views 2024-02-20",
+      "text": "CHEST X-RAY, 2 VIEWS\nExam date: 2024-02-20\nFINDINGS: The lungs are clear. The cardiac silhouette is normal in size. No pleural effusion or pneumothorax. The bony thorax is intact.\nIMPRESSION: No acute cardiopulmonary abnormality."
+    },
+    {
+      "doc_id": "d060",
+      "kind": "lab_panel",
+      "title": "Urinalysis 2024-08-22",
+      "text": "Urinalysis\nCollected: 2024-08-22\nSpecimen: Random urine, clean catch\nColor: Yellow (yellow)\nSpecific Gravity: 1.015 (1.005-1.030)\npH: 6.0 (5.0-8.0)\nGlucose, Urine: Negative (negative)\nProtein, Urine: Negative (negative)\nKetones: Negative (negative)\nBlood: Negative (negative)\nLeukocyte Esterase: Negative (negative)\nNitrite: Negative (negative)"
+    },
+    {
+      "doc_id": "d061",
+      "kind": "med_list",
+      "title": "Medication list 2024-12-17",
+      "text": "CURRENT MEDICATIONS (reconciled 2024-12-17)\nAllopurinol 100 mg by mouth once daily\nColchicine 0.6 mg by mouth twice daily during a flare only\nNaproxen 500 mg by mouth twice daily for 5 days during flares"
+    },
+    {
+      "doc_id": "d062",
+      "kind": "discharge",
+      "title": "Discharge Summary 2026-05-08",
+      "text": "DISCHARGE SUMMARY\nAdmission: 2026-05-05 to 2026-05-08\nDiagnosis: acute ischemic stroke, small left corona radiata infarct, with mild right hand weakness. The MRI of the brain confirmed the stroke. You worked with physical and occupational therapy and your strength is improving. New medicines for stroke prevention were started and are listed in your medication list. Call 911 for face drooping, arm weakness or trouble speaking."
+    },
+    {
+      "doc_id": "d063",
+      "kind": "lab_panel",
+      "title": "Complete Blood Count 2025-08-26",
+      "text": "Complete Blood Count\nCollected: 2025-08-26\nSpecimen: Whole blood, EDTA\nWBC: 7.0 x10^3/uL (4.0-11.0)\nRBC: 4.6 x10^6/uL (4.2-5.8)\nHemoglobin: 13.4 g/dL (12.0-16.0)\nHematocrit: 40 % (36-48)\nMCV: 90 fL (80-100)\nPlatelets: 262 x10^3/uL (150-400)"
+    },
+    {
+      "doc_id": "d064",
+      "kind": "imaging",
+      "title": "CT Chest with contrast 2024-07-15",
+      "text": "CT CHEST WITH CONTRAST\nExam date: 2024-07-15\nFINDINGS: There is a 7 mm solid pulmonary nodule in the right upper lobe. No mediastinal or hilar lymphadenopathy. No pleural or pericardial effusion. Mild emphysematous change at the lung apices.\nIMPRESSION: 7 mm right upper lobe pulmonary nodule. Follow-up chest CT in 6 to 12 months is recommended."
+    },
+    {
+      "doc_id": "d065",
+      "kind": "imaging",
+      "title": "CT Sinuses without contrast 2024-11-12",
+      "text": "CT SINUSES WITHOUT CONTRAST\nExam date: 2024-11-12\nFINDINGS: Mucosal thickening of the bilateral maxillary sinuses and ethmoid air cells with an air-fluid level in the right maxillary sinus. The osteomeatal complexes are obstructed. Nasal septum deviates to the left.\nIMPRESSION: Acute on chronic pansinusitis."
+    },
+    {
+      "doc_id": "d066",
+      "kind": "med_list",
+      "title": "Medication list 2026-01-13",
+      "text": "CURRENT MEDICATIONS (reconciled 2026-01-13)\nMetformin 1000 mg by mouth twice daily with meals\nEmpagliflozin 10 mg by mouth once daily in the morning\nAtorvastatin 40 mg by mouth at bedtime\nLosartan 50 mg by mouth once daily"
+    },
+    {
+      "doc_id": "d067",
+      "kind": "imaging",
+      "title": "Pulmonary Function Test, spirometry 2025-09-23",
+      "text": "PULMONARY FUNCTION TEST, SPIROMETRY\nExam date: 2025-09-23\nFINDINGS: FEV1 is 62 percent of predicted and FVC is 88 percent of predicted. FEV1/FVC ratio is 0.58. There is a 14 percent improvement in FEV1 after bronchodilator.\nIMPRESSION: Moderate obstructive ventilatory defect with partial bronchodilator response."
+    },
+    {
+      "doc_id": "d068",
+      "kind": "lab_panel",
+      "title": "Troponin I, 3 Hour Repeat 2025-04-29",
+      "text": "Troponin I, 3 Hour Repeat\nCollected: 2025-04-29\nSpecimen: Plasma, 09:45\nTroponin I: 1.82 ng/mL (<0.04)"
+    },
+    {
+      "doc_id": "d069",
+      "kind": "imaging",
+      "title": "DEXA Bone Density Scan 2026-09-22",
+      "text": "DEXA BONE DENSITY SCAN\nExam date: 2026-09-22\nFINDINGS: Lumbar spine L1-L4 T-score is -2.2, improved from -2.7 on 2024-09-24. Total left hip T-score is -1.6. Femoral neck T-score is -1.8.\nIMPRESSION: Osteopenia with interval improvement in bone density at the lumbar spine."
+    },
+    {
+      "doc_id": "d070",
+      "kind": "lab_panel",
+      "title": "Hepatic Function Panel 2026-09-08",
+      "text": "Hepatic Function Panel\nCollected: 2026-09-08\nSpecimen: Serum\nALT: 29 U/L (7-40)\nAST: 26 U/L (10-40)\nAlkaline Phosphatase: 88 U/L (40-130)\nTotal Bilirubin: 0.6 mg/dL (0.1-1.2)\nGGT: 38 U/L (8-61)\nAlbumin: 4.3 g/dL (3.5-5.0)"
+    },
+    {
+      "doc_id": "d071",
+      "kind": "lab_panel",
+      "title": "Complete Blood Count 2026-01-20",
+      "text": "Complete Blood Count\nCollected: 2026-01-20\nSpecimen: Whole blood, EDTA\nWBC: 8.9 x10^3/uL (4.0-11.0)\nRBC: 4.5 x10^6/uL (4.2-5.8)\nHemoglobin: 13.1 g/dL (12.0-16.0)\nHematocrit: 39 % (36-48)\nMCV: 89 fL (80-100)\nPlatelets: 280 x10^3/uL (150-400)"
+    },
+    {
+      "doc_id": "d072",
+      "kind": "lab_panel",
+      "title": "Prothrombin Time and INR 2025-02-18",
+      "text": "Prothrombin Time and INR\nCollected: 2025-02-18\nSpecimen: Citrated plasma\nProthrombin Time: 24.6 seconds (11.0-13.5)\nINR: 2.1 ratio (0.9-1.1)\nTherapeutic INR goal for anticoagulation: 2.0-3.0 ratio (monitoring)"
+    },
+    {
+      "doc_id": "d073",
+      "kind": "lab_panel",
+      "title": "Troponin I, Initial 2025-04-29",
+      "text": "Troponin I, Initial\nCollected: 2025-04-29\nSpecimen: Plasma, 06:40\nTroponin I: 0.08 ng/mL (<0.04)"
+    },
+    {
+      "doc_id": "d074",
+      "kind": "lab_panel",
+      "title": "Basic Metabolic Panel 2025-10-08",
+      "text": "Basic Metabolic Panel\nCollected: 2025-10-08\nSpecimen: Serum, non-fasting\nSodium: 139 mmol/L (135-145)\nPotassium: 5.6 mmol/L (3.5-5.1)\nChloride: 100 mmol/L (98-107)\nCarbon Dioxide: 24 mmol/L (22-29)\nBUN: 21 mg/dL (7-20)\nCreatinine: 1.1 mg/dL (0.6-1.2)\neGFR: 78 mL/min/1.73m2 (>60)\nGlucose: 124 mg/dL (70-140)\nCalcium: 9.5 mg/dL (8.6-10.2)"
+    },
+    {
+      "doc_id": "d075",
+      "kind": "discharge",
+      "title": "Discharge Summary 2025-06-03",
+      "text": "DISCHARGE SUMMARY\nAdmission: 2025-05-31 to 2025-06-03\nDiagnosis: cellulitis of the right lower leg. Treated with intravenous antibiotics for 2 days and then cephalexin by mouth. The edge of the redness was marked with a pen. Complete the full 7 day course, elevate the leg, and return if the redness spreads past the line, or if you develop fever or severe pain."
+    },
+    {
+      "doc_id": "d076",
+      "kind": "pathology",
+      "title": "Breast, left 2 o'clock, ultrasound-guided core needle biopsy 2025-10-22",
+      "text": "SURGICAL PATHOLOGY REPORT\nBreast, left 2 o'clock, ultrasound-guided core needle biopsy\nDate received: 2025-10-22\nFINAL DIAGNOSIS: Fibroadenoma. No atypia and no malignancy identified. Findings are concordant with the imaging.\nCLINICAL NOTE: 9 mm mass seen on diagnostic mammogram and ultrasound."
+    },
+    {
+      "doc_id": "d077",
+      "kind": "lab_panel",
+      "title": "Magnesium and Phosphorus 2026-03-24",
+      "text": "Magnesium and Phosphorus\nCollected: 2026-03-24\nSpecimen: Serum\nMagnesium: 2.0 mg/dL (1.7-2.4)\nPhosphorus: 3.9 mg/dL (2.5-4.5)"
+    },
+    {
+      "doc_id": "d078",
+      "kind": "lab_panel",
+      "title": "Hepatic Function Panel 2025-04-22",
+      "text": "Hepatic Function Panel\nCollected: 2025-04-22\nSpecimen: Serum\nALT: 38 U/L (7-40)\nAST: 33 U/L (10-40)\nAlkaline Phosphatase: 96 U/L (40-130)\nTotal Bilirubin: 0.7 mg/dL (0.1-1.2)\nGGT: 45 U/L (8-61)\nAlbumin: 4.2 g/dL (3.5-5.0)"
+    },
+    {
+      "doc_id": "d079",
+      "kind": "visit_note",
+      "title": "Clinic Note 2026-04-02",
+      "text": "CLINIC NOTE\nDate of visit: 2026-04-02\nReason for visit: burning with urination and urinary frequency for 3 days\nThe urinalysis was positive for leukocyte esterase and nitrite. Assessment: acute uncomplicated cystitis. Plan: nitrofurantoin 100 mg twice daily for 5 days. A urine culture was sent and we will call you if the antibiotic needs to change. Drink plenty of fluids and return for fever, flank pain or vomiting."
+    },
+    {
+      "doc_id": "d080",
+      "kind": "lab_panel",
+      "title": "Uric Acid 2025-06-24",
+      "text": "Uric Acid\nCollected: 2025-06-24\nSpecimen: Serum\nUric Acid: 6.2 mg/dL (3.5-7.2)"
+    },
+    {
+      "doc_id": "d081",
+      "kind": "discharge",
+      "title": "Discharge Summary 2024-12-12",
+      "text": "DISCHARGE SUMMARY\nAdmission: 2024-12-09 to 2024-12-12\nDiagnosis: community-acquired pneumonia, right lower lobe.\nHospital course: you presented with 4 days of fever, productive cough and shortness of breath. Oxygen saturation was 89 percent on room air and improved to 96 percent on 2 liters of oxygen. The chest X-ray showed consolidation in the right lower lobe. White blood cell count was 15.2 and blood cultures had no growth. You received intravenous ceftriaxone and azithromycin for 3 days.\nAt discharge you were breathing comfortably on room air and eating normally. Complete the antibiotic course with oral amoxicillin-clavulanate and azithromycin for a total of 7 days. Drink plenty of fluids, rest, and use a humidifier. Cough may last for several weeks.\nFollow up with your primary care physician in one week. A repeat chest X-ray in 6 weeks is needed to confirm that the pneumonia has cleared. Return for trouble breathing, a fever over 101 degrees, chest pain, or coughing up blood.\nOther results: the basic metabolic panel was normal with a creatinine of 0.9 mg/dL and a potassium of 4.0 mmol/L. The urine antigen test for Legionella was negative. Sputum culture grew normal respiratory flora. Because you smoked in the past, your physician may discuss lung cancer screening at your follow-up visit. Ask about the pneumococcal vaccine when you are well. Ask a family member to help with meals for the first few days at home. Bring this summary to your next appointment."
+    },
+    {
+      "doc_id": "d082",
+      "kind": "lab_panel",
+      "title": "Fasting Plasma Glucose 2024-09-03",
+      "text": "Fasting Plasma Glucose\nCollected: 2024-09-03\nSpecimen: Plasma, fasting 10 hours\nGlucose, Fasting: 126 mg/dL (70-99)\nInsulin, Fasting: 18.4 uIU/mL (2.6-24.9)"
+    },
+    {
+      "doc_id": "d083",
+      "kind": "visit_note",
+      "title": "Clinic Note 2026-02-27",
+      "text": "CLINIC NOTE\nDate of visit: 2026-02-27\nReason for visit: review of cholesterol results and cardiovascular risk.\nThe lipid panel on 2026-02-24 shows LDL cholesterol of 96 mg/dL, down from 162 mg/dL two years ago, with triglycerides of 92 mg/dL and HDL of 54 mg/dL. The goal for this patient after a heart attack is an LDL below 70 mg/dL.\nPlan: increase atorvastatin from 40 mg to 80 mg nightly and add ezetimibe 10 mg daily. Repeat the lipid panel in 8 to 12 weeks. Report any unexplained muscle pain or weakness, dark urine or yellowing of the skin.\nThe hepatic function panel on 2026-02-10 showed ALT 92 and AST 70 U/L, mildly elevated. We will repeat liver tests 6 weeks after the statin change and recommended limiting alcohol. The ultrasound of the abdomen showed fatty liver, which may explain the enzyme elevation.\nBlood pressure today was 124/76. Continue the heart-healthy diet and cardiac rehabilitation exercise sessions.\nDiet counseling: reduce saturated fat from red meat and full-fat dairy, add oats, beans, nuts and fatty fish, and keep portions moderate. Aim for 30 minutes of walking at least five days a week as the cardiac rehabilitation team advised. Weight today is 188 pounds, down 4 pounds in 3 months. Medication adherence was reviewed and the patient reports taking the statin nightly without missed doses. Discussed that statin side effects are uncommon and usually mild."
+    },
+    {
+      "doc_id": "d084",
+      "kind": "imaging",
+      "title": "CT Abdomen and Pelvis without contrast 2025-11-18",
+      "text": "CT ABDOMEN AND PELVIS WITHOUT CONTRAST\nExam date: 2025-11-18\nFINDINGS: A 5 mm obstructing calculus is present at the left ureterovesical junction with mild left hydronephrosis. Several nonobstructing right renal calculi up to 3 mm. The appendix is not dilated.\nIMPRESSION: Obstructing 5 mm left distal ureteral stone with mild hydronephrosis."
+    },
+    {
+      "doc_id": "d085",
+      "kind": "lab_panel",
+      "title": "Iron Studies 2024-12-03",
+      "text": "Iron Studies\nCollected: 2024-12-03\nSpecimen: Serum\nIron: 22 ug/dL (50-170)\nTIBC: 480 ug/dL (250-450)\nTransferrin Saturation: 5 % (20-50)\nFerritin: 6 ng/mL (15-200)"
+    },
+    {
+      "doc_id": "d086",
+      "kind": "lab_panel",
+      "title": "Complete Blood Count 2024-05-14",
+      "text": "Complete Blood Count\nCollected: 2024-05-14\nSpecimen: Whole blood, EDTA\nWBC: 6.8 x10^3/uL (4.0-11.0)\nRBC: 4.7 x10^6/uL (4.2-5.8)\nHemoglobin: 13.9 g/dL (12.0-16.0)\nHematocrit: 41 % (36-48)\nMCV: 88 fL (80-100)\nPlatelets: 255 x10^3/uL (150-400)"
+    },
+    {
+      "doc_id": "d087",
+      "kind": "visit_note",
+      "title": "Clinic Note 2025-06-10",
+      "text": "CLINIC NOTE\nDate of visit: 2025-06-10\nReason for visit: low mood and poor sleep for two months\nPHQ-9 score is 14, moderate depressive symptoms, no thoughts of self-harm. Plan: start sertraline 50 mg once daily, discuss counseling options, and follow up in 4 weeks to check response and side effects."
+    },
+    {
+      "doc_id": "d088",
+      "kind": "imaging",
+      "title": "Ultrasound Abdomen, complete 2026-01-22",
+      "text": "ULTRASOUND ABDOMEN, COMPLETE\nExam date: 2026-01-22\nFINDINGS: The liver is diffusely echogenic consistent with hepatic steatosis. The gallbladder, pancreas visualized portions, spleen and both kidneys are unremarkable. No ascites.\nIMPRESSION: Hepatic steatosis. Otherwise unremarkable abdominal ultrasound."
+    },
+    {
+      "doc_id": "d089",
+      "kind": "lab_panel",
+      "title": "Lipid Panel 2024-03-12",
+      "text": "Lipid Panel\nCollected: 2024-03-12\nSpecimen: Serum, fasting 12 hours\nTotal Cholesterol: 248 mg/dL (<200)\nLDL Cholesterol (calculated): 162 mg/dL (<100)\nHDL Cholesterol: 44 mg/dL (>40)\nTriglycerides: 210 mg/dL (<150)\nNon-HDL Cholesterol: 204 mg/dL (<130)"
+    },
+    {
+      "doc_id": "d090",
+      "kind": "lab_panel",
+      "title": "Lipid Panel 2024-11-05",
+      "text": "Lipid Panel\nCollected: 2024-11-05\nSpecimen: Serum, fasting 12 hours\nTotal Cholesterol: 220 mg/dL (<200)\nLDL Cholesterol (calculated): 141 mg/dL (<100)\nHDL Cholesterol: 47 mg/dL (>40)\nTriglycerides: 160 mg/dL (<150)\nNon-HDL Cholesterol: 173 mg/dL (<130)"
+    },
+    {
+      "doc_id": "d091",
+      "kind": "imaging",
+      "title": "Chest X-ray, 2 views 2026-03-31",
+      "text": "CHEST X-RAY, 2 VIEWS\nExam date: 2026-03-31\nFINDINGS: Lungs are well expanded and clear. Previously seen right lower lobe opacity has resolved. Heart size and mediastinal contours are normal.\nIMPRESSION: Resolution of prior right lower lobe pneumonia. No active disease."
+    },
+    {
+      "doc_id": "d092",
+      "kind": "pathology",
+      "title": "Stomach, antrum and body, endoscopic biopsies 2024-06-26",
+      "text": "SURGICAL PATHOLOGY REPORT\nStomach, antrum and body, endoscopic biopsies\nDate received: 2024-06-26\nFINAL DIAGNOSIS: Chronic active gastritis with Helicobacter pylori organisms identified on immunohistochemical stain. No intestinal metaplasia, dysplasia or malignancy.\nCLINICAL NOTE: Upper endoscopy for dyspepsia and epigastric pain."
+    },
+    {
+      "doc_id": "d093",
+      "kind": "lab_panel",
+      "title": "Prothrombin Time and INR 2025-09-16",
+      "text": "Prothrombin Time and INR\nCollected: 2025-09-16\nSpecimen: Citrated plasma\nProthrombin Time: 29.8 seconds (11.0-13.5)\nINR: 2.6 ratio (0.9-1.1)\nTherapeutic INR goal for anticoagulation: 2.0-3.0 ratio (monitoring)"
+    },
+    {
+      "doc_id": "d094",
+      "kind": "lab_panel",
+      "title": "Iron Studies 2025-11-04",
+      "text": "Iron Studies\nCollected: 2025-11-04\nSpecimen: Serum\nIron: 88 ug/dL (50-170)\nTIBC: 340 ug/dL (250-450)\nTransferrin Saturation: 26 % (20-50)\nFerritin: 48 ng/mL (15-200)"
+    },
+    {
+      "doc_id": "d095",
+      "kind": "imaging",
+      "title": "Carotid Duplex Ultrasound 2025-06-30",
+      "text": "CAROTID DUPLEX ULTRASOUND\nExam date: 2025-06-30\nFINDINGS: Right internal carotid artery peak systolic velocity of 210 cm/s with 50 to 69 percent stenosis. Left internal carotid artery shows less than 50 percent stenosis. Antegrade flow in both vertebral arteries.\nIMPRESSION: Moderate right internal carotid artery stenosis, 50 to 69 percent."
+    },
+    {
+      "doc_id": "d096",
+      "kind": "lab_panel",
+      "title": "Basic Metabolic Panel 2025-06-17",
+      "text": "Basic Metabolic Panel\nCollected: 2025-06-17\nSpecimen: Serum, non-fasting\nSodium: 141 mmol/L (135-145)\nPotassium: 4.0 mmol/L (3.5-5.1)\nChloride: 104 mmol/L (98-107)\nCarbon Dioxide: 27 mmol/L (22-29)\nBUN: 15 mg/dL (7-20)\nCreatinine: 0.9 mg/dL (0.6-1.2)\neGFR: 90 mL/min/1.73m2 (>60)\nGlucose: 109 mg/dL (70-140)\nCalcium: 9.3 mg/dL (8.6-10.2)"
+    },
+    {
+      "doc_id": "d097",
+      "kind": "imaging",
+      "title": "CT Chest without contrast, follow-up 2025-05-06",
+      "text": "CT CHEST WITHOUT CONTRAST, FOLLOW-UP\nExam date: 2025-05-06\nFINDINGS: The previously described right upper lobe nodule measures 7 mm and is unchanged in size and density compared with 2024-07-15. No new nodules. No lymphadenopathy.\nIMPRESSION: Stable 7 mm right upper lobe pulmonary nodule, unchanged over 10 months."
+    },
+    {
+      "doc_id": "d098",
+      "kind": "imaging",
+      "title": "MRI Brain without contrast 2026-05-05",
+      "text": "MRI BRAIN WITHOUT CONTRAST\nExam date: 2026-05-05\nFINDINGS: There is a 4 mm focus of restricted diffusion in the left corona radiata consistent with an acute lacunar infarct. No hemorrhage. Chronic small vessel ischemic changes.\nIMPRESSION: Acute small left corona radiata infarct."
+    },
+    {
+      "doc_id": "d099",
+      "kind": "lab_panel",
+      "title": "Rapid Group A Strep Antigen 2026-01-27",
+      "text": "Rapid Group A Strep Antigen\nCollected: 2026-01-27\nSpecimen: Throat swab\nGroup A Streptococcus Antigen: Negative (negative)"
+    },
+    {
+      "doc_id": "d100",
+      "kind": "pathology",
+      "title": "Colon, rectal polyp, biopsy 2026-04-08",
+      "text": "SURGICAL PATHOLOGY REPORT\nColon, rectal polyp, biopsy\nDate received: 2026-04-08\nFINAL DIAGNOSIS: Hyperplastic polyp. No dysplasia and no malignancy identified.\nCLINICAL NOTE: Diminutive 3 mm rectal polyp removed during surveillance colonoscopy."
+    },
+    {
+      "doc_id": "d101",
+      "kind": "imaging",
+      "title": "X-ray Left Ankle, 3 views 2025-02-07",
+      "text": "X-RAY LEFT ANKLE, 3 VIEWS\nExam date: 2025-02-07\nFINDINGS: There is a nondisplaced fracture of the distal fibula at the level of the syndesmosis. The ankle mortise is symmetric. Soft tissue swelling over the lateral malleolus.\nIMPRESSION: Nondisplaced lateral malleolus fracture of the left ankle."
+    },
+    {
+      "doc_id": "d102",
+      "kind": "lab_panel",
+      "title": "Vitamin B12 and Folate 2024-06-18",
+      "text": "Vitamin B12 and Folate\nCollected: 2024-06-18\nSpecimen: Serum\nVitamin B12: 182 pg/mL (232-1245)\nFolate: 12.4 ng/mL (>5.4)"
+    },
+    {
+      "doc_id": "d103",
+      "kind": "lab_panel",
+      "title": "Prostate Specific Antigen 2024-11-19",
+      "text": "Prostate Specific Antigen\nCollected: 2024-11-19\nSpecimen: Serum\nPSA, Total: 1.8 ng/mL (<4.0)"
+    },
+    {
+      "doc_id": "d104",
+      "kind": "pathology",
+      "title": "Endometrium, endometrial biopsy 2025-07-30",
+      "text": "SURGICAL PATHOLOGY REPORT\nEndometrium, endometrial biopsy\nDate received: 2025-07-30\nFINAL DIAGNOSIS: Benign proliferative endometrium. No hyperplasia and no carcinoma identified.\nCLINICAL NOTE: Abnormal uterine bleeding."
+    },
+    {
+      "doc_id": "d105",
+      "kind": "lab_panel",
+      "title": "25-Hydroxy Vitamin D 2026-02-03",
+      "text": "25-Hydroxy Vitamin D\nCollected: 2026-02-03\nSpecimen: Serum\n25-OH Vitamin D: 24 ng/mL (30-100)"
+    },
+    {
+      "doc_id": "d106",
+      "kind": "imaging",
+      "title": "MRI Left Knee without contrast, post-operative 2025-06-24",
+      "text": "MRI LEFT KNEE WITHOUT CONTRAST, POST-OPERATIVE\nExam date: 2025-06-24\nFINDINGS: Post-partial medial meniscectomy changes of the left knee. No recurrent meniscal tear. Cartilage thinning in the medial compartment is unchanged. No joint effusion.\nIMPRESSION: Expected post-surgical appearance of the left knee without complication."
+    },
+    {
+      "doc_id": "d107",
+      "kind": "lab_panel",
+      "title": "Hepatic Function Panel 2026-02-10",
+      "text": "Hepatic Function Panel\nCollected: 2026-02-10\nSpecimen: Serum\nALT: 92 U/L (7-40)\nAST: 70 U/L (10-40)\nAlkaline Phosphatase: 120 U/L (40-130)\nTotal Bilirubin: 1.0 mg/dL (0.1-1.2)\nGGT: 102 U/L (8-61)\nAlbumin: 3.9 g/dL (3.5-5.0)"
+    },
+    {
+      "doc_id": "d108",
+      "kind": "lab_panel",
+      "title": "Hepatic Function Panel 2024-09-17",
+      "text": "Hepatic Function Panel\nCollected: 2024-09-17\nSpecimen: Serum\nALT: 78 U/L (7-40)\nAST: 64 U/L (10-40)\nAlkaline Phosphatase: 112 U/L (40-130)\nTotal Bilirubin: 0.9 mg/dL (0.1-1.2)\nGGT: 88 U/L (8-61)\nAlbumin: 4.1 g/dL (3.5-5.0)"
+    },
+    {
+      "doc_id": "d109",
+      "kind": "lab_panel",
+      "title": "25-Hydroxy Vitamin D 2024-01-30",
+      "text": "25-Hydroxy Vitamin D\nCollected: 2024-01-30\nSpecimen: Serum\n25-OH Vitamin D: 14 ng/mL (30-100)"
+    },
+    {
+      "doc_id": "d110",
+      "kind": "visit_note",
+      "title": "After Visit Summary 2025-10-01",
+      "text": "AFTER VISIT SUMMARY\nDate of visit: 2025-10-01\nReason for visit: vaccines\nYou received the seasonal influenza vaccine in the left arm today, a tetanus, diphtheria and pertussis booster, and the first dose of the shingles vaccine. A sore arm or low fever for a day or two is common. The second shingles dose is due in 2 to 6 months."
+    },
+    {
+      "doc_id": "d111",
+      "kind": "lab_panel",
+      "title": "Kidney Function and Urine Albumin Screen 2026-06-23",
+      "text": "Kidney Function and Urine Albumin Screen\nCollected: 2026-06-23\nSpecimen: Serum and random urine\nCreatinine: 1.5 mg/dL (0.6-1.2)\neGFR: 54 mL/min/1.73m2 (>60)\nCystatin C: 1.4 mg/L (0.53-0.95)\nUrine Albumin/Creatinine Ratio: 112 mg/g (<30)"
+    },
+    {
+      "doc_id": "d112",
+      "kind": "imaging",
+      "title": "Chest X-ray, 2 views 2024-12-09",
+      "text": "CHEST X-RAY, 2 VIEWS\nExam date: 2024-12-09\nFINDINGS: There is a patchy airspace opacity in the right lower lobe consistent with consolidation. The heart size is normal. No pleural effusion.\nIMPRESSION: Right lower lobe pneumonia. Follow-up chest radiograph in 6 weeks is suggested to document resolution."
+    },
+    {
+      "doc_id": "d113",
+      "kind": "imaging",
+      "title": "Chest X-ray, portable AP 2025-04-29",
+      "text": "CHEST X-RAY, PORTABLE AP\nExam date: 2025-04-29\nFINDINGS: The cardiac silhouette is enlarged. Pulmonary vascular congestion with small bilateral pleural effusions, greater on the right. No pneumothorax.\nIMPRESSION: Cardiomegaly with pulmonary vascular congestion and small bilateral pleural effusions, compatible with fluid overload."
+    },
+    {
+      "doc_id": "d114",
+      "kind": "lab_panel",
+      "title": "B-type Natriuretic Peptide 2025-04-29",
+      "text": "B-type Natriuretic Peptide\nCollected: 2025-04-29\nSpecimen: Plasma, EDTA\nBNP: 640 pg/mL (<100)"
+    },
+    {
+      "doc_id": "d115",
+      "kind": "visit_note",
+      "title": "After Visit Summary 2025-10-14",
+      "text": "AFTER VISIT SUMMARY\nDate of visit: 2025-10-14\nReason for visit: asthma check and cough at night\nYour peak flow was 80 percent of your personal best. Use the fluticasone inhaler twice a day every day, even when you feel well, and rinse your mouth afterward. Use albuterol only when you wheeze or cough. We reviewed your asthma action plan and inhaler technique with a spacer."
+    },
+    {
+      "doc_id": "d116",
+      "kind": "lab_panel",
+      "title": "Comprehensive Metabolic Panel 2025-12-09",
+      "text": "Comprehensive Metabolic Panel\nCollected: 2025-12-09\nSpecimen: Serum, non-fasting\nSodium: 141 mmol/L (135-145)\nPotassium: 4.6 mmol/L (3.5-5.1)\nCreatinine: 1.1 mg/dL (0.6-1.2)\neGFR: 80 mL/min/1.73m2 (>60)\nGlucose: 134 mg/dL (70-140)\nAlbumin: 4.1 g/dL (3.5-5.0)\nALT: 36 U/L (7-40)\nAST: 30 U/L (10-40)\nAlkaline Phosphatase: 90 U/L (40-130)\nTotal Bilirubin: 0.8 mg/dL (0.1-1.2)"
+    },
+    {
+      "doc_id": "d117",
+      "kind": "discharge",
+      "title": "Discharge Summary 2025-12-20",
+      "text": "DISCHARGE SUMMARY\nAdmission: 2025-12-19 to 2025-12-20\nDiagnosis: acute viral gastroenteritis with dehydration. You received intravenous fluids and anti-nausea medicine. Start with small sips of oral rehydration solution and advance to bland foods. Wash hands often and avoid preparing food for others. Return for blood in the stool, inability to keep liquids down, or no urination in 8 hours."
+    },
+    {
+      "doc_id": "d118",
+      "kind": "lab_panel",
+      "title": "Influenza and COVID-19 PCR 2026-11-03",
+      "text": "Influenza and COVID-19 PCR\nCollected: 2026-11-03\nSpecimen: Nasopharyngeal swab\nInfluenza A RNA: Not detected (not detected)\nInfluenza B RNA: Not detected (not detected)\nSARS-CoV-2 RNA: Detected (not detected)"
+    },
+    {
+      "doc_id": "d119",
+      "kind": "imaging",
+      "title": "MRI Right Knee without contrast 2025-09-09",
+      "text": "MRI RIGHT KNEE WITHOUT CONTRAST\nExam date: 2025-09-09\nFINDINGS: Intact menisci. A sprain of the medial collateral ligament without full-thickness tear. Bone marrow edema in the lateral femoral condyle. Anterior cruciate ligament is intact.\nIMPRESSION: Grade 1 MCL sprain and lateral femoral condyle bone contusion of the right knee."
+    },
+    {
+      "doc_id": "d120",
+      "kind": "visit_note",
+      "title": "Clinic Note 2025-07-17",
+      "text": "CLINIC NOTE\nDate of visit: 2025-07-17\nReason for visit: review of kidney screening in a patient with diabetes and high blood pressure.\nThe kidney screen on 2025-07-15 showed creatinine 1.4 mg/dL with an eGFR of 58 mL/min/1.73m2, below the normal range, and a urine albumin to creatinine ratio of 88 mg/g, which is moderately increased. These results indicate stage 3a chronic kidney disease with albuminuria.\nPlan: continue losartan, which helps protect the kidneys, and continue empagliflozin. Avoid anti-inflammatory pain medicines such as ibuprofen and naproxen. Blood pressure goal is below 130/80.\nWe will repeat the kidney function and urine albumin in 3 months and refer to nephrology. Stay well hydrated, especially during illness, and hold losartan and empagliflozin on days with vomiting or diarrhea."
+    },
+    {
+      "doc_id": "d121",
+      "kind": "med_list",
+      "title": "Medication list 2025-12-02",
+      "text": "CURRENT MEDICATIONS (reconciled 2025-12-02)\nApixaban 5 mg by mouth twice daily\nMetoprolol succinate 50 mg by mouth once daily\nAtorvastatin 40 mg by mouth at bedtime\nAvoid NSAIDs while taking apixaban."
+    },
+    {
+      "doc_id": "d122",
+      "kind": "imaging",
+      "title": "X-ray Right Shoulder, 3 views 2026-02-12",
+      "text": "X-RAY RIGHT SHOULDER, 3 VIEWS\nExam date: 2026-02-12\nFINDINGS: Mild acromioclavicular joint osteoarthritis with a type II acromion. The glenohumeral joint is congruent. No fracture or calcific tendinitis.\nIMPRESSION: Mild AC joint arthritis. No acute osseous abnormality."
+    },
+    {
+      "doc_id": "d123",
+      "kind": "imaging",
+      "title": "Transthoracic Echocardiogram 2025-05-02",
+      "text": "TRANSTHORACIC ECHOCARDIOGRAM\nExam date: 2025-05-02\nFINDINGS: The left ventricle is dilated with global hypokinesis. Left ventricular ejection fraction is estimated at 30 percent. Moderate functional mitral regurgitation. Mildly elevated right ventricular systolic pressure.\nIMPRESSION: Severely reduced left ventricular systolic function with ejection fraction of 30 percent and moderate mitral regurgitation."
+    },
+    {
+      "doc_id": "d124",
+      "kind": "imaging",
+      "title": "CT Head without contrast 2025-08-19",
+      "text": "CT HEAD WITHOUT CONTRAST\nExam date: 2025-08-19\nFINDINGS: No intracranial hemorrhage, mass effect, or midline shift. The ventricles and sulci are normal for age. No skull fracture. Study obtained after a head injury from a fall.\nIMPRESSION: No acute intracranial abnormality."
+    },
+    {
+      "doc_id": "d125",
+      "kind": "visit_note",
+      "title": "Clinic Note 2025-02-18",
+      "text": "CLINIC NOTE\nDate of visit: 2025-02-18\nReason for visit: swelling in both legs and ankles for three weeks.\nExam: 2+ pitting edema to the mid-shin on both legs, lungs clear, no jugular venous distension. Weight is up 6 pounds from the last visit. The swelling is worse by evening and better in the morning.\nAssessment: bilateral lower extremity edema, likely from fluid retention related to venous insufficiency and amlodipine. Plan: start furosemide 20 mg each morning for one week and then reassess, and reduce the amlodipine dose.\nMagnesium on blood work today is low at 1.5 mg/dL and phosphorus is normal. Start magnesium oxide 400 mg daily and recheck in 4 weeks. Wear compression stockings, elevate the legs when seated, and limit salt to under 2000 mg per day. Return sooner for shortness of breath, chest pain or swelling in only one leg."
+    },
+    {
+      "doc_id": "d126",
+      "kind": "med_list",
+      "title": "Medication list 2026-02-12",
+      "text": "CURRENT MEDICATIONS (reconciled 2026-02-12)\nAcetaminophen 500 mg by mouth every 6 hours as needed, maximum 3000 mg per day\nIbuprofen 400 mg by mouth every 8 hours with food as needed\nCyclobenzaprine 5 mg by mouth at bedtime as needed for muscle spasm"
+    },
+    {
+      "doc_id": "d127",
+      "kind": "med_list",
+      "title": "Medication list 2024-09-10",
+      "text": "CURRENT MEDICATIONS (reconciled 2024-09-10)\nWarfarin 5 mg by mouth every evening except 2.5 mg on Mondays\nDiltiazem extended-release 180 mg by mouth once daily\nPantoprazole 40 mg by mouth once daily\nINR goal 2.0 to 3.0, checked every 4 weeks."
+    },
+    {
+      "doc_id": "d128",
+      "kind": "lab_panel",
+      "title": "Prothrombin Time and INR 2024-09-10",
+      "text": "Prothrombin Time and INR\nCollected: 2024-09-10\nSpecimen: Citrated plasma\nProthrombin Time: 41.0 seconds (11.0-13.5)\nINR: 3.8 ratio (0.9-1.1)\nTherapeutic INR goal for anticoagulation: 2.0-3.0 ratio (monitoring)"
+    },
+    {
+      "doc_id": "d129",
+      "kind": "lab_panel",
+      "title": "Urinalysis 2025-03-11",
+      "text": "Urinalysis\nCollected: 2025-03-11\nSpecimen: Random urine, clean catch\nColor: Straw (yellow)\nSpecific Gravity: 1.028 (1.005-1.030)\npH: 5.5 (5.0-8.0)\nGlucose, Urine: 3+ (negative)\nProtein, Urine: 1+ (negative)\nKetones: Trace (negative)\nBlood: Negative (negative)\nLeukocyte Esterase: Negative (negative)\nNitrite: Negative (negative)"
+    },
+    {
+      "doc_id": "d130",
+      "kind": "discharge",
+      "title": "Discharge Summary 2025-09-12",
+      "text": "DISCHARGE SUMMARY\nAdmission: 2025-09-08 to 2025-09-12\nDiagnosis: acute exacerbation of chronic obstructive pulmonary disease.\nYou were admitted with worsening cough, increased sputum and wheezing. Treatment included nebulized albuterol and ipratropium every 4 hours, a 5 day course of prednisone and azithromycin. The chest X-ray showed hyperinflated lungs without pneumonia. Oxygen was weaned off by day 3.\nAt discharge: continue tiotropium daily and albuterol as needed, finish the prednisone taper by 2025-09-18, and use the spacer. Pulmonary function tests are scheduled after recovery. Stop smoking; ask for help with nicotine replacement. Get the pneumonia and influenza vaccines.\nReturn for worsening breathlessness, lips turning blue, confusion or a fever."
+    },
+    {
+      "doc_id": "d131",
+      "kind": "pathology",
+      "title": "Thyroid, right lobe nodule, fine needle aspiration 2025-02-18",
+      "text": "SURGICAL PATHOLOGY REPORT\nThyroid, right lobe nodule, fine needle aspiration\nDate received: 2025-02-18\nFINAL DIAGNOSIS: Papillary thyroid carcinoma, Bethesda category VI. Cytology shows nuclear grooves and intranuclear pseudoinclusions.\nCLINICAL NOTE: 1.4 cm TI-RADS 5 nodule. Surgical consultation recommended."
+    },
+    {
+      "doc_id": "d132",
+      "kind": "imaging",
+      "title": "X-ray Right Knee, 3 views 2025-09-02",
+      "text": "X-RAY RIGHT KNEE, 3 VIEWS\nExam date: 2025-09-02\nFINDINGS: No acute fracture or dislocation. Small suprapatellar joint effusion. Joint spaces are preserved. Study obtained after a fall.\nIMPRESSION: No fracture of the right knee. Small joint effusion."
+    },
+    {
+      "doc_id": "d133",
+      "kind": "lab_panel",
+      "title": "Fasting Plasma Glucose 2026-04-21",
+      "text": "Fasting Plasma Glucose\nCollected: 2026-04-21\nSpecimen: Plasma, fasting 10 hours\nGlucose, Fasting: 97 mg/dL (70-99)"
+    },
+    {
+      "doc_id": "d134",
+      "kind": "lab_panel",
+      "title": "Urine Culture 2025-10-08",
+      "text": "Urine Culture\nCollected: 2025-10-08\nSpecimen: Clean catch urine\nColony Count: <1,000 CFU/mL (<10,000)\nOrganism: No growth after 48 hours (no growth)"
+    },
+    {
+      "doc_id": "d135",
+      "kind": "lab_panel",
+      "title": "Inflammatory Markers 2025-05-12",
+      "text": "Inflammatory Markers\nCollected: 2025-05-12\nSpecimen: Serum and whole blood\nC-Reactive Protein: 28.4 mg/L (<5.0)\nESR: 46 mm/hr (0-20)"
+    },
+    {
+      "doc_id": "d136",
+      "kind": "imaging",
+      "title": "X-ray Right Hand, 3 views 2025-11-21",
+      "text": "X-RAY RIGHT HAND, 3 VIEWS\nExam date: 2025-11-21\nFINDINGS: There is a transverse fracture through the base of the fifth metacarpal with minimal angulation. Joint spaces are preserved.\nIMPRESSION: Fifth metacarpal base fracture of the right hand."
+    },
+    {
+      "doc_id": "d137",
+      "kind": "med_list",
+      "title": "Medication list 2024-07-23",
+      "text": "CURRENT MEDICATIONS (reconciled 2024-07-23)\nInsulin glargine 20 units subcutaneously at bedtime\nInsulin lispro per sliding scale with meals\nRosuvastatin 10 mg by mouth once daily\nGabapentin 300 mg by mouth three times daily for neuropathic pain"
+    },
+    {
+      "doc_id": "d138",
+      "kind": "visit_note",
+      "title": "After Visit Summary 2025-03-18",
+      "text": "AFTER VISIT SUMMARY\nDate of visit: 2025-03-18\nReason for visit: high blood pressure check\nYour blood pressure today was 152/94.\nMedication changes: Start lisinopril 10 mg by mouth once daily. Continue amlodipine 5 mg daily.\nTests ordered: basic metabolic panel (BMP) before your next visit.\nFollow up in 4 weeks for a blood pressure recheck. Call the office if you have a headache that will not go away, blurred vision, or chest pain."
+    },
+    {
+      "doc_id": "d139",
+      "kind": "visit_note",
+      "title": "After Visit Summary 2024-12-10",
+      "text": "AFTER VISIT SUMMARY\nDate of visit: 2024-12-10\nReason for visit: tiredness and shortness of breath on stairs\nYour blood count showed a low hemoglobin and small red blood cells, which fits iron deficiency anemia. Start ferrous sulfate 325 mg by mouth once daily with orange juice and not with milk or coffee. We will repeat the blood count and ferritin in 8 weeks. You were referred to gastroenterology to look for a cause of blood loss."
+    },
+    {
+      "doc_id": "d140",
+      "kind": "med_list",
+      "title": "Medication list 2024-04-09",
+      "text": "CURRENT MEDICATIONS (reconciled 2024-04-09)\nMetformin 500 mg by mouth twice daily with meals\nGlipizide 5 mg by mouth once daily before breakfast\nAtorvastatin 20 mg by mouth at bedtime\nLisinopril 20 mg by mouth once daily\nAllergy: sulfa drugs cause rash."
+    },
+    {
+      "doc_id": "d141",
+      "kind": "lab_panel",
+      "title": "Lipid Panel 2025-06-17",
+      "text": "Lipid Panel\nCollected: 2025-06-17\nSpecimen: Serum, fasting 12 hours\nTotal Cholesterol: 190 mg/dL (<200)\nLDL Cholesterol (calculated): 118 mg/dL (<100)\nHDL Cholesterol: 50 mg/dL (>40)\nTriglycerides: 128 mg/dL (<150)\nNon-HDL Cholesterol: 140 mg/dL (<130)"
+    },
+    {
+      "doc_id": "d142",
+      "kind": "med_list",
+      "title": "Medication list 2024-09-24",
+      "text": "CURRENT MEDICATIONS (reconciled 2024-09-24)\nAlendronate 70 mg by mouth once weekly, take with a full glass of water and stay upright for 30 minutes\nCalcium citrate 600 mg by mouth twice daily\nVitamin D3 1000 units by mouth once daily"
+    },
+    {
+      "doc_id": "d143",
+      "kind": "imaging",
+      "title": "Ultrasound Thyroid 2025-02-04",
+      "text": "ULTRASOUND THYROID\nExam date: 2025-02-04\nFINDINGS: The right lobe contains a 1.4 cm solid hypoechoic nodule with irregular margins and microcalcifications. The left lobe is normal. No suspicious cervical lymph nodes.\nIMPRESSION: Right thyroid nodule, ACR TI-RADS category 5, highly suspicious. Fine needle aspiration is recommended."
+    },
+    {
+      "doc_id": "d144",
+      "kind": "pathology",
+      "title": "Skin, upper back, punch biopsy 2026-03-12",
+      "text": "SURGICAL PATHOLOGY REPORT\nSkin, upper back, punch biopsy\nDate received: 2026-03-12\nFINAL DIAGNOSIS: Compound melanocytic nevus with mild architectural disorder, completely excised. No melanoma identified.\nCLINICAL NOTE: Changing pigmented mole on the back."
+    },
+    {
+      "doc_id": "d145",
+      "kind": "lab_panel",
+      "title": "Comprehensive Metabolic Panel 2024-07-23",
+      "text": "Comprehensive Metabolic Panel\nCollected: 2024-07-23\nSpecimen: Serum, non-fasting\nSodium: 139 mmol/L (135-145)\nPotassium: 4.1 mmol/L (3.5-5.1)\nCreatinine: 0.9 mg/dL (0.6-1.2)\neGFR: 94 mL/min/1.73m2 (>60)\nGlucose: 112 mg/dL (70-140)\nAlbumin: 4.2 g/dL (3.5-5.0)\nALT: 28 U/L (7-40)\nAST: 24 U/L (10-40)\nAlkaline Phosphatase: 78 U/L (40-130)\nTotal Bilirubin: 0.6 mg/dL (0.1-1.2)"
+    },
+    {
+      "doc_id": "d146",
+      "kind": "imaging",
+      "title": "Screening Mammogram, bilateral 2024-10-03",
+      "text": "SCREENING MAMMOGRAM, BILATERAL\nExam date: 2024-10-03\nFINDINGS: The breasts are heterogeneously dense, which may lower the sensitivity of mammography. No suspicious mass, calcification or architectural distortion.\nIMPRESSION: BI-RADS 1, negative. Routine annual screening is recommended."
+    },
+    {
+      "doc_id": "d147",
+      "kind": "med_list",
+      "title": "Medication list 2025-05-02",
+      "text": "CURRENT MEDICATIONS (reconciled 2025-05-02)\nFurosemide 40 mg by mouth once daily in the morning\nCarvedilol 12.5 mg by mouth twice daily\nSpironolactone 25 mg by mouth once daily\nLisinopril 5 mg by mouth once daily\nPotassium chloride 20 mEq by mouth once daily\nDaily weights; call for a gain of 3 pounds in a day."
+    },
+    {
+      "doc_id": "d148",
+      "kind": "visit_note",
+      "title": "After Visit Summary 2025-09-02",
+      "text": "AFTER VISIT SUMMARY\nDate of visit: 2025-09-02\nReason for visit: right knee pain and swelling after a fall on the stairs\nExam: tender over the inner side of the knee with a small effusion, able to bear weight. We ordered an X-ray of the right knee today. Rest, ice for 20 minutes several times a day, compression and elevation. If the pain is not improving in one week an MRI of the right knee will be ordered."
+    },
+    {
+      "doc_id": "d149",
+      "kind": "med_list",
+      "title": "Medication list 2025-08-19",
+      "text": "CURRENT MEDICATIONS (reconciled 2025-08-19)\nSumatriptan 50 mg by mouth at onset of migraine, may repeat once after 2 hours\nPropranolol 40 mg by mouth twice daily for prevention\nMagnesium oxide 400 mg by mouth once daily"
+    },
+    {
+      "doc_id": "d150",
+      "kind": "visit_note",
+      "title": "Heart Failure Clinic Note 2026-02-17",
+      "text": "HEART FAILURE CLINIC NOTE\nDate of visit: 2026-02-17\nReason for visit: follow-up of heart failure with reduced ejection fraction.\nSymptoms are improved. The patient walks 20 minutes without stopping and sleeps on one pillow. Weight is 3 pounds below the target dry weight and the lungs are clear. BNP today is 180 pg/mL, down from 640 pg/mL in April of last year.\nAn echocardiogram is scheduled for next month. Medications: continue carvedilol and lisinopril, and spironolactone. The daily furosemide dose is reduced to 20 mg because the weight is below target and the creatinine has crept up.\nRecheck the potassium and creatinine in one week. Continue to limit sodium to 2000 mg and fluid to 2 liters a day, weigh each morning, and call for a gain of more than 3 pounds in a day or 5 pounds in a week."
+    },
+    {
+      "doc_id": "d151",
+      "kind": "imaging",
+      "title": "CT Abdomen and Pelvis with contrast 2024-10-28",
+      "text": "CT ABDOMEN AND PELVIS WITH CONTRAST\nExam date: 2024-10-28\nFINDINGS: Appendix is dilated to 12 mm with periappendiceal fat stranding and a small amount of free fluid. The liver, spleen, pancreas and kidneys are unremarkable.\nIMPRESSION: Findings consistent with acute appendicitis."
+    },
+    {
+      "doc_id": "d152",
+      "kind": "lab_panel",
+      "title": "Potassium 2026-07-02",
+      "text": "Potassium\nCollected: 2026-07-02\nSpecimen: Serum\nPotassium: 3.3 mmol/L (3.5-5.1)\nMagnesium: 1.8 mg/dL (1.7-2.4)"
+    },
+    {
+      "doc_id": "d153",
+      "kind": "lab_panel",
+      "title": "Free Thyroxine 2026-03-04",
+      "text": "Free Thyroxine\nCollected: 2026-03-04\nSpecimen: Serum\nFree T4: 1.1 ng/dL (0.8-1.8)"
+    },
+    {
+      "doc_id": "d154",
+      "kind": "lab_panel",
+      "title": "Fasting Plasma Glucose 2025-08-12",
+      "text": "Fasting Plasma Glucose\nCollected: 2025-08-12\nSpecimen: Plasma, fasting 10 hours\nGlucose, Fasting: 104 mg/dL (70-99)"
+    },
+    {
+      "doc_id": "d155",
+      "kind": "lab_panel",
+      "title": "Comprehensive Metabolic Panel 2025-01-14",
+      "text": "Comprehensive Metabolic Panel\nCollected: 2025-01-14\nSpecimen: Serum, non-fasting\nSodium: 140 mmol/L (135-145)\nPotassium: 4.4 mmol/L (3.5-5.1)\nCreatinine: 1.0 mg/dL (0.6-1.2)\neGFR: 85 mL/min/1.73m2 (>60)\nGlucose: 126 mg/dL (70-140)\nAlbumin: 4.0 g/dL (3.5-5.0)\nALT: 31 U/L (7-40)\nAST: 27 U/L (10-40)\nAlkaline Phosphatase: 84 U/L (40-130)\nTotal Bilirubin: 0.7 mg/dL (0.1-1.2)"
+    },
+    {
+      "doc_id": "d156",
+      "kind": "imaging",
+      "title": "MRI Left Knee without contrast 2024-08-13",
+      "text": "MRI LEFT KNEE WITHOUT CONTRAST\nExam date: 2024-08-13\nFINDINGS: There is a complex tear of the posterior horn of the medial meniscus. The anterior cruciate ligament is intact. Mild medial compartment cartilage thinning. Small joint effusion.\nIMPRESSION: Complex medial meniscus tear of the left knee with mild medial compartment chondral thinning."
+    },
+    {
+      "doc_id": "d157",
+      "kind": "lab_panel",
+      "title": "25-Hydroxy Vitamin D 2024-10-22",
+      "text": "25-Hydroxy Vitamin D\nCollected: 2024-10-22\nSpecimen: Serum\n25-OH Vitamin D: 31 ng/mL (30-100)"
+    },
+    {
+      "doc_id": "d158",
+      "kind": "imaging",
+      "title": "Ultrasound Abdomen, right upper quadrant 2025-02-25",
+      "text": "ULTRASOUND ABDOMEN, RIGHT UPPER QUADRANT\nExam date: 2025-02-25\nFINDINGS: The gallbladder contains multiple echogenic gallstones with posterior shadowing, the largest 14 mm. Gallbladder wall measures 2 mm. Common bile duct is 4 mm. The liver is normal in echotexture.\nIMPRESSION: Cholelithiasis without sonographic evidence of acute cholecystitis."
+    },
+    {
+      "doc_id": "d159",
+      "kind": "imaging",
+      "title": "12-lead Electrocardiogram 2025-12-02",
+      "text": "12-LEAD ELECTROCARDIOGRAM\nExam date: 2025-12-02\nINTERPRETATION: Atrial fibrillation with controlled ventricular rate of 78 beats per minute. QRS 96 ms, QTc 440 ms. No acute ST-segment changes.\nIMPRESSION: Atrial fibrillation, rate controlled."
+    },
+    {
+      "doc_id": "d160",
+      "kind": "discharge",
+      "title": "Discharge Summary 2026-08-24",
+      "text": "DISCHARGE SUMMARY\nAdmission: 2026-08-23 to 2026-08-24\nDiagnosis: syncope due to orthostatic hypotension. Telemetry showed no arrhythmia and the echocardiogram was unchanged. Blood pressure dropped from 128/76 lying down to 94/60 on standing. Increase fluid and salt intake, stand up slowly, and avoid prolonged standing in the heat. Follow up with your primary care physician within one week."
+    },
+    {
+      "doc_id": "d161",
+      "kind": "imaging",
+      "title": "Ultrasound Thyroid, follow-up 2026-02-17",
+      "text": "ULTRASOUND THYROID, FOLLOW-UP\nExam date: 2026-02-17\nFINDINGS: A 9 mm spongiform nodule in the left lobe, unchanged. No new nodules. The thyroid gland is normal in size and echotexture.\nIMPRESSION: Stable benign-appearing left thyroid nodule, ACR TI-RADS category 2. No further imaging follow-up needed."
+    },
+    {
+      "doc_id": "d162",
+      "kind": "imaging",
+      "title": "Transthoracic Echocardiogram, follow-up 2026-03-10",
+      "text": "TRANSTHORACIC ECHOCARDIOGRAM, FOLLOW-UP\nExam date: 2026-03-10\nFINDINGS: Left ventricular ejection fraction has improved to 45 percent. Mild mitral regurgitation. The left atrium is mildly dilated. No pericardial effusion.\nIMPRESSION: Mildly reduced left ventricular systolic function with ejection fraction of 45 percent, improved from the prior study."
+    },
+    {
+      "doc_id": "d163",
+      "kind": "lab_panel",
+      "title": "Hemoglobin A1c 2024-10-15",
+      "text": "Hemoglobin A1c\nCollected: 2024-10-15\nSpecimen: Whole blood, EDTA\nHemoglobin A1c: 7.0 % (4.0-5.6)\nEstimated Average Glucose: 154 mg/dL (68-114)"
+    },
+    {
+      "doc_id": "d164",
+      "kind": "med_list",
+      "title": "Medication list 2026-03-02",
+      "text": "CURRENT MEDICATIONS (reconciled 2026-03-02)\nAtorvastatin 80 mg by mouth once daily\nEzetimibe 10 mg by mouth once daily\nFish oil 1000 mg by mouth twice daily"
+    },
+    {
+      "doc_id": "d165",
+      "kind": "lab_panel",
+      "title": "Complete Blood Count 2024-12-03",
+      "text": "Complete Blood Count\nCollected: 2024-12-03\nSpecimen: Whole blood, EDTA\nWBC: 7.2 x10^3/uL (4.0-11.0)\nRBC: 4.1 x10^6/uL (4.2-5.8)\nHemoglobin: 9.8 g/dL (12.0-16.0)\nHematocrit: 31 % (36-48)\nMCV: 74 fL (80-100)\nPlatelets: 410 x10^3/uL (150-400)"
+    },
+    {
+      "doc_id": "d166",
+      "kind": "lab_panel",
+      "title": "Magnesium and Phosphorus 2025-02-18",
+      "text": "Magnesium and Phosphorus\nCollected: 2025-02-18\nSpecimen: Serum\nMagnesium: 1.5 mg/dL (1.7-2.4)\nPhosphorus: 3.4 mg/dL (2.5-4.5)"
+    },
+    {
+      "doc_id": "d167",
+      "kind": "visit_note",
+      "title": "After Visit Summary 2025-08-05",
+      "text": "AFTER VISIT SUMMARY\nDate of visit: 2025-08-05\nReason for visit: skin check, a spot on the nose that does not heal\nA shave biopsy was taken from the left side of the nose. Keep the area covered with petroleum jelly and a bandage until healed. We will call you with the pathology result in about a week. Use sunscreen with SPF 30 or higher every day."
+    },
+    {
+      "doc_id": "d168",
+      "kind": "lab_panel",
+      "title": "Basic Metabolic Panel 2024-11-05",
+      "text": "Basic Metabolic Panel\nCollected: 2024-11-05\nSpecimen: Serum, non-fasting\nSodium: 138 mmol/L (135-145)\nPotassium: 4.5 mmol/L (3.5-5.1)\nChloride: 101 mmol/L (98-107)\nCarbon Dioxide: 25 mmol/L (22-29)\nBUN: 17 mg/dL (7-20)\nCreatinine: 1.0 mg/dL (0.6-1.2)\neGFR: 84 mL/min/1.73m2 (>60)\nGlucose: 131 mg/dL (70-140)\nCalcium: 9.6 mg/dL (8.6-10.2)"
+    },
+    {
+      "doc_id": "d169",
+      "kind": "visit_note",
+      "title": "Annual Physical 2024-01-30",
+      "text": "ANNUAL PHYSICAL EXAM\nDate of visit: 2024-01-30\nReason for visit: yearly preventive care visit.\nVitals: blood pressure 122/74, pulse 68, weight 176 pounds, BMI 26.4. Examination of the heart, lungs, abdomen and skin was normal. No new complaints apart from low energy in winter.\nScreening: the vitamin D level was low at 14 ng/mL. Start vitamin D3 2000 units daily and recheck in 3 months. Cholesterol and glucose screening were ordered for the next fasting blood draw.\nCancer screening: colonoscopy is due at age 45 and a referral was placed. A screening mammogram was ordered. Prostate cancer screening was discussed and the patient chose to wait until next year.\nImmunizations were reviewed and are up to date except for the shingles vaccine. Counseled on alcohol use, seat belt use, sunscreen, and getting seven to nine hours of sleep. Return in one year, sooner for any new symptoms."
+    },
+    {
+      "doc_id": "d170",
+      "kind": "med_list",
+      "title": "Medication list 2026-04-28",
+      "text": "CURRENT MEDICATIONS (reconciled 2026-04-28)\nCetirizine 10 mg by mouth once daily\nFluticasone nasal spray 2 sprays each nostril once daily\nLoratadine 10 mg by mouth once daily as needed"
+    },
+    {
+      "doc_id": "d171",
+      "kind": "med_list",
+      "title": "Medication list 2024-11-05",
+      "text": "CURRENT MEDICATIONS (reconciled 2024-11-05)\nHydrochlorothiazide 25 mg by mouth once daily\nLosartan 100 mg by mouth once daily\nVitamin D3 2000 units by mouth once daily"
+    },
+    {
+      "doc_id": "d172",
+      "kind": "lab_panel",
+      "title": "Comprehensive Metabolic Panel 2026-08-11",
+      "text": "Comprehensive Metabolic Panel\nCollected: 2026-08-11\nSpecimen: Serum, non-fasting\nSodium: 140 mmol/L (135-145)\nPotassium: 4.0 mmol/L (3.5-5.1)\nCreatinine: 0.8 mg/dL (0.6-1.2)\neGFR: 101 mL/min/1.73m2 (>60)\nGlucose: 99 mg/dL (70-140)\nAlbumin: 4.4 g/dL (3.5-5.0)\nALT: 22 U/L (7-40)\nAST: 20 U/L (10-40)\nAlkaline Phosphatase: 68 U/L (40-130)\nTotal Bilirubin: 0.6 mg/dL (0.1-1.2)"
+    },
+    {
+      "doc_id": "d173",
+      "kind": "lab_panel",
+      "title": "Free Thyroxine 2024-02-13",
+      "text": "Free Thyroxine\nCollected: 2024-02-13\nSpecimen: Serum\nFree T4: 0.9 ng/dL (0.8-1.8)"
+    },
+    {
+      "doc_id": "d174",
+      "kind": "med_list",
+      "title": "Medication list 2025-04-30",
+      "text": "CURRENT MEDICATIONS (reconciled 2025-04-30)\nAspirin 81 mg by mouth once daily\nClopidogrel 75 mg by mouth once daily\nAtorvastatin 80 mg by mouth once daily\nMetoprolol tartrate 25 mg by mouth twice daily\nLisinopril 2.5 mg by mouth once daily\nNitroglycerin 0.4 mg sublingual as needed for chest pain"
+    },
+    {
+      "doc_id": "d175",
+      "kind": "imaging",
+      "title": "Ultrasound Pelvis, transvaginal 2025-07-08",
+      "text": "ULTRASOUND PELVIS, TRANSVAGINAL\nExam date: 2025-07-08\nFINDINGS: The uterus is anteverted and measures 7.8 cm. A 3.2 cm simple right ovarian cyst with thin walls and no internal flow. The left ovary is normal. No free pelvic fluid.\nIMPRESSION: Simple right ovarian cyst, 3.2 cm, benign appearance."
+    },
+    {
+      "doc_id": "d176",
+      "kind": "imaging",
+      "title": "Transthoracic Echocardiogram 2024-03-27",
+      "text": "TRANSTHORACIC ECHOCARDIOGRAM\nExam date: 2024-03-27\nFINDINGS: Normal left ventricular size and wall thickness. Left ventricular ejection fraction is 60 percent. No significant valvular stenosis or regurgitation. Right ventricular function is normal.\nIMPRESSION: Normal echocardiogram with preserved ejection fraction."
+    },
+    {
+      "doc_id": "d177",
+      "kind": "visit_note",
+      "title": "After Visit Summary 2025-02-07",
+      "text": "AFTER VISIT SUMMARY\nDate of visit: 2025-02-07\nReason for visit: ankle pain after twisting it playing basketball\nThe X-ray of the left ankle showed a small fracture of the outer ankle bone. You were placed in a walking boot. Do not run or play sports until cleared. You were referred to orthopedics for follow-up in 2 weeks."
+    },
+    {
+      "doc_id": "d178",
+      "kind": "lab_panel",
+      "title": "Advanced Lipoprotein Testing 2025-06-17",
+      "text": "Advanced Lipoprotein Testing\nCollected: 2025-06-17\nSpecimen: Serum\nApolipoprotein B: 98 mg/dL (<90)\nLipoprotein(a): 62 nmol/L (<75)\nApolipoprotein A1: 142 mg/dL (>120)"
+    },
+    {
+      "doc_id": "d179",
+      "kind": "lab_panel",
+      "title": "Hemoglobin A1c 2024-04-09",
+      "text": "Hemoglobin A1c\nCollected: 2024-04-09\nSpecimen: Whole blood, EDTA\nHemoglobin A1c: 7.4 % (4.0-5.6)\nEstimated Average Glucose: 166 mg/dL (68-114)"
+    },
+    {
+      "doc_id": "d180",
+      "kind": "visit_note",
+      "title": "Clinic Note 2024-12-17",
+      "text": "CLINIC NOTE\nDate of visit: 2024-12-17\nReason for visit: red, swollen, painful big toe since last night\nAssessment: acute gout flare of the first metatarsophalangeal joint. The uric acid level today is 9.1 mg/dL. Plan: colchicine during the flare, avoid alcohol and sugary drinks, and start allopurinol 100 mg daily once the flare has settled."
+    },
+    {
+      "doc_id": "d181",
+      "kind": "imaging",
+      "title": "12-lead Electrocardiogram 2024-04-26",
+      "text": "12-LEAD ELECTROCARDIOGRAM\nExam date: 2024-04-26\nINTERPRETATION: Atrial fibrillation with a rapid ventricular response at 128 beats per minute. Irregularly irregular rhythm with no discernible P waves. Nonspecific ST changes.\nIMPRESSION: Atrial fibrillation with rapid ventricular response."
+    },
+    {
+      "doc_id": "d182",
+      "kind": "lab_panel",
+      "title": "Lipid Panel 2026-02-24",
+      "text": "Lipid Panel\nCollected: 2026-02-24\nSpecimen: Serum, fasting 12 hours\nTotal Cholesterol: 168 mg/dL (<200)\nLDL Cholesterol (calculated): 96 mg/dL (<100)\nHDL Cholesterol: 54 mg/dL (>40)\nTriglycerides: 92 mg/dL (<150)\nNon-HDL Cholesterol: 114 mg/dL (<130)"
+    }
+  ],
+  "queries": [
+    {
+      "query_id": "q01",
+      "text": "LDL cholesterol on the lipid panel collected 2025-06-17",
+      "style": "exact",
+      "relevant": [
+        "d141:0"
+      ]
+    },
+    {
+      "query_id": "q02",
+      "text": "Hemoglobin A1c result from 2026-01-13",
+      "style": "exact",
+      "relevant": [
+        "d016:0"
+      ]
+    },
+    {
+      "query_id": "q03",
+      "text": "TSH collected 2026-03-04",
+      "style": "exact",
+      "relevant": [
+        "d014:0"
+      ]
+    },
+    {
+      "query_id": "q04",
+      "text": "Free T4 result",
+      "style": "exact",
+      "relevant": [
+        "d030:0",
+        "d042:0",
+        "d153:0",
+        "d173:0"
+      ]
+    },
+    {
+      "query_id": "q05",
+      "text": "MRI left knee complex medial meniscus tear",
+      "style": "exact",
+      "relevant": [
+        "d156:0"
+      ]
+    },
+    {
+      "query_id": "q06",
+      "text": "CT chest with contrast 7 mm pulmonary nodule right upper lobe",
+      "style": "exact",
+      "relevant": [
+        "d064:0",
+        "d097:0"
+      ]
+    },
+    {
+      "query_id": "q07",
+      "text": "MRI lumbar spine L4-L5 disc protrusion nerve root",
+      "style": "exact",
+      "relevant": [
+        "d050:0",
+        "d053:0"
+      ]
+    },
+    {
+      "query_id": "q08",
+      "text": "Prothrombin time in seconds and INR result",
+      "style": "exact",
+      "relevant": [
+        "d029:0",
+        "d072:0",
+        "d093:0",
+        "d128:0"
+      ]
+    },
+    {
+      "query_id": "q09",
+      "text": "Troponin I 3 hour repeat result",
+      "style": "exact",
+      "relevant": [
+        "d046:0",
+        "d068:0"
+      ]
+    },
+    {
+      "query_id": "q10",
+      "text": "Pathology of sigmoid colon polyp tubular adenoma with low-grade dysplasia",
+      "style": "exact",
+      "relevant": [
+        "d005:0"
+      ]
+    },
+    {
+      "query_id": "q11",
+      "text": "Basal cell carcinoma skin biopsy of the nose",
+      "style": "exact",
+      "relevant": [
+        "d055:0"
+      ]
+    },
+    {
+      "query_id": "q12",
+      "text": "ALT and AST on the hepatic function panel collected 2025-04-22",
+      "style": "exact",
+      "relevant": [
+        "d078:0"
+      ]
+    },
+    {
+      "query_id": "q13",
+      "text": "Urinalysis glucose ketones protein",
+      "style": "exact",
+      "relevant": [
+        "d052:0",
+        "d060:0",
+        "d129:0"
+      ]
+    },
+    {
+      "query_id": "q14",
+      "text": "Echocardiogram follow-up with ejection fraction improved to 45 percent",
+      "style": "exact",
+      "relevant": [
+        "d162:0"
+      ]
+    },
+    {
+      "query_id": "q15",
+      "text": "DEXA impression osteopenia with interval improvement in bone density",
+      "style": "exact",
+      "relevant": [
+        "d069:0"
+      ]
+    },
+    {
+      "query_id": "q16",
+      "text": "Metformin 1000 mg twice daily",
+      "style": "exact",
+      "relevant": [
+        "d007:0",
+        "d066:0"
+      ]
+    },
+    {
+      "query_id": "q17",
+      "text": "Ferritin and transferrin saturation",
+      "style": "exact",
+      "relevant": [
+        "d056:0",
+        "d085:0",
+        "d094:0"
+      ]
+    },
+    {
+      "query_id": "q18",
+      "text": "25-hydroxy vitamin D level",
+      "style": "exact",
+      "relevant": [
+        "d105:0",
+        "d109:0",
+        "d157:0",
+        "d169:0"
+      ]
+    },
+    {
+      "query_id": "q19",
+      "text": "Discharge instructions after pneumonia admission",
+      "style": "exact",
+      "relevant": [
+        "d081:0",
+        "d081:1"
+      ]
+    },
+    {
+      "query_id": "q20",
+      "text": "Thyroid ultrasound impression and TI-RADS category of the nodule",
+      "style": "exact",
+      "relevant": [
+        "d131:0",
+        "d143:0",
+        "d161:0"
+      ]
+    },
+    {
+      "query_id": "q21",
+      "text": "Did the cholesterol medicine dose go up after the most recent lipid results",
+      "style": "paraphrase",
+      "relevant": [
+        "d083:0"
+      ]
+    },
+    {
+      "query_id": "q22",
+      "text": "Radiograph of the thorax showing congestion and fluid around the lungs",
+      "style": "paraphrase",
+      "relevant": [
+        "d113:0"
+      ]
+    },
+    {
+      "query_id": "q23",
+      "text": "Estimated glomerular filtration rate below normal with albumin in the urine",
+      "style": "paraphrase",
+      "relevant": [
+        "d023:0",
+        "d111:0",
+        "d120:0"
+      ]
+    },
+    {
+      "query_id": "q24",
+      "text": "Follow-up plan for elevated blood pressure after starting lisinopril",
+      "style": "paraphrase",
+      "relevant": [
+        "d138:0"
+      ]
+    },
+    {
+      "query_id": "q25",
+      "text": "Cardiac emergency with chest pain, abnormal enzymes and a stent",
+      "style": "paraphrase",
+      "relevant": [
+        "d046:0"
+      ]
+    },
+    {
+      "query_id": "q26",
+      "text": "Warfarin dosing and INR target after a new irregular rhythm diagnosis",
+      "style": "paraphrase",
+      "relevant": [
+        "d058:0",
+        "d127:0"
+      ]
+    },
+    {
+      "query_id": "q27",
+      "text": "Imaging of the head after falling off a ladder",
+      "style": "paraphrase",
+      "relevant": [
+        "d049:0",
+        "d124:0"
+      ]
+    },
+    {
+      "query_id": "q28",
+      "text": "Potassium was too high and needed a repeat draw",
+      "style": "paraphrase",
+      "relevant": [
+        "d013:0",
+        "d074:0"
+      ]
+    },
+    {
+      "query_id": "q29",
+      "text": "Low red cell indices consistent with anemia on the blood count",
+      "style": "paraphrase",
+      "relevant": [
+        "d021:0",
+        "d139:0",
+        "d165:0"
+      ]
+    },
+    {
+      "query_id": "q30",
+      "text": "Ankle swelling work-up with a diuretic started and a magnesium supplement",
+      "style": "paraphrase",
+      "relevant": [
+        "d125:0",
+        "d125:1"
+      ]
+    },
+    {
+      "query_id": "q31",
+      "text": "Blood glucose after fasting overnight for diabetes screening",
+      "style": "paraphrase",
+      "relevant": [
+        "d039:0",
+        "d082:0",
+        "d133:0",
+        "d154:0"
+      ]
+    },
+    {
+      "query_id": "q32",
+      "text": "Low vitamin D level and the plan to treat it",
+      "style": "paraphrase",
+      "relevant": [
+        "d105:0",
+        "d109:0",
+        "d169:0"
+      ]
+    },
+    {
+      "query_id": "q33",
+      "text": "Gallbladder removal surgery and recovery instructions",
+      "style": "paraphrase",
+      "relevant": [
+        "d051:0",
+        "d051:1"
+      ]
+    },
+    {
+      "query_id": "q34",
+      "text": "Inhaler used for wheezing symptoms as needed",
+      "style": "paraphrase",
+      "relevant": [
+        "d036:0",
+        "d043:0",
+        "d115:0",
+        "d130:0"
+      ]
+    },
+    {
+      "query_id": "q35",
+      "text": "Swab of the throat to check for streptococcus",
+      "style": "paraphrase",
+      "relevant": [
+        "d009:0",
+        "d015:0",
+        "d099:0"
+      ]
+    },
+    {
+      "query_id": "q36",
+      "text": "Antibiotic chosen for a bladder infection based on the urine culture",
+      "style": "paraphrase",
+      "relevant": [
+        "d008:0",
+        "d011:0",
+        "d079:0"
+      ]
+    },
+    {
+      "query_id": "q37",
+      "text": "what was my sugar test number in May 2025",
+      "style": "lay",
+      "relevant": [
+        "d007:0",
+        "d034:0"
+      ]
+    },
+    {
+      "query_id": "q38",
+      "text": "sugar blood test I fasted for in 2024",
+      "style": "lay",
+      "relevant": [
+        "d039:0",
+        "d082:0"
+      ]
+    },
+    {
+      "query_id": "q39",
+      "text": "how high was my bad cholesterol in early 2024",
+      "style": "lay",
+      "relevant": [
+        "d083:0",
+        "d089:0"
+      ]
+    },
+    {
+      "query_id": "q40",
+      "text": "water pill",
+      "style": "lay",
+      "relevant": [
+        "d125:0",
+        "d147:0",
+        "d150:0",
+        "d171:0"
+      ]
+    },
+    {
+      "query_id": "q41",
+      "text": "my thyroid level when I was feeling cold and tired",
+      "style": "lay",
+      "relevant": [
+        "d024:0",
+        "d042:0"
+      ]
+    },
+    {
+      "query_id": "q42",
+      "text": "which blood thinner do I take twice a day",
+      "style": "lay",
+      "relevant": [
+        "d121:0"
+      ]
+    },
+    {
+      "query_id": "q43",
+      "text": "blood thinner pills after my heart stent",
+      "style": "lay",
+      "relevant": [
+        "d046:0",
+        "d046:1",
+        "d174:0"
+      ]
+    },
+    {
+      "query_id": "q44",
+      "text": "heart tracing that showed an irregular beat",
+      "style": "lay",
+      "relevant": [
+        "d058:0",
+        "d159:0",
+        "d181:0"
+      ]
+    },
+    {
+      "query_id": "q45",
+      "text": "scan of my belly with the dye",
+      "style": "lay",
+      "relevant": [
+        "d151:0"
+      ]
+    },
+    {
+      "query_id": "q46",
+      "text": "liver enzymes that were high",
+      "style": "lay",
+      "relevant": [
+        "d083:0",
+        "d083:1",
+        "d107:0",
+        "d108:0"
+      ]
+    },
+    {
+      "query_id": "q47",
+      "text": "x-ray of my chest when I had pneumonia",
+      "style": "lay",
+      "relevant": [
+        "d081:0",
+        "d091:0",
+        "d112:0"
+      ]
+    },
+    {
+      "query_id": "q48",
+      "text": "breathing test",
+      "style": "lay",
+      "relevant": [
+        "d067:0"
+      ]
+    },
+    {
+      "query_id": "q49",
+      "text": "camera test of my stomach",
+      "style": "lay",
+      "relevant": [
+        "d092:0"
+      ]
+    },
+    {
+      "query_id": "q50",
+      "text": "the mole they took off my back",
+      "style": "lay",
+      "relevant": [
+        "d144:0"
+      ]
+    },
+    {
+      "query_id": "q51",
+      "text": "tests showing my iron was low",
+      "style": "lay",
+      "relevant": [
+        "d056:0",
+        "d085:0",
+        "d139:0"
+      ]
+    },
+    {
+      "query_id": "q52",
+      "text": "vitamin B12 check because I was tired",
+      "style": "lay",
+      "relevant": [
+        "d032:0",
+        "d102:0"
+      ]
+    },
+    {
+      "query_id": "q53",
+      "text": "pee test that showed a bladder infection",
+      "style": "lay",
+      "relevant": [
+        "d008:0",
+        "d052:0",
+        "d079:0"
+      ]
+    },
+    {
+      "query_id": "q54",
+      "text": "pressure pill that made my ankles swell",
+      "style": "lay",
+      "relevant": [
+        "d125:0"
+      ]
+    },
+    {
+      "query_id": "q55",
+      "text": "bone density scan",
+      "style": "lay",
+      "relevant": [
+        "d031:0",
+        "d069:0"
+      ]
+    },
+    {
+      "query_id": "q56",
+      "text": "pictures of my heart ultrasound showing how strong it pumps",
+      "style": "lay",
+      "relevant": [
+        "d046:0",
+        "d123:0",
+        "d162:0",
+        "d176:0"
+      ]
+    },
+    {
+      "query_id": "q57",
+      "text": "heart muscle damage blood test",
+      "style": "lay",
+      "relevant": [
+        "d046:0",
+        "d068:0",
+        "d073:0"
+      ]
+    },
+    {
+      "query_id": "q58",
+      "text": "kidney numbers and urine protein check from summer 2025",
+      "style": "lay",
+      "relevant": [
+        "d023:0",
+        "d120:0"
+      ]
+    },
+    {
+      "query_id": "q59",
+      "text": "ultrasound of my belly that showed a fatty liver",
+      "style": "lay",
+      "relevant": [
+        "d088:0"
+      ]
+    },
+    {
+      "query_id": "q60",
+      "text": "stomach acid pill",
+      "style": "lay",
+      "relevant": [
+        "d037:0",
+        "d127:0"
+      ]
+    },
+    {
+      "query_id": "q61",
+      "text": "gout pills",
+      "style": "lay",
+      "relevant": [
+        "d061:0",
+        "d180:0"
+      ]
+    }
+  ]
+}
