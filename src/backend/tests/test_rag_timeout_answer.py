@@ -29,7 +29,13 @@ import api.interpretations as I
 from modules import rag as rag_module
 from modules.agent.guardrails.templates import ABSTAIN_TEMPLATE
 from modules.rag import RAGModule, RetrievedChunk
-from tests.legacy_eval.harness import CHAT_PATH, FakeRunner, build_chunks, legacy_chat_client
+from tests.legacy_eval.harness import (
+    CHAT_PATH,
+    AllowJudge,
+    FakeRunner,
+    build_chunks,
+    legacy_chat_client,
+)
 from tests.test_empty_answer import MEASURED_CLEAN_IS_VALID
 from tests.test_safe_interp_grounded import CLEAN_ANSWER, _call, _row_blob, dbs  # noqa: F401
 from tests.test_safety_mode_strict import _audit_rows, _dbs, _interp, _set_strict
@@ -161,7 +167,8 @@ def test_hc_rta_003_chat_timeout_still_abstains_and_persists():
 async def test_hc_rta_004_clean_grounded_answer_verdict_unchanged(dbs):  # noqa: F811
     profile_db, master_db, obs_id = dbs
     rag = _real_rag(lambda: RAGModule(enable_verification=True))
-    with patch.object(I, "get_rag_module", return_value=rag), _runner(CLEAN_ANSWER, "stop"):
+    with patch.object(I, "get_rag_module", return_value=rag), _runner(CLEAN_ANSWER, "stop"), \
+            patch("modules.rag.get_model_runner", return_value=AllowJudge()):  # B-3 R-2
         resp = _call(profile_db, master_db, "POST", GROUNDED_URL.format(obs_id=obs_id))
     assert resp.status_code == 201, resp.text
     body = resp.json()
