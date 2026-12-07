@@ -42,6 +42,10 @@ CASES = [
     ("none_300_no_range", None, False, 300.0, None, None),
     ("none_300_high_only_100", None, False, 300.0, None, 100.0),
     ("none_50_high_only_100", None, False, 50.0, None, 100.0),
+    ("none_100_eq_high", None, False, 100.0, 70.0, 100.0),
+    ("none_70_eq_low", None, False, 70.0, 70.0, 100.0),
+    ("none_neg1_low_0", None, False, -1.0, 0.0, 5.0),
+    ("normal_lower_padded_300", " normal ", False, 300.0, 70.0, 100.0),
 ]
 
 
@@ -134,6 +138,12 @@ async def test_hc_var_001_verify_all_matches_single_verify_per_case(profile_db, 
     assert flags["N_300_in_70_100"] == "H" and flags["WNL_50_in_70_open"] == "L"
     assert flags["none_300_high_only_100"] == "H" and flags["none_50_high_only_100"] is None
     assert flags["H_80_in_70_100_kept"] == "H" and flags["HIGH_50_in_70_100_kept"] == "HIGH"
+    # Bounds are inclusive: a value equal to ref_high or ref_low is in range, no flag.
+    assert flags["none_100_eq_high"] is None and flags["none_70_eq_low"] is None
+    # A 0.0 lower bound is a real bound (not "no bound").
+    assert flags["none_neg1_low_0"] == "L"
+    # A lower-case, padded normal word is recalculated like "N".
+    assert flags["normal_lower_padded_300"] == "H"
 
 
 @pytest.mark.asyncio
