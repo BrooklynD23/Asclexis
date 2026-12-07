@@ -1,16 +1,17 @@
 # WEAR-07b — Review screen — frontend — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5). Also: `TrendsDashboard.tsx` was removed (`5df876b4`; `/trends` redirects to Results, `src/frontend/src/App.tsx:251`); its cites below are historical, Task 0 re-reads `ResultsPage.tsx`.
 **Owner:** repository owner
 **Status:** PROPOSED — not executed (code waits for program M0, WEAR-07 and WEAR-10 merged, D8 signed on the §Copy table; NOTE: WEAR-D8 (owner, 2026-10-14; commit `c53ba44`, PR #92) approved the drafts in plans 10 and 09 only — this plan's strings still need owner copy approval, OW-W8).
-**Base measured:** `origin/main` @ `8234990` (files re-read in worktree `hc-wear-plans` @ `a985390`).
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`) (files re-read in worktree `hc-wear-plans` @ `a985390`).
 **Refresh trigger:** WEAR-06 or WEAR-07 change a route path, body or response field; WEAR-10 changes `wearablesCopy.ts` or the page shell; D6 or D8 answers change the copy; any edit to `services/api.ts`, `services/index.ts` or `App.tsx` merges first.
 **Program:** [`2026-10-13-wearables-00-program.md`](2026-10-13-wearables-00-program.md) (§4 A4, A5, A5b; §6 row WEAR-07b).
 **Depends on:** WEAR-07 (list, summary, review, delete routes) and WEAR-10 (page shell, `services/wearables.ts`, `wearablesCopy.ts`, barrel edit). Wave WC, serial after WEAR-07 and WEAR-10.
 **Owner decisions it depends on:** D8 (copy), WEAR-D3 = 14 days (only as the backend's `below_minimum_days` flag; the number is not hard-coded in the UI), D1 (b) signed (no stored ZIP, so no download link anywhere).
 **Size target:** M, about 350 lines of diff (about 170 code, 180 tests).
 
-> For agentic workers: use superpowers:test-driven-development and superpowers:subagent-driven-development. Frontend only. Frontend checks run **on Windows only** (vitest stalls on `/mnt/c/` under WSL). Nothing in this file has been run.
+> For agentic workers: use test-driven-development and subagent-driven-development. Frontend only. Frontend checks run **on Windows only** (vitest stalls on `/mnt/c/` under WSL). Nothing in this file has been run.
 
 ## Scope
 
@@ -28,19 +29,19 @@
 
 ## Evidence
 
-| Fact | path:line @8234990 |
+| Fact | path:line @d9c46952 (refreshed 2026-12-05; originally 8234990) |
 |---|---|
-| Upload helper sends `FormData` with a `file` field, so it cannot send a raw ZIP body | `src/frontend/src/services/api.ts:273-290` (`apiUpload`) |
-| Auth header, URL builder, response handler and fetch wrapper are module-private in `api.ts`; a new exported helper must live in that file | `src/frontend/src/services/api.ts:44,84,98,124` |
-| `apiGet` / `apiDelete` signatures (delete returns `void`, optional body) | `src/frontend/src/services/api.ts:141-145,218-222` |
-| `apiPut` exists for the review call | `src/frontend/src/services/api.ts:180` |
+| Upload helper sends `FormData` with a `file` field, so it cannot send a raw ZIP body | `src/frontend/src/services/api.ts:285-302` (`apiUpload`) |
+| Auth header, URL builder, response handler and fetch wrapper are module-private in `api.ts`; a new exported helper must live in that file | `src/frontend/src/services/api.ts:44,84,106,134` |
+| `apiGet` / `apiDelete` signatures (delete returns `void`, optional body) | `src/frontend/src/services/api.ts:151-155,229-234` |
+| `apiPut` exists for the review call | `src/frontend/src/services/api.ts:191` |
 | `ApiError(status, statusText, message)` is the error type tests construct | `src/frontend/src/__tests__/Accessibility.test.tsx:28-37` |
 | Service hook pattern (`useQuery`, `queryKey`, `apiGet`) | `src/frontend/src/services/timeline.ts:7-8,58-63` |
-| Barrel pattern; WEAR-10 adds the wearables block, this plan extends it | `src/frontend/src/services/index.ts:326-341` |
-| Component test pattern: mock `@/services/api`, fresh `QueryClient` with `retry:false`, `QueryClientProvider` | `src/frontend/src/__tests__/TimelineService.test.tsx:12-29`, `src/frontend/src/__tests__/Accessibility.test.tsx:51-64` |
-| framer-motion mocks in page tests spread all props (no filtering) | `src/frontend/src/__tests__/ExportPage.test.tsx:40-49` |
-| `Accessibility.test.tsx` uses role and text queries; no axe | `src/frontend/src/__tests__/Accessibility.test.tsx:12-16,165-171`; `src/frontend/package.json:37-57` has no axe package |
-| Existing chart pages keep a screen-reader data summary; this plan uses a visible real table instead | `src/frontend/src/pages/TrendsDashboard.tsx:455-470` (summary paragraph under the chart) |
+| Barrel pattern; WEAR-10 adds the wearables block, this plan extends it | `src/frontend/src/services/index.ts:330-345` |
+| Component test pattern: mock `@/services/api`, fresh `QueryClient` with `retry:false`, `QueryClientProvider` | `src/frontend/src/__tests__/TimelineService.test.tsx:12-29`, `src/frontend/src/__tests__/Accessibility.test.tsx:40-53` |
+| framer-motion mocks in page tests spread all props (no filtering) | `src/frontend/src/__tests__/ExportPage.test.tsx:40-51` |
+| `Accessibility.test.tsx` uses role and text queries; no axe | `src/frontend/src/__tests__/Accessibility.test.tsx:12-16,161-168`; `src/frontend/package.json:48` has only `@axe-core/playwright` (Playwright-only; no vitest axe; refreshed 2026-12-05) |
+| Existing chart pages keep a screen-reader data summary; this plan uses a visible real table instead | (historical: file removed in `5df876b4`) `src/frontend/src/pages/TrendsDashboard.tsx:455-470` (summary paragraph under the chart) |
 | E2E helper `openAuthenticatedPage` | `src/frontend/e2e/routing.spec.ts:9,13` |
 | WEAR-02 table and enum names the UI displays (metric, device_class, review per import per metric) | `docs/plans/2026-10-13-wearables-00-program.md:A4,A5b` (program) and the WEAR-02 contract in the planning brief |
 
@@ -137,7 +138,7 @@ IDs `HC-WRB-7B<NN>`. File `src/frontend/src/__tests__/WearablesReview.test.tsx` 
 
 Accessibility: no axe (not installed). Assertions use roles and names (`table`, `columnheader`, `checkbox` with R21 names, `status` for R4, `alert` for R5-R9) and keyboard order (`userEvent.tab()` reaches input, Import, then the table checkboxes). See Questions.
 
-framer-motion: these components import no `motion.*`. If a composed `Card` or `PageTransition` does, mock framer-motion with a prop-filtering proxy (drop `initial, animate, exit, variants, transition, layoutId, whileHover, whileTap`; cover `div, button, tr, p`). Do not copy the non-filtering mock at `ExportPage.test.tsx:40-49`.
+framer-motion: these components import no `motion.*`. If a composed `Card` or `PageTransition` does, mock framer-motion with a prop-filtering proxy (drop `initial, animate, exit, variants, transition, layoutId, whileHover, whileTap`; cover `div, button, tr, p`). Do not copy the non-filtering mock at `ExportPage.test.tsx:40-51`.
 
 ## Tasks
 
@@ -166,7 +167,7 @@ Revert each, then `git diff` must equal the pre-break diff.
 - Playwright 7B12 passes once on a real backend; output pasted.
 - `tsc --noEmit` and lint clean.
 - A screen capture or DOM dump of the review table reviewed against R13-R20 by the owner.
-- `git diff --stat origin/main` shows only the files above; `TrendsDashboard.tsx` untouched.
+- `git diff --stat origin/main` shows only the files above; `ResultsPage.tsx` (formerly `TrendsDashboard.tsx`, removed in `5df876b4`) untouched.
 
 ## Rollback
 

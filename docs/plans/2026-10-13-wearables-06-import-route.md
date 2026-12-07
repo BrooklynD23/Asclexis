@@ -1,16 +1,17 @@
 # WEAR-06 — Import Route, Persistence, Audit, Size Cap — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5).
 **Owner:** repository owner
 **Status:** PROPOSED — not executed (code waits for program M0, WEAR-01/02/04/05 merged; WEAR-D1, WEAR-D4, WEAR-D6 answered 2026-10-14)
-**Base measured:** `origin/main` @ 8234990
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`)
 **Refresh trigger:** WEAR-01, 02, 04 or 05 merge (re-read their real function names, Task 0); any edit to `security/input_validator.py`, `core/audit.py`, `core/config.py` or `main.py` lifespan; owner answers D4 or D6.
 **Program:** [00-program](2026-10-13-wearables-00-program.md) (A1, A2, A5b, A9, A10, A12, A13; R4, R6)
 **Depends on:** WEAR-01 (flag + routers), WEAR-02 (models, `validate_summary`, audit vocabulary), WEAR-04 (Apple parser), WEAR-05 (aggregate).
 **Owner decisions it builds (resolved (owner, 2026-10-14; commit `c53ba44`, PR #92)):** WEAR-D1 "(b) Hash + extracted rows only (Recommended)"; WEAR-D4 "(a) Per-path cap; approve both diffs as planned (Recommended)" — the §5 `security/input_validator.py` diff is approved **exactly as written**, any deviation needs a new owner question; cap placeholder 500 MB until OM-1; WEAR-D6 "(b) App-owned temp + cleanup (Recommended)".
 **Size target:** ~380 lines of non-test diff, one L1 PR.
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:test-driven-development, with superpowers:subagent-driven-development. Domain skill: `asclexis-backend`.
+> **For agentic workers:** REQUIRED SUB-SKILL: test-driven-development, with subagent-driven-development. Domain skill: `asclexis-backend`.
 
 ## 1. Scope
 
@@ -27,23 +28,23 @@
 
 ## 2. Evidence
 
-| Fact | path:line @8234990 |
+| Fact | path:line @d9c46952 (refreshed 2026-12-05; originally 8234990) |
 |---|---|
 | Import prefixes are one shared tuple | `src/backend/security/input_validator.py:18-21` |
 | Shared upload limit = `max_import_file_size_mb` x 1.05 | `security/input_validator.py:41` |
 | Limit chosen per request; non-import = 10 MB | `security/input_validator.py:69-71` (`max_request_body_bytes` default `:38`) |
 | Content-Length over limit → 413; missing → counting `receive` | `security/input_validator.py:78-96` |
 | Counting `receive` raises `_BodyTooLargeError`, caught around the app call → 413 | `security/input_validator.py:122-132`, `:106-110` |
-| Middleware registered in the real app | `src/backend/main.py:19`, `:136` |
-| Lifespan; fail-soft startup blocks (backup scheduler); `yield` | `main.py:30-31`, `:67-74`, `:87` |
-| `max_import_file_size_mb: int = 50`; `app_data_path` property | `src/backend/core/config.py:121`, `:165` |
-| `audit_and_commit` (fail-closed) | `core/audit.py:474` |
-| `ALLOWED_ACTIONS`, `STRING_DETAIL_KEYS`, `ALLOWED_DETAIL_KEYS`, scrubber | `core/audit.py:36`, `:69`, `:89`, `:118` |
-| `log_document_event` never persists filename | `core/audit.py:305-317` |
+| Middleware registered in the real app | `src/backend/main.py:23`, `:141` |
+| Lifespan; fail-soft startup blocks (backup scheduler); `yield` | `main.py:30-31`, `:67-74`, `:93` |
+| `max_import_file_size_mb: int = 50`; `app_data_path` property | `src/backend/core/config.py:133`, `:177` |
+| `audit_and_commit` (fail-closed) | `core/audit.py:475` |
+| `ALLOWED_ACTIONS`, `STRING_DETAIL_KEYS`, `ALLOWED_DETAIL_KEYS`, scrubber | `core/audit.py:36`, `:69`, `:90`, `:119` |
+| `log_document_event` never persists filename | `core/audit.py:306-318` |
 | `ProfileDbSession`; `get_profile_db_session` | `core/auth.py:341`, `:315` |
 | Routers mounted statically; export mounted here | `src/backend/api/__init__.py:45`, `:55` |
-| `route_client(router, prefix, profile_id, master_db, raise_server_exceptions)`, bare `FastAPI()` | `src/backend/tests/support/routes.py:26-40` |
-| Profile DB override pattern on a `route_client` | `tests/test_audit_order.py:163-173` |
+| `route_client(router, prefix, profile_id, master_db, raise_server_exceptions)`, bare `FastAPI()` | `src/backend/tests/support/routes.py:46-69` |
+| Profile DB override pattern on a `route_client` | `tests/test_audit_order.py:196-206` |
 | Poisoned-details audit test to mirror (HC-AUD-001) | `tests/test_audit_phi_minimization.py:58-62` |
 | `wearables_enabled`, `status_router`, gated `router`, models, `validate_summary`, parser and aggregate names | INFERRED from WEAR-01/02/04/05 briefs; none exists on this tree (`ls modules/wearables api/wearables.py` → missing). Task 0 re-reads them. |
 
@@ -54,8 +55,8 @@
 | `src/backend/api/wearables.py` | edit | add `POST /imports` to the gated router | +110 |
 | `src/backend/modules/wearables/upload.py` | new | `stream_body_to_temp()`, `sweep_stale_uploads()` | +55 |
 | `src/backend/security/input_validator.py` | edit | per-prefix limit (OWNER GATE D4) | +16 / -2 |
-| `src/backend/core/config.py` | edit | `wearables_max_import_mb: int = 500` after `:121` | +2 |
-| `src/backend/main.py` | edit | fail-soft sweep call before `yield` (`:87`) | +8 |
+| `src/backend/core/config.py` | edit | `wearables_max_import_mb: int = 500` after `:133` | +2 |
+| `src/backend/main.py` | edit | fail-soft sweep call before `yield` (`:93`) | +8 |
 | `src/backend/core/audit.py` | edit only if WEAR-02 left no wearable log function | `log_wearable_event` (security-reviewer) | +0..20 |
 | `tests/test_wearables_import_route.py`, `tests/test_wearables_import_limits.py` | new | tests below | +330 |
 
@@ -113,7 +114,7 @@ Why this shape:
 
 ## 7. TDD test list
 
-IDs `HC-WRB-6NN`. Files: `R` = `tests/test_wearables_import_route.py` (via `route_client`, profile DB override as in `tests/test_audit_order.py:173`), `L` = `tests/test_wearables_import_limits.py` (`TestClient(main.app)`, program A13). Synthetic exports come from WEAR-04's test helper. Covers research HC-WRB-004, 005, 008 (partly), 014.
+IDs `HC-WRB-6NN`. Files: `R` = `tests/test_wearables_import_route.py` (via `route_client`, profile DB override as in `tests/test_audit_order.py:206`), `L` = `tests/test_wearables_import_limits.py` (`TestClient(main.app)`, program A13). Synthetic exports come from WEAR-04's test helper. Covers research HC-WRB-004, 005, 008 (partly), 014.
 
 | ID | File | Assertion | RED reason |
 |---|---|---|---|
@@ -168,7 +169,7 @@ Collected count = start + 20. Update the CLAUDE.md and AGENT.md count slots in t
 - [ ] Run 618-619.
 
 ### Task 5 — verify and refactor
-- [ ] Full suite: `cd src/backend && flock /tmp/claude-1000/hc-pytest.lock env HF_HUB_OFFLINE=1 python -m pytest -p no:cacheprovider -q`. Expected: collected = start + 19; `test_api_rag_index_002b` may fail on embeddings (environmental, CLAUDE.md section 4).
+- [ ] Full suite: `cd src/backend && flock /tmp/claude-1000/hc-pytest.lock env HF_HUB_OFFLINE=1 python -m pytest -p no:cacheprovider -q`. Expected: collected = start + 19; the 5 known environmental embedding failures may fail (environmental, CLAUDE.md section 4).
 - [ ] Update count slots in CLAUDE.md and AGENT.md. `python3 scripts/docs_lint.py --link-graph`.
 - [ ] security-reviewer on the diff (`input_validator.py`, temp-file handling, audit).
 

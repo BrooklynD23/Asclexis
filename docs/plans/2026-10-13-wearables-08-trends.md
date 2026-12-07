@@ -1,16 +1,17 @@
 # WEAR-08 — Descriptive trends (backend route + frontend panel) — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5). Also: `TrendsDashboard.tsx` was removed (`5df876b4`; `/trends` redirects to Results, `src/frontend/src/App.tsx:251`); the lab view is `src/frontend/src/pages/ResultsPage.tsx`, which has no Recharts chart and no `ReferenceLine` (bands via `bandOfValue`, `ResultsPage.tsx:304`); `Accessibility.test.tsx` no longer mocks Recharts. The rule "not placed in the lab chart" now reads "not placed in `ResultsPage.tsx`"; WEAR-16 adds only a link from there. The `TrendsDashboard.tsx` cites below are historical; Task 0 re-reads `ResultsPage.tsx`. WEAR-16 extends this route with `center_date`/`half_window_days`.
 **Owner:** repository owner
 **Status:** PROPOSED — not executed (code waits for program M0, WEAR-07 and WEAR-10 merged, D3 and D8 answered; NOTE: WEAR-D8 (owner, 2026-10-14; commit `c53ba44`, PR #92) approved the drafts in plans 10 and 09 only — this plan's strings still need owner copy approval, OW-W8).
-**Base measured:** `origin/main` @ `8234990` (files re-read in worktree `hc-wear-plans` @ `a985390`).
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`) (files re-read in worktree `hc-wear-plans` @ `a985390`).
 **Refresh trigger:** WEAR-05 changes `describe()`; WEAR-07 changes the review state names; WEAR-02 changes the audit vocabulary or the model fields; D3 is answered with a number other than 7; any edit to `api/__init__.py`, `services/index.ts` or `App.tsx` merges first.
 **Program:** [`2026-10-13-wearables-00-program.md`](2026-10-13-wearables-00-program.md) (§4 A3, A4, A5, A5b; §5 M3; §6 row WEAR-08).
 **Depends on:** WEAR-07 (reviewed rows exist; it adds `wearables_min_days: int = 14` to `core/config.py`, which this plan reuses and does not re-add) **and** WEAR-10 (page shell, hook file, copy file), per amendment 6. Also uses WEAR-02 (models, audit vocabulary, static guard) and WEAR-05 (`describe()`).
 **Owner decisions it depends on:** **D3** resolved — WEAR-D3 (owner, 2026-10-14): 14 days, coverage line kept; **D8** copy (§Copy P-strings).
 **Size target:** M. Honest estimate **about 600 lines** (backend about 130 code and 300 tests; frontend about 170 code and 200 tests), above the ~400 line L1 target. Recommended: two PRs, **08-backend** (Tasks 1-4) then **08-frontend** (Tasks 5-7). See Questions.
 
-> For agentic workers: use superpowers:test-driven-development and superpowers:subagent-driven-development; domain skill `asclexis-backend` for the backend part. Backend tests run in WSL or Windows. **Frontend checks (tsc, vitest, Playwright) run on Windows only**: vitest stalls on `/mnt/c/` under WSL (OW-W4). Nothing in this file has been run.
+> For agentic workers: use test-driven-development and subagent-driven-development; domain skill `asclexis-backend` for the backend part. Backend tests run in WSL or Windows. **Frontend checks (tsc, vitest, Playwright) run on Windows only**: vitest stalls on `/mnt/c/` under WSL (OW-W4). Nothing in this file has been run.
 
 ## Scope
 
@@ -21,26 +22,26 @@
 - Suppression below the D3 minimum with a stated reason.
 
 **Does NOT license**
-- Any change to `TrendsDashboard.tsx`, `api/observations.py`, `modules/rag.py`, `modules/timeline.py` or `api/export.py` (A3). The panel is **not** placed in the lab chart: that page reads `useObservations`/`useTrend` from the observations service (`TrendsDashboard.tsx:30,136`), draws reference-range lines from `ref_low`/`ref_high` (`:470-478`) and overlays medications; putting consumer-device values there would mix them with verified lab data and borrow its range and flag styling.
+- Any change to `ResultsPage.tsx` (formerly `TrendsDashboard.tsx`, removed in `5df876b4`), `api/observations.py`, `modules/rag.py`, `modules/timeline.py` or `api/export.py` (A3). The panel is **not** placed in the lab chart: that page reads `useObservations`/`useTrend` from the observations service (`TrendsDashboard.tsx:30,136`), draws reference-range lines from `ref_low`/`ref_high` (`:470-478`) and overlays medications; putting consumer-device values there would mix them with verified lab data and borrow its range and flag styling.
 - A mean, an "average", normal ranges, thresholds, alerts, comparisons between metrics, or colour meaning good/bad.
 - Cross-vendor rules beyond "most recent reviewed import" (WEAR-12 adds tests). Packet use (WEAR-09).
 
 ## Evidence
 
-| Fact | path:line @8234990 |
+| Fact | path:line @d9c46952 (refreshed 2026-12-05; originally 8234990) |
 |---|---|
-| Existing trend route shape (path param, `RequireAuth`, `from_date`/`to_date` query, `ProfileDbSession`, master `get_db`) | `src/backend/api/observations.py:511-519` |
-| Routers are mounted statically with `/prefix` in one file | `src/backend/api/__init__.py:48-67` |
+| Existing trend route shape (path param, `RequireAuth`, `from_date`/`to_date` query, `ProfileDbSession`, master `get_db`) | `src/backend/api/observations.py:729-737` |
+| Routers are mounted statically with `/prefix` in one file | `src/backend/api/__init__.py:48-68` |
 | `ProfileDbSession` is the profile-DB dependency | `src/backend/core/auth.py:341` |
-| `route_client(router, prefix, profile_id="profile-a", master_db=None, raise_server_exceptions=True)` | `src/backend/tests/support/routes.py:27-32` |
-| `audit_and_commit(db, log_fn, **log_kwargs)` is fail-closed | `src/backend/core/audit.py:474-478` |
+| `route_client(router, prefix, profile_id="profile-a", master_db=None, raise_server_exceptions=True)` | `src/backend/tests/support/routes.py:47-52` |
+| `audit_and_commit(db, log_fn, **log_kwargs)` is fail-closed | `src/backend/core/audit.py:475-479` |
 | Allowed audit actions live in a frozenset that WEAR-02 extends | `src/backend/core/audit.py:36` |
-| Lab trend page reads observations only; Recharts `LineChart`; lab reference lines; "Latest value" summary text | `src/frontend/src/pages/TrendsDashboard.tsx:30,136,405-406,455-489` |
-| Line colour used for the lab series | `src/frontend/src/pages/TrendsDashboard.tsx:476-482` (`stroke="#2D7D6F"`) |
+| Lab trend page reads observations only; Recharts `LineChart`; lab reference lines; "Latest value" summary text | (historical: file removed in `5df876b4`) `src/frontend/src/pages/TrendsDashboard.tsx:30,136,405-406,455-489` |
+| Line colour used for the lab series | (historical: file removed in `5df876b4`) `src/frontend/src/pages/TrendsDashboard.tsx:476-482` (`stroke="#2D7D6F"`) |
 | Recharts is mocked in jsdom by replacing `ResponsiveContainer` | `src/frontend/src/__tests__/Accessibility.test.tsx:41-49` |
-| Chart accessibility test today checks only for summary text | `src/frontend/src/__tests__/Accessibility.test.tsx:163-171` |
+| Chart accessibility test today checks only for summary text | `src/frontend/src/__tests__/Accessibility.test.tsx:159-168` |
 | Hook pattern with `apiGet<T>(path, params)` | `src/frontend/src/services/timeline.ts:48-63` |
-| No axe package installed | `src/frontend/package.json:37-57` |
+| No axe for vitest/jsdom; only `@axe-core/playwright` is installed (refreshed 2026-12-05), so axe checks can run in Playwright (8F10) | `src/frontend/package.json:48` |
 | Design rules: median + IQR + n + days; coverage line; suppress below minimum; chart needs a data-table twin | `docs/research/2026-10-12/04-safety-privacy.md:45,46,54` (F1, F2, F10) |
 | Program rules: A5 daily value, A5b "current value = row from the most recent reviewed import covering that date", panel reads reviewed rows only | program §4 A4, A5, A5b |
 | Orchestrator pin: `wearables_min_days` comes from WEAR-07; audit helper `log_wearable_event` from WEAR-02 | orchestrator message, 2026-10-13 |
@@ -154,10 +155,10 @@ Accessibility: no axe (not installed; research F10 names it). Assertions use rol
 - [ ] **Task 1 — RED (select).** Write `test_wearables_select.py`. `cd src/backend && HF_HUB_OFFLINE=1 python -m pytest tests/test_wearables_select.py -p no:cacheprovider -q`. Expect 4 collection or import errors. Paste.
 - [ ] **Task 2 — GREEN (select).** Implement `select.py`. Re-run; 4 passed.
 - [ ] **Task 3 — RED (route).** Write `test_wearables_trends.py` with a seeding helper that builds imports, rows and reviews through the ORM models. Run `... tests/test_wearables_trends.py -p no:cacheprovider -q`. Expect 12 failures (404 or missing route). Paste.
-- [ ] **Task 4 — GREEN (route).** Add the route to the gated router; audit; response models. Re-run until green. Full suite: `cd src/backend && flock /tmp/claude-1000/hc-pytest.lock env HF_HUB_OFFLINE=1 python -m pytest -p no:cacheprovider -q` (expect only the known `test_api_rag_index_002b` environment failure). Collected = start + 16; update the CLAUDE.md and AGENT.md count slots in the same commit.
+- [ ] **Task 4 — GREEN (route).** Add the route to the gated router; audit; response models. Re-run until green. Full suite: `cd src/backend && flock /tmp/claude-1000/hc-pytest.lock env HF_HUB_OFFLINE=1 python -m pytest -p no:cacheprovider -q` (expect only the 5 known environmental embedding failures). Collected = start + 16; update the CLAUDE.md and AGENT.md count slots in the same commit.
 - [ ] **Task 5 — RED (panel), Windows.** Write `WearableTrendsPanel.test.tsx`. `cd src/frontend && npx vitest run src/__tests__/WearableTrendsPanel.test.tsx`. Paste failures.
-- [ ] **Task 6 — GREEN (panel), Windows.** Hook, copy, component, mount in `WearablesPage.tsx`. Recharts `ComposedChart`: `Line` in the existing accent colour, `ReferenceArea` (y1 = p25, y2 = p75) in a neutral grey, no `ReferenceLine`, `animationDuration` 0 when `useReducedMotion()` is true (as `TrendsDashboard.tsx` does). Table in a `max-h-72 overflow-auto` wrapper with `tabIndex={0}`.
-- [ ] **Task 7 — checks, Windows.** `npx tsc --noEmit`, `npm run lint`, full `npx vitest run`, `npx playwright test e2e/wearables-trends.spec.ts` (flag on, backend merged). Then `git diff --stat origin/main -- src/frontend/src/pages/TrendsDashboard.tsx src/backend/api/observations.py src/backend/modules/rag.py src/backend/modules/timeline.py src/backend/api/export.py` must print nothing, and `TrendsDashboard.test.tsx` and `Accessibility.test.tsx` pass unchanged. Run the WEAR-02 static import-guard test: `... python -m pytest tests/test_wearables_contract.py -p no:cacheprovider -q` (file name per WEAR-02; paste the result).
+- [ ] **Task 6 — GREEN (panel), Windows.** Hook, copy, component, mount in `WearablesPage.tsx`. Recharts `ComposedChart`: `Line` in the existing accent colour, `ReferenceArea` (y1 = p25, y2 = p75) in a neutral grey, no `ReferenceLine`, `animationDuration` 0 when `useReducedMotion()` is true (as the removed `TrendsDashboard.tsx` did; Task 0 finds the current reduced-motion pattern). Table in a `max-h-72 overflow-auto` wrapper with `tabIndex={0}`.
+- [ ] **Task 7 — checks, Windows.** `npx tsc --noEmit`, `npm run lint`, full `npx vitest run`, `npx playwright test e2e/wearables-trends.spec.ts` (flag on, backend merged). Then `git diff --stat origin/main -- src/frontend/src/pages/ResultsPage.tsx src/backend/api/observations.py src/backend/modules/rag.py src/backend/modules/timeline.py src/backend/api/export.py` must print nothing, and the Results page tests and `Accessibility.test.tsx` pass unchanged (refreshed 2026-12-05: `TrendsDashboard.tsx` was removed in `5df876b4`). Run the WEAR-02 static import-guard test: `... python -m pytest tests/test_wearables_contract.py -p no:cacheprovider -q` (file name per WEAR-02; paste the result).
 - [ ] **Task 8 — security-reviewer** on the route diff (auth dependency present, profile filter, no free text in response or audit).
 
 ## Mutation / break checks (temporary, never committed)
@@ -174,7 +175,7 @@ After each revert, `git diff` must equal the pre-break diff.
 
 ## Acceptance criteria (measured, seen output)
 
-- Backend: 16 new tests pass (paste), collected count = start + 16 (paste `--collect-only` tail before and after), CLAUDE.md and AGENT.md slots updated; full suite shows only the known environment failure.
+- Backend: 16 new tests pass (paste), collected count = start + 16 (paste `--collect-only` tail before and after), CLAUDE.md and AGENT.md slots updated; full suite shows only the 5 known environmental failures.
 - Frontend (Windows): `WearableTrendsPanel.test.tsx` 9 passed; full run baseline + 9 (+ prior WEAR-10/07b additions); `tsc` and lint clean; Playwright 8F10 passes. Output pasted.
 - `git diff --stat` guard from Task 7 prints nothing; WEAR-02 static guard green.
 - Owner looks at the panel with a real import (OW-W1) and records what they saw.
