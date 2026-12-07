@@ -1360,7 +1360,7 @@ The owner ran wincheck/wave-1116 on Windows on 2026-11-22 and reported two bugs 
 
 ## Planned 2026-12-05, EmbeddingGemma 2 benchmark (BATCH-1205A)
 
-Owner answer EMBEDGEMMA2-BENCH-FIRST (owner-decisions, verbatim choice "Benchmark, then opt-in (Recommended)"). Research and an offline retrieval benchmark only; no product code. The opt-in feature (E-C) waits for a separate owner go/no-go on the results. Built in PR #686 on `d9c46952`.
+Owner answer EMBEDGEMMA2-BENCH-FIRST (owner-decisions, verbatim choice "Benchmark, then opt-in (Recommended)"). Research and an offline retrieval benchmark only; no product code. The opt-in feature (E-C) is closed: owner row EMBEDGEMMA2-NOGO (2026-12-06, "No-go, keep MiniLM (Recommended)"); MiniLM stays the only embedding model. Built in PR #686 on `d9c46952`.
 
 | id | lane | kind | depends_on | owner gates | ask-first | files | est h | runtime | status |
 |---|---|---|---|---|---|---|---|---|---|
