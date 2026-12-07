@@ -1,16 +1,17 @@
 # WEAR-03 — Timestamp, Offset and Unit Normalization — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5). Also: D-1 appended `to_local`, `local_day_bounds_utc` and `profile_timezone_name` to `core/time.py` (contracts I-6); Task 0 checks whether they cover any helper planned here.
 **Owner:** repository owner
 **Status:** PROPOSED — not executed (code waits for program M0 and OM-1; see Task 0)
-**Base measured:** `origin/main` @ `8234990`
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`)
 **Refresh trigger:** OM-1 notes land (they replace every INFERRED row below); OM-2 notes land (fills the Garmin table); any edit to `core/time.py`; a profile or module named `modules/wearables/` appears on `origin/main` (WEAR-02 may have created the package first).
 **Program:** [`2026-10-13-wearables-00-program.md`](2026-10-13-wearables-00-program.md) (A5, A6, A8)
 **Depends on:** program M0 only (OM-1 formats). No other WEAR package.
 **Owner decisions it depends on:** none directly. It builds the closed vocabulary D3/D8 later read. It assumes D1 (b) and D5 (a) only through what WEAR-04 and WEAR-11 do with it.
 **Size target:** S, about 330 lines of diff of which about 170 are tests. One L1 PR.
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:test-driven-development, then superpowers:subagent-driven-development. Domain skill for backend: `asclexis-backend`. Steps use `- [ ]` checkboxes.
+> **For agentic workers:** REQUIRED SUB-SKILL: test-driven-development, then subagent-driven-development. Domain skill for backend: `asclexis-backend`. Steps use `- [ ]` checkboxes.
 
 **Goal.** Two tiny pure modules that every parser and the aggregator share: `timeparse.py` turns a vendor timestamp string into a timezone-aware `datetime` that keeps the record's own offset, and `records.py` holds the closed vocabulary (metrics, canonical units, device classes, skip reasons), the unit map, the normalized-record dict shape and one shared error type. Neither touches the database, the network, the host timezone or any HealthCentral module.
 
@@ -31,17 +32,17 @@
 
 ## 2. Evidence
 
-| Fact | Path:line @8234990 |
+| Fact | Path:line @d9c46952 (refreshed 2026-12-05; originally 8234990) |
 |---|---|
-| Naive-UTC storage helpers exist: `utcnow` | `src/backend/core/time.py:9` |
-| `utcfromtimestamp` (naive) | `src/backend/core/time.py:14` |
-| `to_naive_utc` converts aware to UTC and drops tzinfo; leaves naive unchanged. Spans `:24-33`. | `src/backend/core/time.py:24` |
-| `_parse_date` returns a date string only; for a full ISO datetime it keeps `.date()` of the parsed value and drops the time and offset. Its format tuple is date-only. **Do not reuse.** Program A6 says `:77-96`; the function ends at `:97` (`return None`). | `src/backend/modules/import_structured.py:74`, `:77`, `:95`, `:97` |
+| Naive-UTC storage helpers exist: `utcnow` | `src/backend/core/time.py:12` |
+| `utcfromtimestamp` (naive) | `src/backend/core/time.py:17` |
+| `to_naive_utc` converts aware to UTC and drops tzinfo; leaves naive unchanged. Spans `:27-35`. | `src/backend/core/time.py:27` |
+| `_parse_date` returns a date string only; for a full ISO datetime it keeps `.date()` of the parsed value and drops the time and offset. Its format tuple is date-only. **Do not reuse.** Program A6 says `:90-109`; the function ends at `:110` (`return None`). | `src/backend/modules/import_structured.py:87`, `:90`, `:108`, `:110` |
 | Free-text cap constant and `_cap` helper exist; WEAR-03 does not import them (A8) but mirrors the discipline: nothing unbounded. | `src/backend/modules/import_structured.py:41`, `:55` |
 | Skip items in the existing importer are `{reason, detail}` dicts; the wearable contract uses counts only (WEAR-02), so `detail` is not carried | `src/backend/modules/import_structured.py:45`, `:50` |
 | Precedent for patching the host timezone in a test: `monkeypatch.setenv("TZ", ...)`, `time.tzset()`, `skipif(not hasattr(time, "tzset"))` | `src/backend/tests/test_gamification_api.py:84`, `:90`, `:91`, `:114` |
-| Route-test helper (not used here; recorded so reviewers see no route test is owed) | `src/backend/tests/support/routes.py:27` |
-| Backend baseline at this base: 1487 collected | `CLAUDE.md:30`, `AGENT.md:76` |
+| Route-test helper (not used here; recorded so reviewers see no route test is owed) | `src/backend/tests/support/routes.py:47` |
+| Backend baseline at `d9c46952`: 5114 collected | `CLAUDE.md:30`, `AGENT.md:77` |
 | Apple timestamp is `YYYY-MM-DD HH:MM:SS ±HHMM` (one space before the offset, no colon in the offset) | **INFERRED** (OM-1 confirms) |
 | Apple resting-heart-rate unit string is `count/min`; step unit is `count`; sleep records have no unit attribute | **INFERRED** (OM-1 confirms) |
 | Python 3.11+ `datetime.strptime` accepts `%z` with `+HHMM` | measured on 3.12.3 here (`datetime.strptime('2025-03-09 23:30:00 -0700', '%Y-%m-%d %H:%M:%S %z')` returns an aware value). Not measured on 3.11. |
@@ -120,7 +121,7 @@ File: `src/backend/tests/test_wearables_time.py`. Research ID HC-WRB-002 is cove
 | HC-WRB-313 | `WearableParseError("zip_unsafe_name").code == "zip_unsafe_name"` and `str(...)` equals the code, not a sentence | `ImportError` |
 | HC-WRB-314 | AST guard: every import in `timeparse.py` and `records.py` is in `sys.stdlib_module_names`; none starts with `core`, `models`, `api`, `modules`, `security` (program A8). Reads the source files; fails if either file is missing | files missing |
 
-**Collected count.** Start from the number measured in Task 0 (1487 at this base, `CLAUDE.md:30`). Expected end = start + 14 test functions (the HC-WRB-303 and 310 parametrised tables count as one function each only if written as loops; if written with `pytest.mark.parametrize`, count the collected items printed by `--collect-only -q` and use that number). Update both slots in the same commit.
+**Collected count.** Start from the number measured in Task 0 (5114 at `d9c46952`, `CLAUDE.md:30`). Expected end = start + 14 test functions (the HC-WRB-303 and 310 parametrised tables count as one function each only if written as loops; if written with `pytest.mark.parametrize`, count the collected items printed by `--collect-only -q` and use that number). Update both slots in the same commit.
 
 ## 7. Tasks
 
@@ -141,8 +142,8 @@ File: `src/backend/tests/test_wearables_time.py`. Research ID HC-WRB-002 is cove
 - [ ] Create `records.py` (constants, `normalize_unit`, `make_record`, `WearableParseError`).
 - [ ] Create `timeparse.py`: one compiled `re.fullmatch` pattern; `strptime` inside `try/except (ValueError, OverflowError)`; offset bounds check on `utcoffset()`; year bounds; the four helpers.
 - [ ] Rerun the Task 1 command. Expect 14 test functions pass. Paste output.
-- [ ] Full suite under lock: `cd src/backend && flock /tmp/claude-1000/hc-pytest.lock env HF_HUB_OFFLINE=1 python -m pytest tests/ -p no:cacheprovider -q`. Expect only the known environmental failure `test_api_rag_index_002b` (CLAUDE.md:30-33); do not touch its 0.7 threshold.
-- [ ] Update `CLAUDE.md:30` and `AGENT.md:76` to the measured collected count.
+- [ ] Full suite under lock: `cd src/backend && flock /tmp/claude-1000/hc-pytest.lock env HF_HUB_OFFLINE=1 python -m pytest tests/ -p no:cacheprovider -q`. Expect only the 5 known environmental embedding failures (CLAUDE.md:30-42); do not touch its 0.7 threshold.
+- [ ] Update `CLAUDE.md:30` and `AGENT.md:77` to the measured collected count.
 
 ### Task 3 — refactor and checks
 - [ ] Re-read both files for lines over 100 characters and functions over 50 lines. Run the repo's lint command listed in `AGENT.md` (read it first; do not guess).
