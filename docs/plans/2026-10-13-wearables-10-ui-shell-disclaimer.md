@@ -1,16 +1,17 @@
 # WEAR-10 — Wearables page shell, nav gating, disclaimer copy — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5). Also: navigation moved to `src/frontend/src/components/layout/navConfig.ts` (`navGroups`); `Sidebar.tsx` maps `navGroups` (`:77-105`) with no framer-motion or lucide imports, so the WEAR-10 nav entry goes into `navConfig.ts`; Task 0 re-reads both. `pages/index.ts` now also exports lazily loaded pages. `TrendsDashboard.tsx` was removed (`5df876b4`).
 **Owner:** repository owner
 **Status:** PROPOSED — not executed (code waits for program M0, WEAR-01 merged; §Copy approved by WEAR-D8 (owner, 2026-10-14; commit `c53ba44`, PR #92): "Approve drafts as written (Recommended)", incl. G1-G4).
-**Base measured:** `origin/main` @ `8234990` (frontend files re-read in worktree `hc-wear-plans` @ `a985390`; no frontend file differs from the base).
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`) (frontend files re-read in worktree `hc-wear-plans` @ `a985390`; no frontend file differs from the base).
 **Refresh trigger:** WEAR-01 changes the shape of `GET /wearables/status`; the owner reverses WEAR-D6 (b); OD-8 (legal read) lands; any edit to `App.tsx`, `components/layout/Sidebar.tsx` or `services/index.ts` merges first.
 **Program:** [`2026-10-13-wearables-00-program.md`](2026-10-13-wearables-00-program.md) (§3 flag, §6 row WEAR-10, §9 D6 and D8).
 **Depends on:** WEAR-01 (`GET /wearables/status`). Wave WC, parallel with WEAR-07 (disjoint: this plan is frontend only).
 **Owner decisions it depends on:** **D8** (copy approval, builds the §Copy drafts below); **D6 (b), signed** (owner, 2026-10-14; temp-file sentence is the (b) wording; if the owner ever reverses it, C6/C7 change and this plan is refreshed; Opus D1D8 R11).
 **Size target:** S, about 250 lines of diff (about 90 service and component, 60 page, 100 tests).
 
-> For agentic workers: use superpowers:test-driven-development and superpowers:subagent-driven-development. Frontend only: no backend skill needed. Frontend checks run **on Windows only** (vitest stalls on `/mnt/c/` under WSL, program §10 OW-W4). Nothing in this file has been run.
+> For agentic workers: use test-driven-development and subagent-driven-development. Frontend only: no backend skill needed. Frontend checks run **on Windows only** (vitest stalls on `/mnt/c/` under WSL, program §10 OW-W4). Nothing in this file has been run.
 
 ## Scope
 
@@ -23,33 +24,33 @@
 **Does NOT license**
 - Turning Garmin instructions on (WEAR-12 flips `GARMIN_EXPORT_READY`).
 - Any upload, import list, review table or chart (WEAR-07b, WEAR-08).
-- Any backend change, any change to `TrendsDashboard.tsx`, `DisclaimerBanner.tsx` or the lab-interpreter components.
+- Any backend change, any change to `ResultsPage.tsx` (formerly `TrendsDashboard.tsx`, removed in `5df876b4`), `DisclaimerBanner.tsx` or the lab-interpreter components.
 - Any claim about medical-device classification, FDA, or clinical use (OD-8 open).
 - Any new dependency (see Questions: axe is not installed).
 
 ## Evidence
 
-| Fact | path:line @8234990 |
+| Fact | path:line @d9c46952 (refreshed 2026-12-05; originally 8234990) |
 |---|---|
-| Routes live in one `<Routes>` block; protected pages are children of `<AppLayout />` | `src/frontend/src/App.tsx:113-131` |
-| Pages are lazy-loaded with `lazyRoute(...)` (Suspense fallback) | `src/frontend/src/App.tsx:22-69,97-99` |
-| Insertion point for a new route (after export, before settings) | `src/frontend/src/App.tsx:128-129` |
-| One `QueryClient` wraps the whole app (`staleTime` 5 min, `retry: 1`) | `src/frontend/src/App.tsx:71-78,103` |
+| Routes live in one `<Routes>` block; protected pages are children of `<AppLayout />` | `src/frontend/src/App.tsx:244-264` |
+| Pages are lazy-loaded with `lazyRoute(...)` (Suspense fallback) | `src/frontend/src/App.tsx:25-89,221-227` |
+| Insertion point for a new route (after export, before settings) | `src/frontend/src/App.tsx:261-262` |
+| One `QueryClient` wraps the whole app (`staleTime` 5 min, `retry: 1`) | `src/frontend/src/App.tsx:91-98,231` |
 | Nav is a module-level constant array of `{to, icon, label}` | `src/frontend/src/components/layout/Sidebar.tsx:21-34` |
 | Nav is rendered by `navItems.map`; link carries `min-h-target` and focus ring classes | `src/frontend/src/components/layout/Sidebar.tsx:56-86` |
 | Sidebar already imports lucide icons and uses a framer-motion `motion.div` for the active pill | `src/frontend/src/components/layout/Sidebar.tsx:2-17,75-81` |
-| `AppLayout` renders `Sidebar` inside the router and query provider | `src/frontend/src/components/layout/AppLayout.tsx:3,13` |
+| `AppLayout` renders `Sidebar` inside the router and query provider | `src/frontend/src/components/layout/AppLayout.tsx:11,84` |
 | Service pattern: `useQuery` + `apiGet<T>(path)` in a small file | `src/frontend/src/services/timeline.ts:7-8,58-63` |
-| `apiGet` signature | `src/frontend/src/services/api.ts:141-145` |
-| Barrel re-exports hooks and types per service file; last block is feedback | `src/frontend/src/services/index.ts:326-341` |
-| Existing disclaimer: `role="alert"`, caution colours, **hard-coded AI-interpretation wording** (so it cannot be reused for wearables) | `src/frontend/src/components/lab-interpreter/DisclaimerBanner.tsx:10-27` |
+| `apiGet` signature | `src/frontend/src/services/api.ts:151-155` |
+| Barrel re-exports hooks and types per service file; last block is feedback | `src/frontend/src/services/index.ts:330-345` |
+| Existing disclaimer: `role="alert"`, caution colours, **hard-coded AI-interpretation wording** (so it cannot be reused for wearables) | `src/frontend/src/components/lab-interpreter/DisclaimerBanner.tsx:15-33` |
 | Test pattern for mocking `@/services/api` and rendering with `QueryClientProvider` | `src/frontend/src/__tests__/TimelineService.test.tsx:12-29` |
-| framer-motion mock used by page tests: spreads **all** props onto `div` (no filtering); only `motion.div` | `src/frontend/src/__tests__/ExportPage.test.tsx:40-49`, `src/frontend/src/__tests__/ExplainAssistant.test.tsx:39-50` |
-| `Accessibility.test.tsx` has **no** framer-motion mock and no axe call; it checks roles and text only | `src/frontend/src/__tests__/Accessibility.test.tsx:1-64` (grep: `framer-motion` only in the header comment `:7`) |
-| No axe package in `devDependencies` | `src/frontend/package.json:37-57` (grep `axe` empty) |
+| framer-motion mock used by page tests: spreads **all** props onto `div` (no filtering); only `motion.div` | `src/frontend/src/__tests__/ExportPage.test.tsx:40-51`, `src/frontend/src/__tests__/ExplainAssistant.test.tsx:39-52` |
+| `Accessibility.test.tsx` has **no** framer-motion mock and no axe call; it checks roles and text only | `src/frontend/src/__tests__/Accessibility.test.tsx:1-53` (grep: `framer-motion` only in the header comment `:7`) |
+| No axe for vitest/jsdom; only `@axe-core/playwright` is installed (refreshed 2026-12-05; was "grep `axe` empty") | `src/frontend/package.json:48` |
 | `Routing.test.tsx` renders the real `<App />` with `apiGet` mocked to resolve `[]` | `src/frontend/src/__tests__/Routing.test.tsx:12-17` |
 | E2E pattern: `openAuthenticatedPage(page, request, path)` | `src/frontend/e2e/routing.spec.ts:9,13` |
-| Page index exports eager pages only; lazy pages are imported straight from `./pages/X` in `App.tsx` | `src/frontend/src/pages/index.ts:1-13`, `App.tsx:22-69` |
+| Page index exports eager pages only; lazy pages are imported straight from `./pages/X` in `App.tsx` | `src/frontend/src/pages/index.ts:1-12`, `App.tsx:22-69` |
 
 ## Files to touch
 
@@ -58,7 +59,7 @@
 | `src/frontend/src/services/wearables.ts` | new | `WearablesStatus` type, `useWearablesStatus()` | 25 |
 | `src/frontend/src/services/index.ts` | edit | barrel export (WEAR-10 owns the first edit, 07b and 08 extend) | 6 |
 | `src/frontend/src/components/wearables/wearablesCopy.ts` | new | every patient-facing string, one `as const` object | 45 |
-| `src/frontend/src/components/wearables/WearablesDisclaimer.tsx` | new | persistent banner, `role="note"`, caution styling copied from `DisclaimerBanner.tsx:10-27` | 30 |
+| `src/frontend/src/components/wearables/WearablesDisclaimer.tsx` | new | persistent banner, `role="note"`, caution styling copied from `DisclaimerBanner.tsx:15-33` | 30 |
 | `src/frontend/src/pages/WearablesPage.tsx` | new | shell, status gate, export steps, placeholder slot | 90 |
 | `src/frontend/src/App.tsx` | edit | lazy `WearablesPage` + `<Route path="wearables">` | 6 |
 | `src/frontend/src/components/layout/Sidebar.tsx` | edit | insert Wearables item when enabled | 12 |
@@ -131,7 +132,7 @@ HC-WRB-1002 cannot fail before the change by itself. It is kept because it is th
 
 Accessibility without axe: role and name queries (`getByRole('note')`, `getByRole('heading', {level: 1})`, `getByRole('status')`, ordered list for the steps via `getByRole('list')`), plus keyboard reachability of the Sidebar link (`userEvent.tab()` reaches it). A real axe pass needs a new dev dependency; see Questions.
 
-framer-motion: the Sidebar renders `motion.div` only for the active route, but the page is wrapped by `PageTransition` in `AppLayout` when rendered through `<App />`. Tests render `<Sidebar />` and `<WearablesPage />` directly; where a test renders through `<App />`, mock framer-motion with a prop-filtering `motion` Proxy (drop `initial, animate, exit, variants, transition, layoutId, whileHover, whileTap`) covering `div, button, tr, p`. The existing mocks do not filter (see Evidence), so write the filtering mock inline; do not copy `ExportPage.test.tsx:40-49` as is.
+framer-motion: the Sidebar renders `motion.div` only for the active route, but the page is wrapped by `PageTransition` in `AppLayout` when rendered through `<App />`. Tests render `<Sidebar />` and `<WearablesPage />` directly; where a test renders through `<App />`, mock framer-motion with a prop-filtering `motion` Proxy (drop `initial, animate, exit, variants, transition, layoutId, whileHover, whileTap`) covering `div, button, tr, p`. The existing mocks do not filter (see Evidence), so write the filtering mock inline; do not copy `ExportPage.test.tsx:40-51` as is.
 
 ## Tasks
 
@@ -161,7 +162,7 @@ After each revert run `git diff` and confirm it matches the pre-break diff.
 - Playwright HC-WRB-1008 passes both with the flag off and on (two runs pasted).
 - `tsc --noEmit` and lint clean (output pasted).
 - Screenshot or DOM text dump of the enabled page matches the §Copy table row by row.
-- `git diff --stat origin/main` lists only the files in "Files to touch"; `TrendsDashboard.tsx`, `DisclaimerBanner.tsx` untouched.
+- `git diff --stat origin/main` lists only the files in "Files to touch"; `ResultsPage.tsx` (formerly `TrendsDashboard.tsx`, removed in `5df876b4`), `DisclaimerBanner.tsx` untouched.
 
 ## Rollback
 
