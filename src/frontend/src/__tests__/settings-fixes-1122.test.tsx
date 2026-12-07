@@ -291,7 +291,8 @@ describe('SETTINGS-TIER-SPINNER: only the tier that is downloading spins, and th
 
 describe('SETTINGS-POLL-IDLE (review F1, page): a failed read right after a press keeps every Download disabled', () => {
   it('HC-SETFIX-026: the POST answer is kept when the one progress read after it fails (429), the poll goes on, and no second press is possible', async () => {
-    vi.mocked(api.apiPost).mockResolvedValue(entry('mid', 'pending', 0) as never);
+    // The real reply of POST /settings/model/download (api/model_settings.py): no progress, downloaded_bytes or total_bytes.
+    vi.mocked(api.apiPost).mockResolvedValue({ success: true, tier: 'mid', message: 'Download started', status: 'pending' } as never);
     const { user } = renderAdvanced();
     await openAdvanced(user);
     const buttons = () => ['mid', 'high', 'gemma4-e2b'].map((tier) => within(screen.getByTestId(`tier-row-${tier}`)).getByRole('button', { name: 'Download' }));
@@ -304,6 +305,10 @@ describe('SETTINGS-POLL-IDLE (review F1, page): a failed read right after a pres
     await waitFor(() => expect(progressFailures).toBe(0));
     // The read has failed; nothing says the download is not running.
     for (const button of buttons()) expect(button).toBeDisabled();
+    // The block shows the placeholder bar under "Preparing…", not an empty or NaN-wide determinate bar.
+    expect(screen.getByText('Preparing…')).toBeInTheDocument();
+    expect(document.querySelector('[class*="animate-shimmer"]')).not.toBeNull();
+    expect(document.body.innerHTML).not.toContain('NaN');
 
     // The next poll answers, and the bar shows.
     expect(await screen.findByText('40%', {}, { timeout: 6000 })).toBeInTheDocument();

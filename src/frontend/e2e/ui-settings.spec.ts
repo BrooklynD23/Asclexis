@@ -260,7 +260,7 @@ test.describe('HC-UISET-024: advanced height at 1440 with a download running', (
     let started = false;
     await page.route(/\/api\/v1\/settings\/model\/download\/?$/, (route) => {
       started = true;
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tier: 'mid', status: 'pending', progress: 0, downloaded_bytes: 0, total_bytes: 0, path: null, error: null }) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, tier: 'mid', message: 'Download started', status: 'pending' }) });
     });
     await page.route(/\/api\/v1\/settings\/model\/download-progress\/?$/, (route) =>
       route.fulfill({

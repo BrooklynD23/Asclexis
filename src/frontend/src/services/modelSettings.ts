@@ -240,10 +240,13 @@ export function useStartDownload() {
     mutationFn: (tier: string) => startDownload(tier),
     onSuccess: (response, tier) => {
       pressedAt.set(queryClient, Date.now());
-      // The POST answer is the tier's first progress entry. Kept in the cache, it holds every Download disabled and the poll on
-      // if the read that follows fails (a 429) and would otherwise leave an idle answer, and a second press.
+      // The POST answer ({success, tier, message, status}) is not a progress entry: it carries no progress or byte counts. Its
+      // status seeds the tier's first entry, with zeros for the rest, so the block shows the placeholder bar. Kept in the cache,
+      // it holds every Download disabled and the poll on if the read that follows fails (a 429) and would otherwise leave an
+      // idle answer, and a second press.
       if (response?.status) {
-        queryClient.setQueryData<Record<string, DownloadProgress>>([QUERY_KEY, 'download-progress'], (old) => ({ ...old, [tier]: response }));
+        const seed: DownloadProgress = { tier, status: response.status, progress: 0, downloaded_bytes: 0, total_bytes: 0, path: null, error: null };
+        queryClient.setQueryData<Record<string, DownloadProgress>>([QUERY_KEY, 'download-progress'], (old) => ({ ...old, [tier]: seed }));
       }
       queryClient.invalidateQueries({ queryKey: [QUERY_KEY, 'download-progress'] });
     },
