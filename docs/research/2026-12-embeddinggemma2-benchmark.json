@@ -1,0 +1,364 @@
+{
+  "schema_version": 1,
+  "seed": 1234,
+  "repeats": 3,
+  "batch_size": 32,
+  "quality_device": "cpu",
+  "fixture": {
+    "name": "v1.json",
+    "sha256": "4e8ed13b45fe55e009acd9f7446c2af131671ffe42256142943570308264689a",
+    "chunks": 196,
+    "queries": 61
+  },
+  "environment": {
+    "python": "3.11.17",
+    "torch": "2.14.1+cu130",
+    "transformers": "5.20.1",
+    "sentence_transformers": "6.1.0",
+    "numpy": "2.4.6",
+    "cpu_count": 24,
+    "device_names": {
+      "cpu": "x86_64",
+      "cuda": "NVIDIA GeForce RTX 3080"
+    },
+    "torch_threads": 12,
+    "git_sha": "85a93393700e84ea64fa3ecd650f4c0469aed84a"
+  },
+  "models": {
+    "minilm": {
+      "prompts": null,
+      "dims": {
+        "384": {
+          "bytes_per_chunk": 1536,
+          "quality": {
+            "overall": {
+              "n": 61,
+              "recall@1": 0.42076502732240423,
+              "recall@5": 0.8784153005464481,
+              "recall@10": 0.9467213114754098,
+              "mrr@10": 0.8647540983606559,
+              "ndcg@10": 0.8340667475277277
+            },
+            "by_style": {
+              "exact": {
+                "n": 20,
+                "recall@1": 0.5125,
+                "recall@5": 0.925,
+                "recall@10": 0.9625,
+                "mrr@10": 0.8958333333333333,
+                "ndcg@10": 0.8791937618654762
+              },
+              "paraphrase": {
+                "n": 16,
+                "recall@1": 0.47916666666666663,
+                "recall@5": 0.9270833333333333,
+                "recall@10": 0.96875,
+                "mrr@10": 0.8958333333333333,
+                "ndcg@10": 0.9004053963321832
+              },
+              "lay": {
+                "n": 25,
+                "recall@1": 0.31,
+                "recall@5": 0.81,
+                "recall@10": 0.92,
+                "mrr@10": 0.82,
+                "ndcg@10": 0.7555084008226771
+              }
+            }
+          },
+          "score_distribution": {
+            "relevant": {
+              "n": 133,
+              "min": 0.1984357237815857,
+              "p5": 0.2814622759819031,
+              "p25": 0.422977477312088,
+              "median": 0.5521177649497986,
+              "p75": 0.6580924987792969,
+              "p95": 0.8146344542503356,
+              "max": 0.8675858974456787,
+              "mean": 0.5438950448331976,
+              "frac_ge_0.7": 0.22556390977443608
+            },
+            "irrelevant": {
+              "n": 11823,
+              "min": -0.1917591392993927,
+              "p5": -0.02446504272520542,
+              "p25": 0.06307023391127586,
+              "median": 0.12976866960525513,
+              "p75": 0.20552273839712143,
+              "p95": 0.33889140784740446,
+              "max": 0.7733969688415527,
+              "mean": 0.1403036103085048,
+              "frac_ge_0.7": 0.000422904508162057
+            }
+          },
+          "max_abs_score_diff_cuda_vs_cpu": 4.76837158203125e-07
+        }
+      }
+    },
+    "embeddinggemma2": {
+      "prompts": {
+        "query": "task: search result | query: ",
+        "document": "title: none | text: "
+      },
+      "dims": {
+        "768": {
+          "bytes_per_chunk": 3072,
+          "quality": {
+            "overall": {
+              "n": 61,
+              "recall@1": 0.5396174863387977,
+              "recall@5": 0.9084699453551912,
+              "recall@10": 0.9385245901639344,
+              "mrr@10": 0.934153005464481,
+              "ndcg@10": 0.8919589699450688
+            },
+            "by_style": {
+              "exact": {
+                "n": 20,
+                "recall@1": 0.6625000000000001,
+                "recall@5": 0.975,
+                "recall@10": 0.975,
+                "mrr@10": 1.0,
+                "ndcg@10": 0.9676765705644448
+              },
+              "paraphrase": {
+                "n": 16,
+                "recall@1": 0.49999999999999994,
+                "recall@5": 0.8854166666666666,
+                "recall@10": 0.90625,
+                "mrr@10": 0.91875,
+                "ndcg@10": 0.883507165985477
+              },
+              "lay": {
+                "n": 25,
+                "recall@1": 0.46666666666666673,
+                "recall@5": 0.87,
+                "recall@10": 0.93,
+                "mrr@10": 0.8913333333333333,
+                "ndcg@10": 0.836794043983707
+              }
+            }
+          },
+          "score_distribution": {
+            "relevant": {
+              "n": 133,
+              "min": 0.6179656386375427,
+              "p5": 0.6804717063903809,
+              "p25": 0.7391328811645508,
+              "median": 0.7767165899276733,
+              "p75": 0.8056056499481201,
+              "p95": 0.8676540851593018,
+              "max": 0.893517017364502,
+              "mean": 0.7744741560821247,
+              "frac_ge_0.7": 0.8947368421052632
+            },
+            "irrelevant": {
+              "n": 11823,
+              "min": 0.48692095279693604,
+              "p5": 0.563244080543518,
+              "p25": 0.5977738797664642,
+              "median": 0.6239224672317505,
+              "p75": 0.655356764793396,
+              "p95": 0.7071027815341949,
+              "max": 0.8412459492683411,
+              "mean": 0.6280747574441256,
+              "frac_ge_0.7": 0.06275902901124926
+            }
+          },
+          "max_abs_score_diff_cuda_vs_cpu": 4.172325134277344e-07
+        },
+        "256": {
+          "bytes_per_chunk": 1024,
+          "quality": {
+            "overall": {
+              "n": 61,
+              "recall@1": 0.5177595628415299,
+              "recall@5": 0.8852459016393444,
+              "recall@10": 0.9371584699453551,
+              "mrr@10": 0.9280510018214937,
+              "ndcg@10": 0.8817461280267294
+            },
+            "by_style": {
+              "exact": {
+                "n": 20,
+                "recall@1": 0.6625000000000001,
+                "recall@5": 0.975,
+                "recall@10": 0.975,
+                "mrr@10": 1.0,
+                "ndcg@10": 0.9690200910546094
+              },
+              "paraphrase": {
+                "n": 16,
+                "recall@1": 0.45833333333333326,
+                "recall@5": 0.8697916666666666,
+                "recall@10": 0.9270833333333334,
+                "mrr@10": 0.9131944444444444,
+                "ndcg@10": 0.8806318945313732
+              },
+              "lay": {
+                "n": 25,
+                "recall@1": 0.44,
+                "recall@5": 0.8233333333333335,
+                "recall@10": 0.9133333333333333,
+                "mrr@10": 0.88,
+                "ndcg@10": 0.8126400670414529
+              }
+            }
+          },
+          "score_distribution": {
+            "relevant": {
+              "n": 133,
+              "min": 0.6629819869995117,
+              "p5": 0.7002139568328858,
+              "p25": 0.7540865540504456,
+              "median": 0.7953464984893799,
+              "p75": 0.8256133794784546,
+              "p95": 0.8815768241882325,
+              "max": 0.9070194959640503,
+              "mean": 0.7920816280788049,
+              "frac_ge_0.7": 0.9473684210526315
+            },
+            "irrelevant": {
+              "n": 11823,
+              "min": 0.48237988352775574,
+              "p5": 0.5776698112487793,
+              "p25": 0.6167542636394501,
+              "median": 0.6451128721237183,
+              "p75": 0.6768739819526672,
+              "p95": 0.727755093574524,
+              "max": 0.8648127913475037,
+              "mean": 0.6481423524821923,
+              "frac_ge_0.7": 0.127463418760044
+            }
+          },
+          "max_abs_score_diff_cuda_vs_cpu": 5.960464477539062e-07
+        }
+      }
+    }
+  },
+  "performance": [
+    {
+      "model": "minilm",
+      "device": "cpu",
+      "dtype": "float32",
+      "status": "ok",
+      "device_name": "x86_64",
+      "torch_threads": 12,
+      "cold_load_s": 4.008358572000361,
+      "embed_ms_per_chunk": 7.898572489791279,
+      "query_ms_p50": 8.796040001470828,
+      "query_ms_p95": 9.781839000424952,
+      "max_seq_length": 256,
+      "params": 22713216,
+      "disk_mb": 87.33598232269287,
+      "bytes_per_chunk": {
+        "384": 1536
+      },
+      "prompts": null,
+      "peak_rss_mb": 1118.65625,
+      "peak_torch_alloc_mb": null,
+      "peak_torch_reserved_mb": null
+    },
+    {
+      "model": "minilm",
+      "device": "cuda",
+      "dtype": "float32",
+      "status": "ok",
+      "device_name": "NVIDIA GeForce RTX 3080",
+      "torch_threads": 12,
+      "cold_load_s": 4.51062392699896,
+      "embed_ms_per_chunk": 0.7004233826517855,
+      "query_ms_p50": 8.262893999926746,
+      "query_ms_p95": 13.641665998875396,
+      "max_seq_length": 256,
+      "params": 22713216,
+      "disk_mb": 87.33598232269287,
+      "bytes_per_chunk": {
+        "384": 1536
+      },
+      "prompts": null,
+      "peak_rss_mb": 1390.5703125,
+      "peak_torch_alloc_mb": 209.1240234375,
+      "peak_torch_reserved_mb": 274.0
+    },
+    {
+      "model": "embeddinggemma2",
+      "device": "cpu",
+      "dtype": "float32",
+      "status": "ok",
+      "device_name": "x86_64",
+      "torch_threads": 12,
+      "cold_load_s": 7.408524755999679,
+      "embed_ms_per_chunk": 129.0269260612242,
+      "query_ms_p50": 84.5846439988236,
+      "query_ms_p95": 97.82580800128926,
+      "max_seq_length": 8192,
+      "params": 271002624,
+      "disk_mb": 1455.1264066696167,
+      "bytes_per_chunk": {
+        "768": 3072,
+        "256": 1024
+      },
+      "prompts": {
+        "query": "task: search result | query: ",
+        "document": "title: none | text: "
+      },
+      "peak_rss_mb": 3405.49609375,
+      "peak_torch_alloc_mb": null,
+      "peak_torch_reserved_mb": null
+    },
+    {
+      "model": "embeddinggemma2",
+      "device": "cuda",
+      "dtype": "float32",
+      "status": "ok",
+      "device_name": "NVIDIA GeForce RTX 3080",
+      "torch_threads": 12,
+      "cold_load_s": 7.936582726999404,
+      "embed_ms_per_chunk": 5.935151693875571,
+      "query_ms_p50": 57.36501200044586,
+      "query_ms_p95": 73.69932399888057,
+      "max_seq_length": 8192,
+      "params": 271002624,
+      "disk_mb": 1455.1264066696167,
+      "bytes_per_chunk": {
+        "768": 3072,
+        "256": 1024
+      },
+      "prompts": {
+        "query": "task: search result | query: ",
+        "document": "title: none | text: "
+      },
+      "peak_rss_mb": 2457.7890625,
+      "peak_torch_alloc_mb": 2070.1904296875,
+      "peak_torch_reserved_mb": 2410.0
+    },
+    {
+      "model": "embeddinggemma2",
+      "device": "cuda",
+      "dtype": "bfloat16",
+      "status": "ok",
+      "device_name": "NVIDIA GeForce RTX 3080",
+      "torch_threads": 12,
+      "cold_load_s": 7.302304573000583,
+      "embed_ms_per_chunk": 3.783548413259862,
+      "query_ms_p50": 69.34026000089943,
+      "query_ms_p95": 89.9948870010121,
+      "max_seq_length": 8192,
+      "params": 271002624,
+      "disk_mb": 1455.1264066696167,
+      "bytes_per_chunk": {
+        "768": 3072,
+        "256": 1024
+      },
+      "prompts": {
+        "query": "task: search result | query: ",
+        "document": "title: none | text: "
+      },
+      "peak_rss_mb": 1920.96875,
+      "peak_torch_alloc_mb": 1378.3310546875,
+      "peak_torch_reserved_mb": 1580.0
+    }
+  ]
+}

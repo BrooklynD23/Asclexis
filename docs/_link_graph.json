@@ -1991,6 +1991,15 @@
     "docs/research/2026-11-06-judge-nli-tune/00-README.md": [
       "docs/plans/2026-10-15-build-program/queue.md"
     ],
+    "docs/research/2026-12-embeddinggemma2-benchmark.json": [
+      "docs/research/2026-12-embeddinggemma2-benchmark.md"
+    ],
+    "docs/research/2026-12-embeddinggemma2-benchmark.md": [
+      "docs/research/2026-12-embeddinggemma2.md"
+    ],
+    "docs/research/2026-12-embeddinggemma2.md": [
+      "docs/research/2026-12-embeddinggemma2-benchmark.md"
+    ],
     "docs/reviews/2026-09-25/DDI-diff-codex.txt": [
       "docs/reviews/README.md"
     ],
@@ -4756,6 +4765,13 @@
     "docs/research/2026-11-06-judge-nli-tune/00-README.md": [
       "docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md",
       "docs/research/2026-10-22-judge-laya/00-README.md"
+    ],
+    "docs/research/2026-12-embeddinggemma2-benchmark.md": [
+      "docs/research/2026-12-embeddinggemma2.md",
+      "docs/research/2026-12-embeddinggemma2-benchmark.json"
+    ],
+    "docs/research/2026-12-embeddinggemma2.md": [
+      "docs/research/2026-12-embeddinggemma2-benchmark.md"
     ],
     "docs/reviews/2026-09-25/DDI-r1-response.md": [
       "docs/reviews/2026-09-25/DDI-r1-codex.txt"

@@ -2446,6 +2446,22 @@ Queue row **JUDGE-NLI-TUNE** and its plan section, lane B: JUDGE-NLI-TUNE. The g
 
 Links to: `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `docs/research/2026-10-22-judge-laya/00-README.md`
 
+## `docs/research/2026-12-embeddinggemma2-benchmark.md`
+
+**EmbeddingGemma 2 benchmark (E-B): results and recommendation**
+
+**Recommendation: no-go for now.** Keep all-MiniLM-L6-v2 as the only embedding model and do not build the opt-in feature (E-C) on this evidence. EmbeddingGemma 2 ranks the right chunk higher (MRR@10…
+
+Links to: `docs/research/2026-12-embeddinggemma2-benchmark.json`, `docs/research/2026-12-embeddinggemma2.md`
+
+## `docs/research/2026-12-embeddinggemma2.md`
+
+**EmbeddingGemma 2: research notes (E-A)**
+
+Phase E-A of the EmbeddingGemma 2 evaluation. Owner decision 2026-12-05: benchmark EmbeddingGemma 2 first; all-MiniLM-L6-v2 stays the bundled default either way. The benchmark is in…
+
+Links to: `docs/research/2026-12-embeddinggemma2-benchmark.md`
+
 ## `docs/reviews/2026-09-25/DDI-r1-prompt.md`
 
 **(untitled)**
