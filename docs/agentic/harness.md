@@ -34,7 +34,7 @@ Five subagent definitions are checked in under `.claude/agents/`. They were writ
   git worktree add --detach "$AGENT_WT" HEAD
   phi_gate() {
     local root="$1" hits
-    hits=$(find "$root" -path "$root/.git" -prune -o \( -path "$root/data" -o -path "$root/src/backend/data" -o -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' -o -name '.env' \) -print) || { echo "phi_gate: find failed" >&2; return 1; }
+    hits=$(find "$root" \( -path "$root/.git" -o -path "$root/src/backend/tests/fixtures/sqlcipher" \) -prune -o \( -path "$root/data" -o -path "$root/src/backend/data" -o -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' -o -name '.env' \) -print) || { echo "phi_gate: find failed" >&2; return 1; }
     test -z "$hits" || { printf '%s\n' "$hits"; return 1; }
   }
   phi_gate "$AGENT_WT"; echo "phi_gate_exit=$?"

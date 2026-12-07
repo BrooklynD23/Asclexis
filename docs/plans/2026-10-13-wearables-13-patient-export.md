@@ -1,16 +1,17 @@
 # WEAR-13 — Patient Export of Wearable Rows — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5). Also: OW-W10 answered 2026-10-19 "Yes, include" (`owner-decisions-2026-09-27.md:295`): journal entries join `GET /export/json`; not planned here yet.
 **Owner:** repository owner
 **Status:** PROPOSED — not executed. In the MVP (wave WD, before milestone M4) after **WEAR-D7** (owner, 2026-10-14; commit `c53ba44`, PR #92): **"(a) Add to /export/json now"**. Code waits for program M0, WEAR-09a-metrics and WEAR-10 (`useWearablesStatus`; Opus D1D8 R4).
-**Base measured:** `origin/main` @ 8234990
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`)
 **Refresh trigger:** WEAR-09a-metrics merges (shared `api/export.py`); any edit to `api/export.py` or `modules/export.py`; WEAR-02 changes the table contract.
 **Program:** [00-program](2026-10-13-wearables-00-program.md) (A3, D7, milestone M4)
 **Depends on:** WEAR-02 (tables, static guard), WEAR-09a-metrics (also edits `api/export.py`; serialise after it), WEAR-10 (`useWearablesStatus`, for the small frontend change).
 **Owner decisions it depends on:** **WEAR-D7** (owner, 2026-10-14; commit `c53ba44`, PR #92): **"(a) Add to /export/json now"** — resolved. This plan builds exactly that: add a block to `GET /export/json`. It does not build a new route.
 **Size target:** ~170 lines of non-test diff (about 150 backend, 20 frontend), one L1 PR.
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:test-driven-development, with superpowers:subagent-driven-development. Domain skill: `asclexis-backend`.
+> **For agentic workers:** REQUIRED SUB-SKILL: test-driven-development, with subagent-driven-development. Domain skill: `asclexis-backend`.
 
 ## 1. Scope
 
@@ -18,7 +19,7 @@
 - `GET /export/json?include_wearables=true` returns an object with the existing observations and a `wearable_daily_metrics` block (`schema_version: "wdm-1"`).
 - The block is the profile's own imports, daily rows and review state, full fidelity.
 - Flag off + `include_wearables=true` → 400.
-- **Frontend (Opus D1D8 R4):** `useExportJSON` in `src/frontend/src/services/export.ts:257-259` reads `useWearablesStatus()` and, when `enabled` is true, `exportJSON` (`:133-141`) adds `include_wearables=true` to the params it passes to `apiGet('/export/json', params)`, so the patient's normal JSON export carries the wearable rows with no new control. When the status is off, loading or errored, the request is byte-for-byte today's. `ExportPage.tsx` is not edited (`exportJSON.mutate(undefined)` at `:128` is unchanged). The default backend response stays a bare list for every other caller.
+- **Frontend (Opus D1D8 R4):** `useExportJSON` in `src/frontend/src/services/export.ts:262-264` reads `useWearablesStatus()` and, when `enabled` is true, `exportJSON` (`:132-140`) adds `include_wearables=true` to the params it passes to `apiGet('/export/json', params)`, so the patient's normal JSON export carries the wearable rows with no new control. When the status is off, loading or errored, the request is byte-for-byte today's. `ExportPage.tsx` is not edited (`exportJSON.mutate(undefined)` at `ExportPage.tsx:243` is unchanged). The default backend response stays a bare list for every other caller.
 
 **Does NOT:**
 - Add a route. Touch `GET /export/csv`, FHIR export, visit prep or the doctor summary.
@@ -28,19 +29,19 @@
 
 ## 2. Evidence
 
-| Fact | path:line @8234990 |
+| Fact | path:line @d9c46952 (refreshed 2026-12-05; originally 8234990) |
 |---|---|
-| `GET /export/csv` route (not changed) | `src/backend/api/export.py:907` |
-| `GET /export/json` route (the only one changed) | `src/backend/api/export.py:963-964` |
-| Handler body: fetch → `ExportModule().export_json` → `audit_and_commit(... log_export_event, export_type="json", details={"observation_count": ...})` | `src/backend/api/export.py:963-1015` (read in full) |
-| `_fetch_observations` (stays untouched, guarded) | `src/backend/api/export.py:131` |
-| Auth + profile DB imports already in the file | `src/backend/api/export.py:25-26` |
-| `ExportModule.export_json` returns `json.dumps(list, indent=2)`: the default response is a bare array | `src/backend/modules/export.py:267-288` |
+| `GET /export/csv` route (not changed) | `src/backend/api/export.py:1251` |
+| `GET /export/json` route (the only one changed) | `src/backend/api/export.py:1307-1308` |
+| Handler body: fetch → `ExportModule().export_json` → `audit_and_commit(... log_export_event, export_type="json", details={"observation_count": ...})` | `src/backend/api/export.py:1307-1359` (read in full) |
+| `_fetch_observations` (stays untouched, guarded) | `src/backend/api/export.py:362` |
+| Auth + profile DB imports already in the file | `src/backend/api/export.py:24-25` |
+| `ExportModule.export_json` returns `json.dumps(list, indent=2)`: the default response is a bare array | `src/backend/modules/export.py:328-349` |
 | Existing tests parse that list | `tests/test_export_api.py:144-149`, `:163-164`, `:583-584` |
-| `log_export_event` moves `export_type` into `details` | `src/backend/core/audit.py:452-471` |
-| `"count"` is an allowed numeric detail key | `core/audit.py:95` |
-| `route_client` | `src/backend/tests/support/routes.py:26-33` |
-| Profile DB override on a `route_client` client | `tests/test_audit_order.py:163-173` |
+| `log_export_event` moves `export_type` into `details` | `src/backend/core/audit.py:453-472` |
+| `"count"` is an allowed numeric detail key | `core/audit.py:96` |
+| `route_client` | `src/backend/tests/support/routes.py:46-56` |
+| Profile DB override on a `route_client` client | `tests/test_audit_order.py:196-206` |
 | Wearable models, static import guard, `wearables_enabled` | INFERRED from WEAR-01/02/09 plans; none exists on this tree. |
 
 Finding: the response of `/export/json` is a bare list today. Adding a top-level key would break every consumer. This plan therefore makes the object form opt-in with a query parameter.
@@ -123,7 +124,7 @@ Frontend (`ExportJsonWearables.test.tsx`, Windows run, OW-W4; backend count unaf
 ### Task 0 — gates
 - [ ] Row WEAR-D7 is on `origin/main` (PR #92 merged). If not: STOP.
 - [ ] `git merge-base --is-ancestor <WEAR-02 commit> origin/main` and `<WEAR-09a-metrics commit> origin/main`. STOP if either fails (shared file `api/export.py`).
-- [ ] Plan file present. Re-read `api/export.py:963-1015` on the new base; the line numbers above may have moved after WEAR-09a-metrics.
+- [ ] Plan file present. Re-read `api/export.py:1307-1359` on the new base; the line numbers above may have moved after WEAR-09a-metrics.
 - [ ] The opt-in query parameter and object envelope are the signed WEAR-D7 (a) design (the default list response stays for other callers); no owner follow-up. If the owner later wants the object always, that is a larger plan with a deprecation step for list consumers. `git merge-base --is-ancestor <WEAR-10 commit> origin/main` (`useWearablesStatus` exists); STOP if not.
 
 ### Task 1 — RED
@@ -171,4 +172,4 @@ Revert the PR. The default response never changed, so no consumer is affected. N
 
 ## 12. Owner / model-machine items
 
-The opt-in `?include_wearables=true` envelope is part of the signed WEAR-D7 (a) design (the default `/export/json` response stays a bare list, `modules/export.py:267-288`, `tests/test_export_api.py:144-149`); there is no owner follow-up for it. **OW-W4** — 13F01-13F03 vitest on Windows. Symptom-journal entries are not in this block; whether they join `/export/json` is an open owner follow-up (WEAR-15).
+The opt-in `?include_wearables=true` envelope is part of the signed WEAR-D7 (a) design (the default `/export/json` response stays a bare list, `modules/export.py:328-349`, `tests/test_export_api.py:144-149`); there is no owner follow-up for it. **OW-W4** — 13F01-13F03 vitest on Windows. Symptom-journal entries are not in this block; whether they join `/export/json` is an open owner follow-up (WEAR-15).

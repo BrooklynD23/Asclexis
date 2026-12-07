@@ -706,7 +706,7 @@ Links to: `docs/capstone-report/README.md`, `docs/capstone-report/architecture-o
 
 Knowledge base for the CS4610 capstone report. It tracks the distance between the project's original goal, the repository's verified state, and the claims the report makes. Everything here is…
 
-Links to: `audit/2026-09-25/Devin-Audit-report.md`, `audit/2026-09-25/handoff-2026-09-27-execution.md`, `audit/2026-09-25/review/2026-09-27-followup.md`, `audit/2026-09-25/swarm-2026-09-27/ledger.md`, `docs/capstone-report/00-original-goal.md`, `docs/capstone-report/architecture-engineering-contract.md`, `docs/capstone-report/architecture-overview.md`, `docs/capstone-report/asclexis-showcase-2026-10-22.html`, `docs/capstone-report/claims-ledger.md`, `docs/capstone-report/fit-decoder-journey.md`, `docs/capstone-report/implementation-program.md`, `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/capstone-report/report-outline.md`, `docs/capstone-report/research`, `docs/capstone-report/rsi-in-development-and-application.md`, `docs/capstone-report/specs-compliance-matrix.md`, `docs/plans/2026-09-27-P04-doc-drift-sweep-amendment.md`, `docs/plans/2026-09-27-P08-gated-packet-hipaa-aligned-amendment.md`, `docs/plans/2026-09-27-S01-sql-echo-phi-leak.md`, `docs/plans/2026-09-27-W01-harness-agents-branch-a.md`, `docs/plans/2026-09-27-W02-doctor-summary-redaction.md`, `docs/plans/2026-09-27-W03-verified-only-rag-and-trend-labels.md`, `docs/plans/2026-09-27-W04-legacy-abstain-and-eval-gate.md`, `docs/plans/2026-09-27-W05-citation-marker-prompt.md`, `docs/plans/2026-09-27-W06-external-runner-hardening.md`, `docs/plans/2026-09-27-W07-tiered-interpretation-via-modelrunner.md`, `docs/plans/2026-09-27-W08-bundled-embedding-model.md`, `docs/plans/2026-09-27-W10-governance-invariant-amendments.md`, `docs/plans/2026-09-27-W11a-test-and-gate-hardening.md`, `docs/plans/2026-09-27-W11b-roadmap-items-gc1-gc4.md`, `docs/plans/2026-09-27-nightly-doc-drift-routine-spec.md`, `docs/plans/2026-09-27-senior-report-showcase-plan.md`
+Links to: `audit/2026-09-25/Devin-Audit-report.md`, `audit/2026-09-25/handoff-2026-09-27-execution.md`, `audit/2026-09-25/review/2026-09-27-followup.md`, `audit/2026-09-25/swarm-2026-09-27/ledger.md`, `docs/capstone-report/00-original-goal.md`, `docs/capstone-report/architecture-engineering-contract.md`, `docs/capstone-report/architecture-overview.md`, `docs/capstone-report/asclexis-showcase-2026-10-22.html`, `docs/capstone-report/claims-ledger.md`, `docs/capstone-report/fit-decoder-journey.md`, `docs/capstone-report/implementation-program.md`, `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/capstone-report/phase1/evidence-index.md`, `docs/capstone-report/phase1/presentation-outline.md`, `docs/capstone-report/phase1/report-draft.md`, `docs/capstone-report/report-outline.md`, `docs/capstone-report/research`, `docs/capstone-report/rsi-in-development-and-application.md`, `docs/capstone-report/specs-compliance-matrix.md`, `docs/plans/2026-09-27-P04-doc-drift-sweep-amendment.md`, `docs/plans/2026-09-27-P08-gated-packet-hipaa-aligned-amendment.md`, `docs/plans/2026-09-27-S01-sql-echo-phi-leak.md`, `docs/plans/2026-09-27-W01-harness-agents-branch-a.md`, `docs/plans/2026-09-27-W02-doctor-summary-redaction.md`, `docs/plans/2026-09-27-W03-verified-only-rag-and-trend-labels.md`, `docs/plans/2026-09-27-W04-legacy-abstain-and-eval-gate.md`, `docs/plans/2026-09-27-W05-citation-marker-prompt.md`, `docs/plans/2026-09-27-W06-external-runner-hardening.md`, `docs/plans/2026-09-27-W07-tiered-interpretation-via-modelrunner.md`, `docs/plans/2026-09-27-W08-bundled-embedding-model.md`, `docs/plans/2026-09-27-W10-governance-invariant-amendments.md`, `docs/plans/2026-09-27-W11a-test-and-gate-hardening.md`, `docs/plans/2026-09-27-W11b-roadmap-items-gc1-gc4.md`, `docs/plans/2026-09-27-nightly-doc-drift-routine-spec.md`, `docs/plans/2026-09-27-senior-report-showcase-plan.md`
 
 ## `docs/capstone-report/architecture-engineering-contract.md`
 
@@ -755,6 +755,38 @@ Links to: `audit/2026-09-25/handoff-2026-09-28-execution-orchestrator.md`, `audi
 1. **Governance edits are now approved:** amend `CLAUDE.md` (D3: CSV/JSON as named exceptions; D12: the external runner as a named ModelRunner exception) and `docs/compliance/data-privacy.md` (D3,…
 
 Links to: `docs/capstone-report/README.md`, `docs/capstone-report/implementation-program.md`, `docs/plans/2026-09-27-W08-bundled-embedding-model.md`, `docs/plans/2026-09-30-CI01-cpu-torch-ci-disk.md`, `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `docs/plans/2026-10-15-build-program/lane-C-schema-lifecycle.md`, `docs/plans/2026-10-22-mvp-rows-plan.md`, `docs/plans/2026-10-23-frontend-revamp-plan.md`, `docs/plans/2026-10-24-safety-mode-build-plan.md`, `docs/plans/2026-10-30-followups-plan.md`, `docs/plans/2026-11-06-owner-answers-rows-plan.md`, `docs/plans/2026-11-07-three-rows-plan.md`, `docs/plans/2026-11-08-batch-1107f-3-plan.md`, `docs/research/2026-10-22-judge-laya/00-README.md`, `docs/research/2026-10-23-frontend-revamp/00-README.md`, `docs/research/2026-10-23-frontend-revamp/framing.md`, `docs/research/2026-10-23-frontend-revamp/owner-direction.md`
+
+## `docs/capstone-report/phase1/evidence-index.md`
+
+**Senior Report Phase 1 — Evidence Index**
+
+Claim → source table for report-draft.md and presentation-outline.md. Where a claim already has a row in the claims ledger, this index points to that row and does not restate its evidence; the…
+
+Links to: `docs/capstone-report/claims-ledger.md`, `docs/capstone-report/phase1/presentation-outline.md`, `docs/capstone-report/phase1/report-draft.md`, `docs/capstone-report/phase1/workflow-optimization-quiet-box.md`
+
+## `docs/capstone-report/phase1/presentation-outline.md`
+
+**Senior Report Phase 1 — Presentation Outline**
+
+Each slide lists a title, 3-5 bullets, a suggested visual, and speaker notes. Figures marked "showcase" can be lifted from the ledger-gated page…
+
+Links to: `docs/capstone-report/phase1/evidence-index.md`, `docs/capstone-report/phase1/report-draft.md`
+
+## `docs/capstone-report/phase1/report-draft.md`
+
+**Asclexis — Senior Project Report, Phase 1 Draft**
+
+**Phase-1 repo snapshot.** This file is the phase-1 snapshot of the senior report, kept in the repository and merged by owner decision (OLD-PRS-1117, 2026-11-17). The full senior report is a Word…
+
+Links to: `docs/capstone-report/claims-ledger.md`, `docs/capstone-report/phase1/evidence-index.md`, `docs/capstone-report/phase1/presentation-outline.md`, `docs/capstone-report/phase1/workflow-optimization-quiet-box.md`
+
+## `docs/capstone-report/phase1/workflow-optimization-quiet-box.md`
+
+**Workflow optimization: the quiet box and long-running tests**
+
+**Update 2026-11-17:** after this review, options A and B were built (WF-CI-SHARD, #633, merged `189f0e53`) and `PYSLOTS` was raised to 6 (WF-PYSLOTS-6, #635, merged `eb22d019`); owner answers to…
+
+Links to: `docs/capstone-report/phase1/report-draft.md`
 
 ## `docs/capstone-report/report-outline.md`
 
@@ -1228,9 +1260,9 @@ Asclexis is already ~3/4 of an RSI loop. Mapped onto rsi-loop's Observe→Analyz
 
 **WEAR — Apple Watch + Garmin Wearable Module — Program Plan**
 
-Owner rows, quoted verbatim from `owner-decisions-2026-09-27.md` lines 148-150. They are direction, not approval of any plan below.
+Owner rows, quoted verbatim from `owner-decisions-2026-09-27.md` lines 149-151. They are direction, not approval of any plan below.
 
-Links to: `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/plans/2026-10-13-wearables-01-flag-router.md`, `docs/plans/2026-10-13-wearables-02-contract-migration.md`, `docs/plans/2026-10-13-wearables-03-time-units.md`, `docs/plans/2026-10-13-wearables-04-apple-parser.md`, `docs/plans/2026-10-13-wearables-05-aggregate-dedup.md`, `docs/plans/2026-10-13-wearables-06-import-route.md`, `docs/plans/2026-10-13-wearables-07-review-backend.md`, `docs/plans/2026-10-13-wearables-07b-review-frontend.md`, `docs/plans/2026-10-13-wearables-08-trends.md`, `docs/plans/2026-10-13-wearables-09-packet.md`, `docs/plans/2026-10-13-wearables-10-ui-shell-disclaimer.md`, `docs/plans/2026-10-13-wearables-11-garmin-parser.md`, `docs/plans/2026-10-13-wearables-12-garmin-wiring.md`, `docs/plans/2026-10-13-wearables-13-patient-export.md`, `docs/plans/2026-10-13-wearables-14-docs.md`, `docs/plans/2026-10-13-wearables-tickets.md`, `docs/plans/2026-10-14-wearables-15-symptom-journal.md`, `docs/research/2026-10-12/00-README.md`, `docs/reviews/2026-10-13`, `docs/reviews/2026-10-13/WEAR-00-program-fable-response.md`, `docs/reviews/2026-10-13/WEAR-00-program-fable.md`, `docs/reviews/2026-10-13/WEAR-PLANS-r1-response.md`, `docs/reviews/2026-10-13/WEAR-PLANS-r2-response.md`, `docs/reviews/2026-10-13/WEAR-RESEARCH-codex.md`, `docs/reviews/2026-10-13/WEAR-RESEARCH-response.md`, `docs/reviews/2026-10-14/WEAR-PLANS-D1D8-opus-response.md`, `docs/reviews/2026-10-14/WEAR-PLANS-r3-response.md`
+Links to: `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/plans/2026-10-13-wearables-01-flag-router.md`, `docs/plans/2026-10-13-wearables-02-contract-migration.md`, `docs/plans/2026-10-13-wearables-03-time-units.md`, `docs/plans/2026-10-13-wearables-04-apple-parser.md`, `docs/plans/2026-10-13-wearables-05-aggregate-dedup.md`, `docs/plans/2026-10-13-wearables-06-import-route.md`, `docs/plans/2026-10-13-wearables-07-review-backend.md`, `docs/plans/2026-10-13-wearables-07b-review-frontend.md`, `docs/plans/2026-10-13-wearables-08-trends.md`, `docs/plans/2026-10-13-wearables-09-packet.md`, `docs/plans/2026-10-13-wearables-10-ui-shell-disclaimer.md`, `docs/plans/2026-10-13-wearables-11-garmin-parser.md`, `docs/plans/2026-10-13-wearables-12-garmin-wiring.md`, `docs/plans/2026-10-13-wearables-13-patient-export.md`, `docs/plans/2026-10-13-wearables-14-docs.md`, `docs/plans/2026-10-13-wearables-tickets.md`, `docs/plans/2026-10-14-wearables-15-symptom-journal.md`, `docs/plans/2026-12-05-wearables-16-lab-window.md`, `docs/research/2026-10-12/00-README.md`, `docs/reviews/2026-10-13`, `docs/reviews/2026-10-13/WEAR-00-program-fable-response.md`, `docs/reviews/2026-10-13/WEAR-00-program-fable.md`, `docs/reviews/2026-10-13/WEAR-PLANS-r1-response.md`, `docs/reviews/2026-10-13/WEAR-PLANS-r2-response.md`, `docs/reviews/2026-10-13/WEAR-RESEARCH-codex.md`, `docs/reviews/2026-10-13/WEAR-RESEARCH-response.md`, `docs/reviews/2026-10-14/WEAR-PLANS-D1D8-opus-response.md`, `docs/reviews/2026-10-14/WEAR-PLANS-r3-response.md`
 
 ## `docs/plans/2026-10-13-wearables-01-flag-router.md`
 
@@ -1322,7 +1354,7 @@ Links to: `docs/plans/2026-10-13-wearables-00-program.md`
 
 ## `docs/plans/2026-10-13-wearables-11-garmin-parser.md`
 
-**WEAR-11 — Garmin Export Parser (11a JSON, stdlib; 11b FIT via pinned SDK) — Implementation Plan**
+**WEAR-11 — Garmin Export Parser (11a JSON, stdlib; 11b-FITDECODER FIT via pinned `fitdecode`) — Implementation Plan**
 
 The plan now ships as two PRs from this file:
 
@@ -1356,9 +1388,9 @@ Links to: `docs/plans/2026-10-13-wearables-00-program.md`
 
 **WEAR — Wearables Module Tickets**
 
-One ticket = one L1 PR (target ≤ ~400 lines of source diff, tests excluded); WEAR-04, 08, 11 and 15 are one plan each, two PRs; WEAR-09 is one plan, four PRs (09a-metrics, 09a-journal, 09b-metrics,…
+One ticket = one L1 PR (target ≤ ~400 lines of source diff, tests excluded); WEAR-04, 08, 11, 15 and 16 are one plan each, two PRs; WEAR-09 is one plan, four PRs (09a-metrics, 09a-journal,…
 
-Links to: `docs/plans/2026-10-13-wearables-00-program.md`, `docs/plans/2026-10-13-wearables-01-flag-router.md`, `docs/plans/2026-10-13-wearables-02-contract-migration.md`, `docs/plans/2026-10-13-wearables-03-time-units.md`, `docs/plans/2026-10-13-wearables-04-apple-parser.md`, `docs/plans/2026-10-13-wearables-05-aggregate-dedup.md`, `docs/plans/2026-10-13-wearables-06-import-route.md`, `docs/plans/2026-10-13-wearables-07-review-backend.md`, `docs/plans/2026-10-13-wearables-07b-review-frontend.md`, `docs/plans/2026-10-13-wearables-08-trends.md`, `docs/plans/2026-10-13-wearables-09-packet.md`, `docs/plans/2026-10-13-wearables-10-ui-shell-disclaimer.md`, `docs/plans/2026-10-13-wearables-11-garmin-parser.md`, `docs/plans/2026-10-13-wearables-12-garmin-wiring.md`, `docs/plans/2026-10-13-wearables-13-patient-export.md`, `docs/plans/2026-10-13-wearables-14-docs.md`, `docs/plans/2026-10-14-wearables-15-symptom-journal.md`
+Links to: `docs/plans/2026-10-13-wearables-00-program.md`, `docs/plans/2026-10-13-wearables-01-flag-router.md`, `docs/plans/2026-10-13-wearables-02-contract-migration.md`, `docs/plans/2026-10-13-wearables-03-time-units.md`, `docs/plans/2026-10-13-wearables-04-apple-parser.md`, `docs/plans/2026-10-13-wearables-05-aggregate-dedup.md`, `docs/plans/2026-10-13-wearables-06-import-route.md`, `docs/plans/2026-10-13-wearables-07-review-backend.md`, `docs/plans/2026-10-13-wearables-07b-review-frontend.md`, `docs/plans/2026-10-13-wearables-08-trends.md`, `docs/plans/2026-10-13-wearables-09-packet.md`, `docs/plans/2026-10-13-wearables-10-ui-shell-disclaimer.md`, `docs/plans/2026-10-13-wearables-11-garmin-parser.md`, `docs/plans/2026-10-13-wearables-12-garmin-wiring.md`, `docs/plans/2026-10-13-wearables-13-patient-export.md`, `docs/plans/2026-10-13-wearables-14-docs.md`, `docs/plans/2026-10-14-wearables-15-symptom-journal.md`, `docs/plans/2026-12-05-wearables-16-lab-window.md`
 
 ## `docs/plans/2026-10-14-wearables-15-symptom-journal.md`
 
@@ -1434,7 +1466,7 @@ Links to: `audit/2026-09-25/waves/scaffold/G-C2.md`, `audit/2026-09-25/waves/sca
 
 **Build Program 2026-10-15 — Execution Queue**
 
-- 2026-11-17 (docs batch BATCH-1117A): owner answer WAVE-1116-EXTRA recorded in owner-decisions (verbatim: "dev.sh stops like dev.bat, Login audit accuracy, Export = preview, Verify all = single…
+- 2026-11-22 (docs batch BATCH-1122A): owner answers SETTINGS-FIXES recorded in owner-decisions (owner Windows bug report and the verbatim labels "Build both now (Recommended)", "Keep one at a time…
 
 Links to: `docs/agentic/rsi-runs/2026-10-31-gpubox/summary.json`, `docs/archive/plans/2026-10-18-session-handoff.md`, `docs/archive/plans/2026-10-20c-session-handoff.md`, `docs/archive/plans/2026-10-21-session-handoff.md`, `docs/capstone-report/implementation-program.md`, `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/plans/2026-10-15-build-program/RUNBOOK.md`, `docs/plans/2026-10-15-build-program/contracts.md`, `docs/plans/2026-10-15-build-program/lane-A-rag-assistant.md`, `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `docs/plans/2026-10-15-build-program/lane-C-schema-lifecycle.md`, `docs/plans/2026-10-15-build-program/lane-D-time-meds-gamification.md`, `docs/plans/2026-10-15-build-program/lane-E-privacy-gates-ci.md`, `docs/plans/2026-10-15-build-program/lane-F-docs-owner-wearables.md`, `docs/plans/2026-10-17-legacy-cite-prompt-constrained-decoding-plan.md`, `docs/plans/2026-10-17-rsi1-opt-in-donation-pipeline-plan.md`, `docs/plans/2026-10-22-mvp-rows-plan.md`, `docs/plans/2026-10-22-session-handoff.md`, `docs/plans/2026-10-23-frontend-revamp-plan.md`, `docs/plans/2026-10-24-safety-mode-build-plan.md`, `docs/plans/2026-10-28-followups-plan.md`, `docs/plans/2026-10-30-followups-plan.md`, `docs/plans/2026-10-31-harness-improvements-plan.md`, `docs/plans/2026-10-31-rsi-harness-plan.md`, `docs/plans/2026-11-01-harness-speedup-plan.md`, `docs/plans/2026-11-06-docs-audit-rows-plan.md`, `docs/plans/2026-11-06-owner-answers-rows-plan.md`, `docs/plans/2026-11-07-seven-rows-plan.md`, `docs/plans/2026-11-07-six-rows-plan.md`, `docs/plans/2026-11-07-three-rows-plan.md`, `docs/plans/2026-11-08-batch-1107e-plan.md`, `docs/plans/2026-11-08-batch-1107f-0-plan.md`, `docs/plans/2026-11-08-batch-1107f-1-plan.md`, `docs/plans/2026-11-08-batch-1107f-2-plan.md`, `docs/plans/2026-11-08-batch-1107f-3-plan.md`, `docs/plans/2026-11-08-seven-rows-plan.md`, `docs/plans/2026-11-10-batch-1110c-plan.md`, `docs/plans/2026-11-11-batch-1111a-plan.md`, `docs/plans/2026-11-11-batch-1111c-plan.md`, `docs/plans/2026-11-11-batch-1111g-plan.md`, `docs/plans/2026-11-11-batch-1111i-plan.md`, `docs/plans/archive/README.md`, `docs/research/2026-10-20-rrsi-harness2/04-owner-questions.md`, `docs/research/2026-10-22-fit-decoder/00-README.md`, `docs/research/2026-10-22-mvp/00-README.md`, `docs/research/2026-10-23-frontend-revamp/00-README.md`, `docs/research/2026-10-23-safety-mode-real/00-README.md`, `docs/research/2026-10-31-harness-landscape/00-README.md`, `docs/research/2026-11-06-judge-laya-ft/00-README.md`, `docs/research/2026-11-06-judge-nli-tune/00-README.md`, `docs/reviews/2026-10-22/kv-prefix-measure.md`, `docs/reviews/2026-10-28/qwen3-4b-tier.md`
 
@@ -1703,6 +1735,14 @@ Links to: `docs/plans/2026-11-07-three-rows-plan.md`
 **Plans for EXTRACT-DOB-MINORS (re-plan), MEM-PURGE-RACE, MEM-PURGE-RESTORE-FAIL, EXPORT-DOWNLOAD-QUESTIONS, AUDIT-READ-ROUTES Task 3, TEST-RESET-PARTIAL, RECOVER-AUDIT-PRE-ROTATE and DISCLAIMER-GUARD-QUIRK**
 
 **Base measured (planner, 2026-11-11):** `origin/main` **`89c3811ee5fc91da6c27bd26ed78a8000ef37523`** (`89c3811e`, the merge of #620 FLAG-OLD-ON-REWRITE). It was exported with `git archive` to…
+
+## `docs/plans/2026-12-05-wearables-16-lab-window.md`
+
+**WEAR-16 — Lab-date window (trend panel + packet section) — Implementation Plan**
+
+**Does license** - 16a: two optional query parameters on the WEAR-08 route, `center_date` (ISO date) and `half_window_days` (one of 7, 14, 30; default 14). The server derives `from = center_date −…
+
+Links to: `docs/plans/2026-10-13-wearables-00-program.md`, `docs/plans/2026-10-13-wearables-08-trends.md`, `docs/plans/2026-10-13-wearables-09-packet.md`
 
 ## `docs/plans/archive/HUMAN-BLOCKERS.md`
 
@@ -2405,6 +2445,22 @@ Links to: `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `
 Queue row **JUDGE-NLI-TUNE** and its plan section, lane B: JUDGE-NLI-TUNE. The gate: owner JUDGE-SWAP, answered 2026-10-26 by free text, verbatim: "Try both Layla fine tune and NLI judge"…
 
 Links to: `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `docs/research/2026-10-22-judge-laya/00-README.md`
+
+## `docs/research/2026-12-embeddinggemma2-benchmark.md`
+
+**EmbeddingGemma 2 benchmark (E-B): results and recommendation**
+
+**Recommendation: no-go for now.** Keep all-MiniLM-L6-v2 as the only embedding model and do not build the opt-in feature (E-C) on this evidence. EmbeddingGemma 2 ranks the right chunk higher (MRR@10…
+
+Links to: `docs/research/2026-12-embeddinggemma2-benchmark.json`, `docs/research/2026-12-embeddinggemma2.md`
+
+## `docs/research/2026-12-embeddinggemma2.md`
+
+**EmbeddingGemma 2: research notes (E-A)**
+
+Phase E-A of the EmbeddingGemma 2 evaluation. Owner decision 2026-12-05: benchmark EmbeddingGemma 2 first; all-MiniLM-L6-v2 stays the bundled default either way. The benchmark is in…
+
+Links to: `docs/research/2026-12-embeddinggemma2-benchmark.md`
 
 ## `docs/reviews/2026-09-25/DDI-r1-prompt.md`
 
