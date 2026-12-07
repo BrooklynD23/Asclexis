@@ -1,16 +1,17 @@
 # WEAR-05 — Daily Aggregation, Dedup and Multi-Device Overlap — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5).
 **Owner:** repository owner
 **Status:** PROPOSED — not executed (code waits for program M0 and WEAR-03 merged)
-**Base measured:** `origin/main` @ `8234990`
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`)
 **Refresh trigger:** WEAR-03 merges (record dict shape re-read from its code); WEAR-04 merges (confirm the parser emits exactly that shape); OM-1 notes land (they answer the duplicate-record and sleep-overlap questions in section 11); the owner answers D3; any edit to the WEAR-02 contract.
 **Program:** [`2026-10-13-wearables-00-program.md`](2026-10-13-wearables-00-program.md) (A5, A5b, A6, A8)
 **Depends on:** WEAR-03 (`timeparse.py`, `records.py`). Consumes the record shape that WEAR-04 and WEAR-11 emit; it does not need WEAR-04 merged to be built or tested.
 **Owner decisions it depends on:** none. D3 (minimum days) is applied at read time by WEAR-08 and WEAR-09, not here. `describe()` only reports the day count.
 **Size target:** M, about 480 lines (about 150 code, about 330 tests). Slightly over the one-PR target of 400; the test file is repetitive fixture tables. Split point if the reviewer wants it: `describe()` + its tests (about 120) separate from `aggregate_daily` (about 360).
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:test-driven-development, then superpowers:subagent-driven-development. Domain skill for backend: `asclexis-backend`. Steps use `- [ ]` checkboxes.
+> **For agentic workers:** REQUIRED SUB-SKILL: test-driven-development, then subagent-driven-development. Domain skill for backend: `asclexis-backend`. Steps use `- [ ]` checkboxes.
 
 **Goal.** One pure module turns a stream of normalized records into `wearable-summary` v1 rows (one value per vendor, metric and local day) and offers `describe(values)` for the read-time statistics. One source wins each day; the others are counted in `duplicate_sources` and never summed. No mean exists anywhere in the module.
 
@@ -29,7 +30,7 @@
 
 ## 2. Evidence
 
-| Fact | Path:line @8234990 |
+| Fact | Path:line @d9c46952 (refreshed 2026-12-05; originally 8234990) |
 |---|---|
 | Program A5: steps = sum of the selected source bucketed by start local date; sleep = union of the selected source's asleep intervals attributed whole to the end local date, duration between UTC instants; resting HR = last of the day; stats across days at read time | `docs/plans/2026-10-13-wearables-00-program.md` (A5 row of section 4) |
 | Program A5b: rows immutable per import, unique (`import_id`, `metric`, `local_date`) | same file, A5b row |
@@ -39,7 +40,7 @@
 | Skip items elsewhere are `{reason, detail}`; the summary uses `reason -> count` | `src/backend/modules/import_structured.py:45`, `:50` |
 | Free-text cap discipline | `src/backend/modules/import_structured.py:41`, `:55` |
 | `statistics.quantiles(data, n=4, method="inclusive")` on `[1..7]` returns `[2.5, 4.0, 5.5]`; on `[1, 2]` returns `[1.25, 1.5, 1.75]` | measured on 3.12.3 here; not measured on 3.11 |
-| Backend baseline at this base: 1487 collected | `CLAUDE.md:30`, `AGENT.md:76` |
+| Backend baseline at `d9c46952`: 5114 collected | `CLAUDE.md:30`, `AGENT.md:77` |
 | Several sources (Watch, iPhone, apps) can write the same metric for one day; overlapping sleep records may appear | **INFERRED** (research C1/C2; OM-1 confirms) |
 | `HKCategoryValueSleepAnalysis*` stage records overlap each other inside one source | **INFERRED** (OM-1 confirms) |
 
@@ -130,8 +131,8 @@ Expected new tests: 18 functions. Collected = Task 0 baseline + 18 (use `--colle
 - [ ] Implement `describe` first (HC-WRB-510, 511 go green). Then steps (501, 502), resting HR (508), selection (503), sleep union (504-507), `tz_changed` (509), caps and invalid handling (512, 513), `build_summary` (514-516).
 - [ ] After each group rerun the command above and note how many pass. Final expectation: 17 pass. Paste.
 - [ ] Measure the HC-WRB-512 peak once, set the ceiling to about 2x that, remove the print.
-- [ ] Full suite: `cd src/backend && flock /tmp/claude-1000/hc-pytest.lock env HF_HUB_OFFLINE=1 python -m pytest tests/ -p no:cacheprovider -q`; only `test_api_rag_index_002b` may fail (CLAUDE.md:30-33).
-- [ ] Update `CLAUDE.md:30` and `AGENT.md:76`.
+- [ ] Full suite: `cd src/backend && flock /tmp/claude-1000/hc-pytest.lock env HF_HUB_OFFLINE=1 python -m pytest tests/ -p no:cacheprovider -q`; only the 5 known environmental embedding failures may fail (CLAUDE.md:30-42).
+- [ ] Update `CLAUDE.md:30` and `AGENT.md:77`.
 
 ### Task 3 — refactor and checks
 - [ ] Functions under 50 lines, accumulators not leaked to callers, no mutation of the input records (HC-WRB-513 compares). Lint per `AGENT.md`. Run section 8, then `git diff --name-only origin/main...HEAD` lists only section 3 files.

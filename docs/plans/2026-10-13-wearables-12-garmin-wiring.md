@@ -1,16 +1,17 @@
 # WEAR-12 — Garmin Wiring + Cross-Vendor Overlap — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5). Also: WEAR-11b is now WEAR-11b-FITDECODER (`fitdecode`, WEAR-FIT-LIC).
 **Owner:** repository owner
 **Status:** PROPOSED — not executed. Code waits for WEAR-11 merged, M4, OM-2 notes and D5.
-**Base measured:** `origin/main` @ `8234990`. Product-code lines re-read on planning tree `a985390` (docs-only ahead) on 2026-10-13.
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`). Product-code lines re-read on planning tree `a985390` (docs-only ahead) on 2026-10-13.
 **Refresh trigger:** WEAR-06/07/08/09/11 merge (this plan edits what they create); OM-2 vendor marker filled; any edit to `api/wearables.py`.
 **Program:** [`2026-10-13-wearables-00-program.md`](2026-10-13-wearables-00-program.md) (A5b cross-vendor line, wave WE).
 **Depends on:** WEAR-06 (import route), WEAR-11 (`garmin.py`), and the read paths of WEAR-07/08/09. All PLANNED, none exist on this tree.
 **Owner decisions it depends on:** D5 (a), and OM-2 for the Garmin marker. The overlap rule below is proposed here, not owner-signed: see Questions in the hand-back.
 **Size target:** S, ~200 diff lines.
 
-> For agentic workers: use superpowers:test-driven-development and superpowers:subagent-driven-development; domain skill `asclexis-backend`. RED first.
+> For agentic workers: use test-driven-development and subagent-driven-development; domain skill `asclexis-backend`. RED first.
 
 ## 1. Scope
 
@@ -29,16 +30,16 @@ Does NOT:
 
 | Fact | path:line |
 |---|---|
-| Cross-vendor: one vendor per metric per day, rule defined in WEAR-12 | `docs/plans/2026-10-13-wearables-00-program.md:44` (A5b) |
-| Selection is at read time from the most recent REVIEWED import covering the day | `docs/plans/2026-10-13-wearables-00-program.md:44` |
-| Dedicated route, not `documents/import` | `docs/plans/2026-10-13-wearables-00-program.md:39` (A1) |
-| Garmin slice milestone and dependency | `docs/plans/2026-10-13-wearables-00-program.md:63` (M5), `:82` (WEAR-12 row) |
-| Tests must go through `main.app` for mount, cap and flag behaviour | `docs/plans/2026-10-13-wearables-00-program.md:52` (A13) |
-| `route_client` mounts a bare app | `src/backend/tests/support/routes.py:27` |
-| Routers are mounted statically (WEAR-01 adds the wearables mounts here) | `src/backend/api/__init__.py:48-67` |
+| Cross-vendor: one vendor per metric per day, rule defined in WEAR-12 | `docs/plans/2026-10-13-wearables-00-program.md:45` (A5b) |
+| Selection is at read time from the most recent REVIEWED import covering the day | `docs/plans/2026-10-13-wearables-00-program.md:45` |
+| Dedicated route, not `documents/import` | `docs/plans/2026-10-13-wearables-00-program.md:40` (A1) |
+| Garmin slice milestone and dependency | `docs/plans/2026-10-13-wearables-00-program.md:65` (M5), `:86` (WEAR-12 row) |
+| Tests must go through `main.app` for mount, cap and flag behaviour | `docs/plans/2026-10-13-wearables-00-program.md:53` (A13) |
+| `route_client` mounts a bare app | `src/backend/tests/support/routes.py:47` |
+| Routers are mounted statically (WEAR-01 adds the wearables mounts here) | `src/backend/api/__init__.py:48-68` |
 | Import-path size prefixes (D4 owner gate, not touched here) | `src/backend/security/input_validator.py:18`, `:70-71` |
 | Audit string keys scrubber (WEAR-02 reserves `vendor`; absent today) | `src/backend/core/audit.py:69` |
-| Aware → naive helper if a detection step ever stores aware values | `src/backend/core/time.py:24` |
+| Aware → naive helper if a detection step ever stores aware values | `src/backend/core/time.py:27` |
 | `modules/wearables/` and `api/wearables.py` do not exist yet | `ls src/backend/modules/wearables` → no such directory |
 | Garmin layout/marker unknown until OM-2 | `docs/research/2026-10-12/01-vendor-matrix.md:78-81` |
 
@@ -94,7 +95,7 @@ HTTP tests use `route_client` for route behaviour and `TestClient(main.app)` for
 | HC-WRB-1211 | Newer Garmin import **unreviewed** → older reviewed Apple value returned | rule missing |
 | HC-WRB-1212 | Garmin reviewed for steps only; sleep for that day comes from Apple | per-metric review |
 | HC-WRB-1213 | Days covered by only one vendor each both appear (no day lost) | range-vs-row bug guard |
-| HC-WRB-1214 | Delete the newer Garmin import → Apple's value returns; assert zero child rows of the deleted import | cascade not enforced |
+| HC-WRB-1214 | Delete the newer Garmin import → Apple's value returns; assert zero child rows of the deleted import | explicit child delete missing |
 | HC-WRB-1215 | Profile B reads A's merged result: zero rows (assert returned values) | isolation |
 | HC-WRB-1216 | `other_vendor_days` equals the number of overlapping days | field missing |
 | HC-WRB-1217 | `POST /export/visit-prep` (confirm=true, include_wearables): one value per overlapping day, no vendor sum | 09 read path |
@@ -126,7 +127,7 @@ Covers research HC-WRB-003 (cross-source dedup, extended across vendors) and 004
 ## 10. Acceptance criteria
 
 - Target file 19 passed plus the updated 08/09 files green, output pasted.
-- Full suite collected = start + 19, output pasted; only the known embedding failure, named.
+- Full suite collected = start + 19, output pasted; only the 5 known embedding failures, named.
 - Over real HTTP a Garmin ZIP and an Apple ZIP both import; an Apple+Garmin same-day case returns one value.
 - `git diff --stat` limited to §4 files; `security/input_validator.py` untouched.
 
