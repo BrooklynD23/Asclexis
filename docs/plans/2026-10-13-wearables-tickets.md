@@ -46,7 +46,7 @@ One ticket = one L1 PR (target ≤ ~400 lines of source diff, tests excluded); W
 | OW-W3 | OM-2 Garmin export notes | WEAR-11 |
 | OW-W4 | Frontend vitest/Playwright on Windows for 07b, 08, 09b-metrics, 09b-journal, 10, 13 (export.ts), 15b | M3, M4 |
 | OW-W5 | Answer D1-D8 — **done 2026-10-14** (WEAR-D1..D8) | — |
-| OW-W6 | Confirm whether OM-4/OM-5 are still required — **answered 2026-10-19 "Still required"**: OM-4/OM-5 stay in M0 scope | M0 |
+| OW-W6 | Confirm whether OM-4/OM-5 are still required — answered 2026-10-19 "Still required"; **superseded 2026-12-05 by OW-W6-REVISED "Drop them (Recommended)"** | — |
 | OW-W7 | FIT licence read → row `WEAR-FIT-LIC` — **answered** (OW-W7 2026-10-22 research; WEAR-FIT-LIC 2026-10-23 `fitdecode`) | — |
 | OW-W8 | Copy approval for 07b, 08, 09 journal strings, 15b, 16 — **answered 2026-10-19 "Agent drafts, I approve per PR"** | each PR at merge |
 | OW-W10 | Journal entries in `/export/json`? — **answered 2026-10-19 "Yes, include"** | follow-up plan (not yet written) |
@@ -55,4 +55,4 @@ One ticket = one L1 PR (target ≤ ~400 lines of source diff, tests excluded); W
 | OW-W12 | Approve purging in-memory journal preview snapshots in the profile reset/delete paths (`api/profiles.py`) — **answered 2026-10-19 "Approve"** | — |
 | OW-W13 | Profile-migration merge order — **answered 2026-10-22 "P6 → G-C1 → WEAR-02 → WEAR-15"**; P6 (`017`) and G-C1 (`019`) landed, so WEAR-02 = `020`, WEAR-15a = head + 1 at merge | — |
 | WEAR16-STAT | WEAR-16 window statistic (median recommended vs mean), window minimum, document-date entry (WEAR-16 §10) | WEAR-16a |
-| OM-4/OM-5 | Clinician and patient conversations, kept in M0 by OW-W6 | M0 |
+| OM-4/OM-5 | Clinician and patient conversations — **not required (OW-W6-REVISED, 2026-12-05)** | — |
