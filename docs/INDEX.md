@@ -1260,9 +1260,9 @@ Asclexis is already ~3/4 of an RSI loop. Mapped onto rsi-loop's Observe→Analyz
 
 **WEAR — Apple Watch + Garmin Wearable Module — Program Plan**
 
-Owner rows, quoted verbatim from `owner-decisions-2026-09-27.md` lines 148-150. They are direction, not approval of any plan below.
+Owner rows, quoted verbatim from `owner-decisions-2026-09-27.md` lines 149-151. They are direction, not approval of any plan below.
 
-Links to: `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/plans/2026-10-13-wearables-01-flag-router.md`, `docs/plans/2026-10-13-wearables-02-contract-migration.md`, `docs/plans/2026-10-13-wearables-03-time-units.md`, `docs/plans/2026-10-13-wearables-04-apple-parser.md`, `docs/plans/2026-10-13-wearables-05-aggregate-dedup.md`, `docs/plans/2026-10-13-wearables-06-import-route.md`, `docs/plans/2026-10-13-wearables-07-review-backend.md`, `docs/plans/2026-10-13-wearables-07b-review-frontend.md`, `docs/plans/2026-10-13-wearables-08-trends.md`, `docs/plans/2026-10-13-wearables-09-packet.md`, `docs/plans/2026-10-13-wearables-10-ui-shell-disclaimer.md`, `docs/plans/2026-10-13-wearables-11-garmin-parser.md`, `docs/plans/2026-10-13-wearables-12-garmin-wiring.md`, `docs/plans/2026-10-13-wearables-13-patient-export.md`, `docs/plans/2026-10-13-wearables-14-docs.md`, `docs/plans/2026-10-13-wearables-tickets.md`, `docs/plans/2026-10-14-wearables-15-symptom-journal.md`, `docs/research/2026-10-12/00-README.md`, `docs/reviews/2026-10-13`, `docs/reviews/2026-10-13/WEAR-00-program-fable-response.md`, `docs/reviews/2026-10-13/WEAR-00-program-fable.md`, `docs/reviews/2026-10-13/WEAR-PLANS-r1-response.md`, `docs/reviews/2026-10-13/WEAR-PLANS-r2-response.md`, `docs/reviews/2026-10-13/WEAR-RESEARCH-codex.md`, `docs/reviews/2026-10-13/WEAR-RESEARCH-response.md`, `docs/reviews/2026-10-14/WEAR-PLANS-D1D8-opus-response.md`, `docs/reviews/2026-10-14/WEAR-PLANS-r3-response.md`
+Links to: `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/plans/2026-10-13-wearables-01-flag-router.md`, `docs/plans/2026-10-13-wearables-02-contract-migration.md`, `docs/plans/2026-10-13-wearables-03-time-units.md`, `docs/plans/2026-10-13-wearables-04-apple-parser.md`, `docs/plans/2026-10-13-wearables-05-aggregate-dedup.md`, `docs/plans/2026-10-13-wearables-06-import-route.md`, `docs/plans/2026-10-13-wearables-07-review-backend.md`, `docs/plans/2026-10-13-wearables-07b-review-frontend.md`, `docs/plans/2026-10-13-wearables-08-trends.md`, `docs/plans/2026-10-13-wearables-09-packet.md`, `docs/plans/2026-10-13-wearables-10-ui-shell-disclaimer.md`, `docs/plans/2026-10-13-wearables-11-garmin-parser.md`, `docs/plans/2026-10-13-wearables-12-garmin-wiring.md`, `docs/plans/2026-10-13-wearables-13-patient-export.md`, `docs/plans/2026-10-13-wearables-14-docs.md`, `docs/plans/2026-10-13-wearables-tickets.md`, `docs/plans/2026-10-14-wearables-15-symptom-journal.md`, `docs/plans/2026-12-05-wearables-16-lab-window.md`, `docs/research/2026-10-12/00-README.md`, `docs/reviews/2026-10-13`, `docs/reviews/2026-10-13/WEAR-00-program-fable-response.md`, `docs/reviews/2026-10-13/WEAR-00-program-fable.md`, `docs/reviews/2026-10-13/WEAR-PLANS-r1-response.md`, `docs/reviews/2026-10-13/WEAR-PLANS-r2-response.md`, `docs/reviews/2026-10-13/WEAR-RESEARCH-codex.md`, `docs/reviews/2026-10-13/WEAR-RESEARCH-response.md`, `docs/reviews/2026-10-14/WEAR-PLANS-D1D8-opus-response.md`, `docs/reviews/2026-10-14/WEAR-PLANS-r3-response.md`
 
 ## `docs/plans/2026-10-13-wearables-01-flag-router.md`
 
@@ -1354,7 +1354,7 @@ Links to: `docs/plans/2026-10-13-wearables-00-program.md`
 
 ## `docs/plans/2026-10-13-wearables-11-garmin-parser.md`
 
-**WEAR-11 — Garmin Export Parser (11a JSON, stdlib; 11b FIT via pinned SDK) — Implementation Plan**
+**WEAR-11 — Garmin Export Parser (11a JSON, stdlib; 11b-FITDECODER FIT via pinned `fitdecode`) — Implementation Plan**
 
 The plan now ships as two PRs from this file:
 
@@ -1388,9 +1388,9 @@ Links to: `docs/plans/2026-10-13-wearables-00-program.md`
 
 **WEAR — Wearables Module Tickets**
 
-One ticket = one L1 PR (target ≤ ~400 lines of source diff, tests excluded); WEAR-04, 08, 11 and 15 are one plan each, two PRs; WEAR-09 is one plan, four PRs (09a-metrics, 09a-journal, 09b-metrics,…
+One ticket = one L1 PR (target ≤ ~400 lines of source diff, tests excluded); WEAR-04, 08, 11, 15 and 16 are one plan each, two PRs; WEAR-09 is one plan, four PRs (09a-metrics, 09a-journal,…
 
-Links to: `docs/plans/2026-10-13-wearables-00-program.md`, `docs/plans/2026-10-13-wearables-01-flag-router.md`, `docs/plans/2026-10-13-wearables-02-contract-migration.md`, `docs/plans/2026-10-13-wearables-03-time-units.md`, `docs/plans/2026-10-13-wearables-04-apple-parser.md`, `docs/plans/2026-10-13-wearables-05-aggregate-dedup.md`, `docs/plans/2026-10-13-wearables-06-import-route.md`, `docs/plans/2026-10-13-wearables-07-review-backend.md`, `docs/plans/2026-10-13-wearables-07b-review-frontend.md`, `docs/plans/2026-10-13-wearables-08-trends.md`, `docs/plans/2026-10-13-wearables-09-packet.md`, `docs/plans/2026-10-13-wearables-10-ui-shell-disclaimer.md`, `docs/plans/2026-10-13-wearables-11-garmin-parser.md`, `docs/plans/2026-10-13-wearables-12-garmin-wiring.md`, `docs/plans/2026-10-13-wearables-13-patient-export.md`, `docs/plans/2026-10-13-wearables-14-docs.md`, `docs/plans/2026-10-14-wearables-15-symptom-journal.md`
+Links to: `docs/plans/2026-10-13-wearables-00-program.md`, `docs/plans/2026-10-13-wearables-01-flag-router.md`, `docs/plans/2026-10-13-wearables-02-contract-migration.md`, `docs/plans/2026-10-13-wearables-03-time-units.md`, `docs/plans/2026-10-13-wearables-04-apple-parser.md`, `docs/plans/2026-10-13-wearables-05-aggregate-dedup.md`, `docs/plans/2026-10-13-wearables-06-import-route.md`, `docs/plans/2026-10-13-wearables-07-review-backend.md`, `docs/plans/2026-10-13-wearables-07b-review-frontend.md`, `docs/plans/2026-10-13-wearables-08-trends.md`, `docs/plans/2026-10-13-wearables-09-packet.md`, `docs/plans/2026-10-13-wearables-10-ui-shell-disclaimer.md`, `docs/plans/2026-10-13-wearables-11-garmin-parser.md`, `docs/plans/2026-10-13-wearables-12-garmin-wiring.md`, `docs/plans/2026-10-13-wearables-13-patient-export.md`, `docs/plans/2026-10-13-wearables-14-docs.md`, `docs/plans/2026-10-14-wearables-15-symptom-journal.md`, `docs/plans/2026-12-05-wearables-16-lab-window.md`
 
 ## `docs/plans/2026-10-14-wearables-15-symptom-journal.md`
 
@@ -1735,6 +1735,14 @@ Links to: `docs/plans/2026-11-07-three-rows-plan.md`
 **Plans for EXTRACT-DOB-MINORS (re-plan), MEM-PURGE-RACE, MEM-PURGE-RESTORE-FAIL, EXPORT-DOWNLOAD-QUESTIONS, AUDIT-READ-ROUTES Task 3, TEST-RESET-PARTIAL, RECOVER-AUDIT-PRE-ROTATE and DISCLAIMER-GUARD-QUIRK**
 
 **Base measured (planner, 2026-11-11):** `origin/main` **`89c3811ee5fc91da6c27bd26ed78a8000ef37523`** (`89c3811e`, the merge of #620 FLAG-OLD-ON-REWRITE). It was exported with `git archive` to…
+
+## `docs/plans/2026-12-05-wearables-16-lab-window.md`
+
+**WEAR-16 — Lab-date window (trend panel + packet section) — Implementation Plan**
+
+**Does license** - 16a: two optional query parameters on the WEAR-08 route, `center_date` (ISO date) and `half_window_days` (one of 7, 14, 30; default 14). The server derives `from = center_date −…
+
+Links to: `docs/plans/2026-10-13-wearables-00-program.md`, `docs/plans/2026-10-13-wearables-08-trends.md`, `docs/plans/2026-10-13-wearables-09-packet.md`
 
 ## `docs/plans/archive/HUMAN-BLOCKERS.md`
 

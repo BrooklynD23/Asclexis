@@ -1,16 +1,17 @@
 # WEAR-01 — Feature Flag, Status Route and Router Skeleton — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5).
 **Owner:** repository owner
 **Status:** PROPOSED — not executed (code waits for program M0 and the gates in Task 0)
-**Base measured:** `origin/main` @ `8234990`. Every `file:line` below was re-read on the plan worktree (`a985390`, docs-only on top of that base) on 2026-10-13.
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`). Every `file:line` below was re-read on the plan worktree (`a985390`, docs-only on top of that base) on 2026-10-13.
 **Refresh trigger:** any edit to `core/config.py`, `api/__init__.py`, `tests/support/routes.py`, `security/input_validator.py`; WEAR-06 starts (it adds the first gated route and the real-prefix 404 test); a second `/wearables` router appears.
 **Program:** [00-program](2026-10-13-wearables-00-program.md) §3 (flag), A13 (real-app tests)
 **Depends on:** program M0 only. No other WEAR package.
 **Owner decisions it depends on:** none. Builds the flag default (`False`) that every later package assumes.
 **Size target:** S, about 150 lines of diff (about 40 product, 110 test).
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:test-driven-development, then superpowers:subagent-driven-development. Domain skill for backend work: `asclexis-backend`. Steps use `- [ ]` checkboxes.
+> **For agentic workers:** REQUIRED SUB-SKILL: test-driven-development, then subagent-driven-development. Domain skill for backend work: `asclexis-backend`. Steps use `- [ ]` checkboxes.
 
 **Goal:** `WEARABLES_ENABLED=false` (default) means every `/api/v1/wearables/*` route except `GET /status` answers 404. `GET /api/v1/wearables/status` always answers `{"enabled": <bool>}` to a logged-in profile. No feature code ships.
 
@@ -31,24 +32,24 @@
 
 ## 2. Evidence
 
-| Fact | Path:line @8234990 |
+| Fact | Path:line @d9c46952 (refreshed 2026-12-05; originally 8234990) |
 |---|---|
-| Existing default-False flags sit together; `wearables_enabled` goes after `allow_legacy_plaintext_documents` | `src/backend/core/config.py:123,125,126` |
-| `max_import_file_size_mb: int = 50` and `supported_doc_types` are the neighbours | `src/backend/core/config.py:121,122` |
+| Existing default-False flags sit together; `wearables_enabled` goes after `allow_legacy_plaintext_documents` | `src/backend/core/config.py:135,137,138` |
+| `max_import_file_size_mb: int = 50` and `supported_doc_types` are the neighbours | `src/backend/core/config.py:133,134` |
 | Settings read env case-insensitively, `.env` file, unknown keys ignored, so `WEARABLES_ENABLED=true` just works | `src/backend/core/config.py:18-23` |
-| `settings = Settings()` is a module global; code that reads `settings.x` at call time sees a `monkeypatch.setattr` | `src/backend/core/config.py:276` |
+| `settings = Settings()` is a module global; code that reads `settings.x` at call time sees a `monkeypatch.setattr` | `src/backend/core/config.py:288` |
 | Routers are mounted one per line with prefix and tags; last static mount is backup | `src/backend/api/__init__.py:48-64` |
-| `api_router` is mounted at `/api/v1` | `src/backend/main.py:169` |
-| `app = create_app()` is a module global | `src/backend/main.py:104,179` |
+| `api_router` is mounted at `/api/v1` | `src/backend/main.py:174` |
+| `app = create_app()` is a module global | `src/backend/main.py:111,184` |
 | `RequireAuth = Annotated[Session, Depends(require_auth)]`; unauthenticated raises 401 | `src/backend/core/auth.py:217-248,296` |
-| Precedent for a single-flag read route that requires auth | `src/backend/api/assistant.py:481-486` (`GET /memory-settings`, takes `RequireAuth`) |
-| `route_client(router, prefix, profile_id, master_db, raise_server_exceptions)` mounts a bare `FastAPI()` and overrides `require_auth` and `get_db` only | `src/backend/tests/support/routes.py:27-59` |
-| Bare app cannot see a missing mount in `api/__init__.py` | `src/backend/tests/support/routes.py:39-40` (`app = FastAPI()`, `app.include_router(router, prefix=prefix)`) |
+| Precedent for a single-flag read route that requires auth | `src/backend/api/assistant.py:602-608` (`GET /memory-settings`, takes `RequireAuth`) |
+| `route_client(router, prefix, profile_id, master_db, raise_server_exceptions)` mounts a bare `FastAPI()` and overrides `require_auth` and `get_db` only | `src/backend/tests/support/routes.py:47-97` |
+| Bare app cannot see a missing mount in `api/__init__.py` | `src/backend/tests/support/routes.py:68-69` (`app = FastAPI()`, `app.include_router(router, prefix=prefix)`) |
 | Only `test_db_rename_migration.py` imports `main` in a test; no test builds a `TestClient` on `main.app` | `src/backend/tests/test_db_rename_migration.py:315` |
-| Tests flip settings with `monkeypatch.setattr(settings, "<name>", value)` | `src/backend/tests/test_care_tasks.py:801` |
+| Tests flip settings with `monkeypatch.setattr(settings, "<name>", value)` | `src/backend/tests/test_care_tasks.py:803` |
 | Upload rejection for `.zip` today: extension check against `supported_extensions` | `src/backend/modules/ingest.py:93-106` |
-| `POST /documents/import` returns 400 on `ValueError` from ingest; needs a profile encryption key | `src/backend/api/documents.py:402-450` |
-| Baseline collected count on this tree | `CLAUDE.md:30` (1487), `AGENT.md:76` |
+| `POST /documents/import` returns 400 on `ValueError` from ingest; needs a profile encryption key | `src/backend/api/documents.py:452-500` |
+| Baseline collected count on this tree | `CLAUDE.md:30` (5114 at `d9c46952`), `AGENT.md:77` |
 
 INFERRED: a `TestClient(main.app)` built without `with` skips the lifespan, so no startup work touches the real data dir. Task 2 confirms it by running the test and checking no file appears under `app_data_path`.
 
@@ -111,7 +112,7 @@ Test hygiene: every flag flip uses `monkeypatch.setattr(settings, "wearables_ena
 - [ ] 0.2 Program M0 is met: the owner has approved the plan set. Plan file `docs/plans/2026-10-13-wearables-01-flag-router.md` is on the branch.
 - [ ] 0.3 `git grep -n "wearables" src/backend` shows no existing flag or router (expected: empty). If not empty, STOP and re-plan.
 - [ ] 0.4 Branch `feat/wear-01-flag-router` from `origin/main`.
-- [ ] 0.5 Record the start count: `cd src/backend && HF_HUB_OFFLINE=1 python -m pytest tests/ --collect-only -q -p no:cacheprovider | tail -1`. Expect 1487 (`CLAUDE.md:30`). Call it N.
+- [ ] 0.5 Record the start count: `cd src/backend && HF_HUB_OFFLINE=1 python -m pytest tests/ --collect-only -q -p no:cacheprovider | tail -1`. Expect the CLAUDE.md slot (5114 at `d9c46952`, `CLAUDE.md:30`); report measured count + delta. Call it N.
 
 ### Task 1 — RED
 
@@ -121,7 +122,7 @@ Test hygiene: every flag flip uses `monkeypatch.setattr(settings, "wearables_ena
 
 ### Task 2 — GREEN
 
-- [ ] 2.1 `core/config.py`: add `wearables_enabled: bool = False` directly after `allow_legacy_plaintext_documents` (`:126`).
+- [ ] 2.1 `core/config.py`: add `wearables_enabled: bool = False` directly after `allow_legacy_plaintext_documents` (`:138`).
 - [ ] 2.2 `api/wearables.py` (key shape):
 
 ```python
@@ -149,8 +150,8 @@ async def wearables_status(session: RequireAuth) -> dict[str, bool]:
 ### Task 4 — full suite and count slots
 
 - [ ] 4.1 `cd src/backend && flock /tmp/claude-1000/hc-pytest.lock env HF_HUB_OFFLINE=1 python -m pytest tests/ -p no:cacheprovider -q`
-- [ ] 4.2 Expect only `test_api_rag_index_002b` to fail without an embedding model (`CLAUDE.md:30-33`). Anything else is yours.
-- [ ] 4.3 Collected = N + 10 = 1497 if no one else has moved the count. Update the count in `CLAUDE.md:30` and `AGENT.md:76` in the same commit. If `origin/main` has moved N, use N + 10.
+- [ ] 4.2 Expect only the 5 known environmental embedding failures to fail without an embedding model (`CLAUDE.md:30-42`). Anything else is yours.
+- [ ] 4.3 Collected = N + 10 = 1497 if no one else has moved the count. Update the count in `CLAUDE.md:30` and `AGENT.md:77` in the same commit. If `origin/main` has moved N, use N + 10.
 - [ ] 4.4 Read `docs/agentic/recurring-failures.md` before claiming done; add a new entry if you hit a new mode.
 
 ## 8. Mutation and break checks
@@ -167,7 +168,7 @@ Each break is temporary. After reverting run `git diff --stat` and confirm only 
 ## 9. Acceptance criteria
 
 - `pytest tests/test_wearables_flag.py` prints `10 passed`; the output is pasted in the PR.
-- Full suite: only the known embedding failure; collected count equals N + 10; slots updated.
+- Full suite: only the 5 known embedding failures; collected count equals N + 10; slots updated.
 - B1-B4 each seen red, then reverted, `git diff --stat` clean of the break.
 - `git diff --stat origin/main` lists exactly the files in section 3.
 - Manual check by running the app: `GET /api/v1/wearables/status` with a session token gives `{"enabled":false}`; with `WEARABLES_ENABLED=true` gives `{"enabled":true}`. Paste the two responses. No frontend change visible.
