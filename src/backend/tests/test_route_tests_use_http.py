@@ -207,7 +207,7 @@ def _site_line(s: Site) -> str:
         return f"{s.path}:{s.line} uses pytest.raises(HTTPException) around a handler."
     if s.call:
         return f"{s.path}:{s.line} calls route handler {s.name}() directly."
-    return f"{s.path}:{s.line} references route handler {s.name} (set up for a direct call)."
+    return f"{s.path}:{s.line} references route handler {s.name} outside HTTP (direct call, partial, or signature inspection)."
 
 
 def check(sites: list[Site], baseline: dict[str, dict[str, int]]) -> list[str]:
