@@ -13,7 +13,7 @@ prohibited-pattern checks), but three things are replaced: retrieval
 `_run_verification_pipeline`, a MagicMock returning fixed VerificationMetadata,
 so claim extraction, the verifier and the faithfulness scorer do NOT run here.
 The strict-safety gate is not patched: these profile DBs have no settings row,
-so it reads OFF. The one exception is HC-FSC-004 near the end, which runs the
+so it reads OFF. The exceptions are HC-GC5-015 and HC-FSC-004, which run the
 real `_run_verification_pipeline`. The same outcomes as the stubbed tests, with
 the real verification pipeline, are in tests/test_safe_real_verification.py.
 """
