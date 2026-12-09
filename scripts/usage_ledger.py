@@ -5,19 +5,23 @@
     usage_ledger.py --report [--ledger FILE] [--merged-prs-file F] [--now ISO]
     usage_ledger.py --statusline [--ledger FILE] [--merged-prs-file F] [--now ISO]
 
-Privacy rule: the ledger holds numbers and metadata only. Message text, prompts, tool inputs, tool results
-and file contents are read in memory to classify a turn or find a PR number and are never stored or printed.
-The only free text kept is the agent description from its .meta.json (chosen by the user), cut to 80 chars.
+Privacy rule: the ledger holds numbers and allow-listed labels only. Message text, prompts, tool inputs, tool
+results and file contents are read in memory to classify a turn or find a PR number and are never stored or
+printed. Model, effort, tool name and agent role are kept only when they match a strict pattern, else "other".
+The agent description in .meta.json is written by the spawning model, so it is NOT stored unless the run is
+given --with-descriptions (then cut to 80 chars).
 
 Ported from the agent-architecture audit scripts (common.py, ingest.py, a2_waste.py, a4_savings.py in
 ~/hc-quiet-logs/agent-arch-2026-12-08/): the price table, the wait/peek/work classifier, and the waste
-definitions W1 (large context), W3 (cache-expiry rewrite), W4 (wait/peek-only turns), W5 (harness-doc
-lookup turns) and W6 (long-running subagents). W2 (L0 wake triggers), W7 (L1 parents), W8 (workflow loops),
+definitions W3 (cache-expiry rewrite), W4 (wait/peek-only turns), W5 (harness-doc lookup turns), W6
+(long-running subagents), plus W1 adapted (the audit measured L0 prompt size; here any agent's turn with a
+prompt over 200k tokens). W2 (L0 wake triggers), W7 (L1 parents), W8 (workflow loops),
 W9 (rework/review yield) and W10 (tool errors) need data the ledger does not hold and are not ported.
 
 Ledger semantics: one line per (agent_id, last_ts). A transcript that grows gets a new, cumulative snapshot
-line; the report uses the latest snapshot of each agent. Windows are chosen by the agent's last_ts, so a
-long-lived session counts wholly in the week it last spoke. Standard library only, Python 3.11.
+line; the report uses the latest snapshot of each (session_id, agent_id). Each line also carries per-UTC-day
+buckets keyed by message timestamp, and report windows are whole UTC days summed from those buckets, so a
+multi-day session is split correctly. Timestamps without a zone are read as UTC. Standard library only, Python 3.11.
 """
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ import collections
 import json
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 DEFAULT_PROJECTS = Path.home() / ".claude" / "projects" / "-mnt-e-Programming-Github-Repo-HealthCentral"
@@ -78,13 +82,17 @@ PR_PATTERNS = (
 )
 PR_HASH = re.compile(r"(?<![\w&])#(\d+)\b")
 PR_MAX = 99_999
+MODEL_OK = re.compile(r"^[\w.\-\[\]]{1,64}$")
+NAME_OK = re.compile(r"^[A-Za-z0-9_.:\-]{1,64}$")
+EFFORTS = {"low", "medium", "high", "xhigh", "max"}
+PROBE_KEYS = ("file_path", "path", "pattern", "skill", "name", "scriptPath")
 
 WASTE_KEYS = ("wait", "big_ctx", "cache_rewrite", "lookup")
 PATTERN_NAMES = {
     "long_running_agents": "subagents with >= 60 turns (audit W6)",
     "wait_peek_turns": "turns that only wait or peek at status (audit W4)",
     "cache_rewrites": "prompt cache expired, whole context re-written (audit W3)",
-    "large_context_turns": "turns with a prompt over 200k tokens (audit W1)",
+    "large_context_turns": "turns with a prompt over 200k tokens (adapted from audit W1)",
     "harness_lookup_turns": "turns that only look up harness documents (audit W5)",
 }
 
@@ -113,9 +121,31 @@ def prs_in_command(cmd):
     return sorted(n for n in found if 0 < n <= PR_MAX)
 
 
+def clean_model(x):
+    """Model id kept only when it looks like one; anything else (even a dict) becomes "other"; None stays None."""
+    if x is None:
+        return None
+    return x if isinstance(x, str) and MODEL_OK.match(x) else "other"
+
+
+def clean_effort(x):
+    if x is None:
+        return None
+    return x if isinstance(x, str) and x in EFFORTS else "other"
+
+
+def clean_name(x):
+    """Tool name or agent role: a short identifier, else "other"; None stays None."""
+    if x is None:
+        return None
+    return x if isinstance(x, str) and NAME_OK.match(x) else "other"
+
+
 def _canon(model):
     """Price-table key for a model id (a trailing "[...]" context suffix is ignored), or None."""
-    base = (model or "").split("[")[0]
+    if not isinstance(model, str):
+        return None
+    base = model.split("[")[0]
     return base if base in PRICE else None
 
 
@@ -143,7 +173,11 @@ def _rewrite_extra(model, inp, cr, cc, is_main):
 
 
 def _ts(s):
-    return datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+    """Parse an ISO time; a time without a zone is read as UTC."""
+    if not s:
+        return None
+    d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
 def _int(x):
@@ -199,7 +233,15 @@ def parse_transcript(path, is_main):
                 continue
             rec = msgs.get(mid)
             if rec is None:
-                rec = msgs[mid] = {"model": m.get("model"), "effort": r.get("effort"), "u": [0, 0, 0, 0], "tools": {}}
+                raw_model = m.get("model")
+                rec = msgs[mid] = {
+                    "synthetic": raw_model == "<synthetic>",
+                    "model": clean_model(raw_model),
+                    "effort": clean_effort(r.get("effort")),
+                    "ts": ts if isinstance(ts, str) else None,
+                    "u": [0, 0, 0, 0],
+                    "tools": {},
+                }
                 order.append(mid)
             u = m.get("usage") if isinstance(m.get("usage"), dict) else {}
             for i, key in enumerate(("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")):
@@ -208,7 +250,7 @@ def parse_transcript(path, is_main):
             for b in content if isinstance(content, list) else []:
                 if not (isinstance(b, dict) and b.get("type") == "tool_use"):
                     continue
-                name = b.get("name") if isinstance(b.get("name"), str) else "unknown"
+                name = clean_name(b.get("name")) or "other"
                 inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                 cmd = inp.get("command") if isinstance(inp.get("command"), str) else None
                 if name in ("Bash", "bash"):
@@ -217,14 +259,13 @@ def parse_transcript(path, is_main):
                         prs.update(prs_in_command(cmd))
                 else:
                     kind = "wait" if name in NONBASH_WAIT else "work"
-                probe = " ".join(
-                    str(inp[k]) for k in ("file_path", "path", "pattern", "skill", "name", "scriptPath") if isinstance(inp.get(k), str)
-                )
+                # audit ingest.py: the first non-empty of these keys is the call's path
+                probe = next((str(inp[k]) for k in PROBE_KEYS if inp.get(k)), "")
                 look = bool(LOOK.search((cmd or "") + " " + probe))
                 tid = b.get("id") if isinstance(b.get("id"), str) else f"anon{anon}"
                 anon += 1
                 rec["tools"][tid] = (name, kind, look)
-    mids = [i for i in order if msgs[i]["model"] != "<synthetic>"]
+    mids = [i for i in order if not msgs[i]["synthetic"]]
     if not mids or first is None:
         return None
     return _fold(msgs, mids, prs, first, last, is_main)
@@ -234,7 +275,8 @@ def _fold(msgs, mids, prs, first, last, is_main):
     tot = [0, 0, 0, 0]
     cost = 0.0
     tool_calls = collections.Counter()
-    waste = {k: [0, 0, 0.0] for k in WASTE_KEYS}
+    waste = _new_waste()
+    days = {}
     models = collections.Counter()
     efforts = collections.Counter()
     max_prompt = 0
@@ -246,9 +288,17 @@ def _fold(msgs, mids, prs, first, last, is_main):
         prompt = inp + cr + cc
         tokens = prompt + out
         c = cost_usd(model, inp, out, cr, cc, is_main)
+        try:
+            day = _ts(rec["ts"]).astimezone(timezone.utc).date().isoformat()
+        except (ValueError, AttributeError):
+            day = first[0].astimezone(timezone.utc).date().isoformat()
+        bucket = days.setdefault(day, {"tokens": 0, "cost_usd": 0.0, "turns": 0, "wait_turns": 0, "waste": _new_waste()})
         for i, v in enumerate(rec["u"]):
             tot[i] += v
         cost += c
+        bucket["tokens"] += tokens
+        bucket["cost_usd"] += c
+        bucket["turns"] += 1
         models[model] += 1
         if rec["effort"]:
             efforts[rec["effort"]] += 1
@@ -256,17 +306,20 @@ def _fold(msgs, mids, prs, first, last, is_main):
             tool_calls[name] += 1
         max_prompt = max(max_prompt, prompt)
         kind = _msg_kind(rec["tools"])
+        for w in (waste, bucket["waste"]):
+            if kind in ("wait", "peek"):
+                _add(w["wait"], tokens, c)
+            if rec["tools"] and all(t[2] for t in rec["tools"].values()):
+                _add(w["lookup"], tokens, c)
+            if prompt > BIG_CTX:
+                _add(w["big_ctx"], tokens, c)
+            if prev and prompt >= REWRITE_MIN_PROMPT and cc >= REWRITE_FRACTION * prompt:
+                slot = w["cache_rewrite"]
+                slot[0] += 1
+                slot[1] += cc
+                slot[2] += _rewrite_extra(model, inp, cr, cc, is_main)
         if kind in ("wait", "peek"):
-            _add(waste["wait"], tokens, c)
-        if rec["tools"] and all(t[2] for t in rec["tools"].values()):
-            _add(waste["lookup"], tokens, c)
-        if prompt > BIG_CTX:
-            _add(waste["big_ctx"], tokens, c)
-        if prev and prompt >= REWRITE_MIN_PROMPT and cc >= REWRITE_FRACTION * prompt:
-            w = waste["cache_rewrite"]
-            w[0] += 1
-            w[1] += cc
-            w[2] += _rewrite_extra(model, inp, cr, cc, is_main)
+            bucket["wait_turns"] += 1
         prev = True
     return {
         "input_tokens": tot[0],
@@ -282,10 +335,22 @@ def _fold(msgs, mids, prs, first, last, is_main):
         "last_ts": last[1],
         "prs": sorted(prs),
         "max_prompt_tokens": max_prompt,
-        "waste": {k: {"turns": v[0], "tokens": v[1], "usd": round(v[2], 6)} for k, v in waste.items()},
+        "waste": _waste_out(waste),
+        "days": {
+            d: {**{k: (round(v, 6) if k == "cost_usd" else v) for k, v in b.items() if k != "waste"}, "waste": _waste_out(b["waste"])}
+            for d, b in sorted(days.items())
+        },
         "model": models.most_common(1)[0][0] if models else None,
         "effort": efforts.most_common(1)[0][0] if efforts else None,
     }
+
+
+def _new_waste():
+    return {k: [0, 0, 0.0] for k in WASTE_KEYS}
+
+
+def _waste_out(w):
+    return {k: {"turns": v[0], "tokens": v[1], "usd": round(v[2], 6)} for k, v in w.items()}
 
 
 def _add(slot, tokens, c):
@@ -337,9 +402,9 @@ def _load_ledger(path):
     return rows
 
 
-def ingest(projects_dir, ledger_path, dry_run=False):
+def ingest(projects_dir, ledger_path, dry_run=False, with_descriptions=False):
     """Append one ledger line per agent not already recorded at the same (agent_id, last_ts). Returns counts only."""
-    seen = {(r["agent_id"], r["last_ts"]) for r in _load_ledger(ledger_path)}
+    seen = {(r.get("session_id"), r["agent_id"], r["last_ts"]) for r in _load_ledger(ledger_path)}
     new = []
     agents = skipped = 0
     for sid, aid, path, meta_path, is_main in _agents(projects_dir):
@@ -347,16 +412,16 @@ def ingest(projects_dir, ledger_path, dry_run=False):
         if parsed is None:
             continue
         agents += 1
-        if (aid, parsed["last_ts"]) in seen:
+        if (sid, aid, parsed["last_ts"]) in seen:
             skipped += 1
             continue
         meta = _meta(meta_path)
-        desc = meta.get("description") if isinstance(meta.get("description"), str) else ""
-        if is_main:
-            desc = "main session"
-        model = parsed.pop("model") or (meta.get("model") if isinstance(meta.get("model"), str) else None)
-        effort = parsed.pop("effort") or (meta.get("effort") if isinstance(meta.get("effort"), str) else None)
-        line = {"session_id": sid, "agent_id": aid, "description": desc[:DESC_MAX], "model": model, "effort": effort}
+        model = parsed.pop("model") or clean_model(meta.get("model"))
+        effort = parsed.pop("effort") or clean_effort(meta.get("effort"))
+        role = "main" if is_main else clean_name(meta.get("agentType"))
+        line = {"session_id": sid, "agent_id": aid, "role": role, "model": model, "effort": effort}
+        if with_descriptions and not is_main and isinstance(meta.get("description"), str):
+            line["description"] = meta["description"][:DESC_MAX]
         line.update(parsed)
         new.append(line)
     if new and not dry_run:
@@ -376,17 +441,18 @@ def _tokens(r):
 
 
 def _latest(rows):
-    """Latest snapshot per agent_id (greatest last_ts; the later ledger line wins a tie)."""
+    """Latest snapshot per (session_id, agent_id): greatest last_ts, the later ledger line winning a tie."""
     best = {}
     for r in rows:
         try:
             d = _ts(r["last_ts"])
         except ValueError:
             continue
-        cur = best.get(r["agent_id"])
+        key = (r.get("session_id"), r["agent_id"])
+        cur = best.get(key)
         if cur is None or d >= cur[0]:
-            best[r["agent_id"]] = (d, r)
-    return [best[k] for k in sorted(best)]
+            best[key] = (d, r)
+    return [best[k][1] for k in sorted(best, key=lambda k: (str(k[0]), k[1]))]
 
 
 def load_merged_prs(path):
@@ -401,17 +467,49 @@ def load_merged_prs(path):
     return out
 
 
+def _buckets(r):
+    """(date, bucket) pairs of a ledger line. A line without per-day buckets counts wholly on its last_ts day."""
+    days = r.get("days")
+    if isinstance(days, dict):
+        return [(date.fromisoformat(d), b) for d, b in sorted(days.items()) if isinstance(b, dict)]
+    try:
+        d = _ts(r["last_ts"]).astimezone(timezone.utc).date()
+    except (ValueError, AttributeError):
+        return []
+    return [(d, {"tokens": _tokens(r), "cost_usd": r.get("est_cost_usd", 0.0), "turns": r.get("turns", 0),
+                 "wait_turns": r.get("wait_turns", 0), "waste": r.get("waste") or {}})]
+
+
+def _in(d, lo, hi):
+    """Whole UTC days: lo's day is excluded, hi's day is included (7 days for hi = now, lo = now - 7 d)."""
+    return lo.date() < d <= hi.date()
+
+
+def _select(snaps, lo, hi):
+    """[(line, [buckets inside the window])] for lines with at least one bucket in the window."""
+    out = []
+    for r in snaps:
+        try:
+            bs = [b for d, b in _buckets(r) if _in(d, lo, hi)]
+        except ValueError:
+            continue
+        if bs:
+            out.append((r, bs))
+    return out
+
+
 def _window(snaps, lo, hi, merged):
-    sel = [r for d, r in snaps if lo < d <= hi]
-    prs = {int(p) for r in sel for p in r.get("prs", []) if isinstance(p, int)}
+    sel = _select(snaps, lo, hi)
+    prs = {int(p) for r, _ in sel for p in r.get("prs", []) if isinstance(p, int)}
     if merged is None:
         n = len(prs)
     else:
-        n = sum(1 for p, at in merged.items() if (lo < at <= hi if at else p in prs))
-    tokens = sum(_tokens(r) for r in sel)
-    cost = sum(r.get("est_cost_usd", 0.0) for r in sel)
-    turns = sum(r.get("turns", 0) for r in sel)
-    wait = sum(r.get("wait_turns", 0) for r in sel)
+        n = sum(1 for p, at in merged.items() if (_in(at.astimezone(timezone.utc).date(), lo, hi) if at else p in prs))
+    bs = [b for _, group in sel for b in group]
+    tokens = sum(b.get("tokens", 0) for b in bs)
+    cost = sum(b.get("cost_usd", 0.0) for b in bs)
+    turns = sum(b.get("turns", 0) for b in bs)
+    wait = sum(b.get("wait_turns", 0) for b in bs)
     return {
         "agents": len(sel),
         "tokens": tokens,
@@ -419,26 +517,26 @@ def _window(snaps, lo, hi, merged):
         "turns": turns,
         "wait_turns": wait,
         "wait_share": (wait / turns) if turns else None,
-        "merged_prs": n,
+        "prs": n,
         "tokens_per_pr": int(round(tokens / n)) if n else None,
         "cost_per_pr": (cost / n) if n else None,
     }
 
 
 def _waste(snaps, lo, hi):
-    sel = [r for d, r in snaps if lo < d <= hi]
     agg = {k: [0, 0, 0.0] for k in PATTERN_NAMES}
     mapping = {"wait": "wait_peek_turns", "big_ctx": "large_context_turns", "cache_rewrite": "cache_rewrites", "lookup": "harness_lookup_turns"}
-    for r in sel:
-        for key, name in mapping.items():
-            w = (r.get("waste") or {}).get(key) or {}
-            agg[name][0] += w.get("turns", 0)
-            agg[name][1] += w.get("tokens", 0)
-            agg[name][2] += w.get("usd", 0.0)
+    for r, bs in _select(snaps, lo, hi):
+        for b in bs:
+            for key, name in mapping.items():
+                w = (b.get("waste") or {}).get(key) or {}
+                agg[name][0] += w.get("turns", 0)
+                agg[name][1] += w.get("tokens", 0)
+                agg[name][2] += w.get("usd", 0.0)
         if not str(r["agent_id"]).startswith("main-") and r.get("turns", 0) >= LONG_AGENT_TURNS:
             agg["long_running_agents"][0] += 1
-            agg["long_running_agents"][1] += _tokens(r)
-            agg["long_running_agents"][2] += r.get("est_cost_usd", 0.0)
+            agg["long_running_agents"][1] += sum(b.get("tokens", 0) for b in bs)
+            agg["long_running_agents"][2] += sum(b.get("cost_usd", 0.0) for b in bs)
     rows = [{"pattern": k, "definition": PATTERN_NAMES[k], "count": v[0], "tokens": v[1], "usd": round(v[2], 6)} for k, v in agg.items() if v[0]]
     rows.sort(key=lambda x: (-x["usd"], x["pattern"]))
     return rows[:5]
@@ -449,8 +547,9 @@ def build_report(ledger_path, now, merged_prs=None):
     snaps = _latest(_load_ledger(ledger_path))
     wk, wk4 = now_d - timedelta(days=7), now_d - timedelta(days=35)
     return {
-        "now": now_d.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "merged_prs_source": "merged-prs file" if merged_prs is not None else "derived from PR numbers present in the ledger",
+        "now": now_d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "pr_source": "merged-prs file" if merged_prs is not None else "derived from PR numbers present in the ledger",
+        "pr_label": "merged PRs" if merged_prs is not None else "PRs touched",
         "this_week": _window(snaps, wk, now_d, merged_prs),
         "previous_4_weeks": _window(snaps, wk4, wk, merged_prs),
         "waste": _waste(snaps, wk4, now_d),
@@ -462,13 +561,17 @@ def _num(x, fmt):
 
 
 def format_report(rep):
-    out = [f"usage report as of {rep['now']} (latest snapshot per agent, windows by last_ts)", f"merged PRs: {rep['merged_prs_source']}"]
-    for key, label in (("this_week", "this week"), ("previous_4_weeks", "previous 4 weeks")):
+    label = rep["pr_label"]
+    out = [
+        f"usage report as of {rep['now']} (latest snapshot per agent; windows are whole UTC days from per-day buckets)",
+        f"PR count source: {rep['pr_source']}",
+    ]
+    for key, name in (("this_week", "this week"), ("previous_4_weeks", "previous 4 weeks")):
         w = rep[key]
         out.append(
-            f"{label}: agents {w['agents']}, tokens {w['tokens']}, cost ${w['cost_usd']:.2f}, turns {w['turns']}, "
+            f"{name}: agents {w['agents']}, tokens {w['tokens']}, cost ${w['cost_usd']:.2f}, turns {w['turns']}, "
             f"wait turns {w['wait_turns']} ({_num(None if w['wait_share'] is None else 100 * w['wait_share'], '{:.1f}')}%), "
-            f"merged PRs {w['merged_prs']}, tokens/PR {_num(w['tokens_per_pr'], '{}')}, cost/PR ${_num(w['cost_per_pr'], '{:.2f}')}"
+            f"{label} {w['prs']}, tokens/PR {_num(w['tokens_per_pr'], '{}')}, cost/PR ${_num(w['cost_per_pr'], '{:.2f}')}"
         )
     out.append("top waste patterns, last 5 weeks (by cost):")
     for i, p in enumerate(rep["waste"], 1):
@@ -489,11 +592,13 @@ def _human(n):
 def statusline(ledger_path, now, merged_prs=None):
     now_d = _ts(now) if isinstance(now, str) else now
     snaps = _latest(_load_ledger(ledger_path))
-    today = [r for d, r in snaps if d.date() == now_d.date() and d <= now_d]
-    tok = sum(_tokens(r) for r in today)
-    usd = sum(r.get("est_cost_usd", 0.0) for r in today)
+    # the window (now - 1 day, now] in whole UTC days is exactly today
+    today = [b for _, group in _select(snaps, now_d - timedelta(days=1), now_d) for b in group]
+    tok = sum(b.get("tokens", 0) for b in today)
+    usd = sum(b.get("cost_usd", 0.0) for b in today)
     per = _window(snaps, now_d - timedelta(days=7), now_d, merged_prs)["tokens_per_pr"]
-    return f"usage: today {_human(tok)} tok ${usd:.2f} | {'n/a' if per is None else _human(per)} tok/PR (7d)"
+    what = "merged PR" if merged_prs is not None else "PR touched"
+    return f"usage: today {_human(tok)} tok ${usd:.2f} | {'n/a' if per is None else _human(per)} tok per {what} (7d)"
 
 
 def main(argv=None):
@@ -501,10 +606,12 @@ def main(argv=None):
     ap.add_argument("--projects-dir", type=Path, default=DEFAULT_PROJECTS)
     ap.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
     ap.add_argument("--dry-run", action="store_true", help="count what would be appended; write nothing")
+    ap.add_argument("--with-descriptions", action="store_true",
+                    help="also store each subagent's meta description (written by the spawning model), cut to 80 chars")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--statusline", action="store_true")
     ap.add_argument("--merged-prs-file", type=Path, help="JSON list of merged PR numbers (or {number, merged_at} objects)")
-    ap.add_argument("--now", help="ISO time to treat as now (tests)")
+    ap.add_argument("--now", help="ISO time to treat as now (tests); a time without a zone is UTC")
     a = ap.parse_args(argv)
     now = _ts(a.now) if a.now else datetime.now(timezone.utc)
     merged = load_merged_prs(a.merged_prs_file) if a.merged_prs_file else None
@@ -514,7 +621,7 @@ def main(argv=None):
         if a.statusline:
             print(statusline(a.ledger, now, merged))
         return 0
-    s = ingest(a.projects_dir, a.ledger, dry_run=a.dry_run)
+    s = ingest(a.projects_dir, a.ledger, dry_run=a.dry_run, with_descriptions=a.with_descriptions)
     print(f"{'dry-run ' if a.dry_run else ''}ledger: agents={s['agents']} appended={s['appended']} skipped={s['skipped']} total_tokens={s['total_tokens']}")
     return 0
 

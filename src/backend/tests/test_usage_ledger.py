@@ -20,6 +20,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 FIX = Path(__file__).parent / "fixtures" / "usage_ledger" / "projects"
+HOSTILE = Path(__file__).parent / "fixtures" / "usage_ledger" / "hostile"
 CANARY = "CANARY-SECRET-7f3a"
 SESSION = "11111111-aaaa-4bbb-8ccc-000000000001"
 NOW = "2026-12-08T12:00:00Z"
@@ -84,14 +85,16 @@ def test_hc_usage_002_cost_uses_audit_price_table(ingested):
 def test_hc_usage_003_subagent_meta_effort_and_nested_workflow_agents(ingested):
     _, summary, rows = ingested
     s = rows["a0b1"]
-    assert s["description"] == "Build the thing (synthetic fixture agent)"
+    assert s["role"] == "general-purpose"
+    assert "description" not in s  # the spawning model writes descriptions: off unless --with-descriptions
     assert s["model"] == "claude-sonnet-5-5"
     assert s["effort"] == "high"
     assert (s["input_tokens"], s["cache_read_tokens"], s["cache_write_tokens"], s["output_tokens"]) == (58, 20200, 10200, 200)
     assert s["turns"] == 3
     assert s["wall_s"] == 370  # 08:59:50 -> 09:06:00
     # agent under subagents/workflows/wf_*/ is found; journal.jsonl and the usage-less session are not agents
-    assert rows["a0c2"]["description"] == ""
+    assert rows["a0c2"]["role"] is None
+    assert rows[f"main-{SESSION}"]["role"] == "main"
     assert rows["a0c2"]["turns"] == 1
     assert set(rows) == {f"main-{SESSION}", "a0b1", "a0c2"}
     assert summary["agents"] == 3 and summary["appended"] == 3 and summary["skipped"] == 0
@@ -210,7 +213,7 @@ def test_hc_usage_012_dry_run_writes_nothing(tmp_path):
     assert not ledger.exists()
 
 
-def test_hc_usage_013_description_is_truncated_to_80_chars(tmp_path):
+def test_hc_usage_013_description_is_opt_in_and_truncated_to_80_chars(tmp_path):
     proj = tmp_path / "proj"
     (proj / "s1" / "subagents").mkdir(parents=True)
     (proj / "s1" / "subagents" / "agent-a9.jsonl").write_text(json.dumps(
@@ -219,14 +222,17 @@ def test_hc_usage_013_description_is_truncated_to_80_chars(tmp_path):
     (proj / "s1" / "subagents" / "agent-a9.meta.json").write_text(json.dumps({"description": "x" * 200}))
     ledger = tmp_path / "l.jsonl"
     ul.ingest(proj, ledger)
-    assert _read(ledger)[0]["description"] == "x" * 80
+    assert "description" not in _read(ledger)[0]
+    ledger2 = tmp_path / "l2.jsonl"
+    ul.ingest(proj, ledger2, with_descriptions=True)
+    assert _read(ledger2)[0]["description"] == "x" * 80
 
 
 # ---- report ---------------------------------------------------------------------------------------
 
 def _line(agent_id, last_ts, tokens, cost, turns, wait, prs, waste=None):
     return {
-        "session_id": "s", "agent_id": agent_id, "description": "", "model": "claude-opus-5-5", "effort": None,
+        "session_id": "s", "agent_id": agent_id, "role": None, "model": "claude-opus-5-5", "effort": None,
         "input_tokens": tokens, "cache_read_tokens": 0, "cache_write_tokens": 0, "output_tokens": 0,
         "est_cost_usd": cost, "turns": turns, "tool_calls": {}, "wait_turns": wait, "wall_s": 0,
         "first_ts": last_ts, "last_ts": last_ts, "prs": prs, "max_prompt_tokens": 0, "waste": waste or {},
@@ -269,11 +275,11 @@ def test_hc_usage_014_report_numbers_derived_merged_prs(report_ledger):
     tw, pv = rep["this_week"], rep["previous_4_weeks"]
     assert (tw["agents"], tw["tokens"], tw["cost_usd"], tw["turns"], tw["wait_turns"]) == (2, 1_500_000, pytest.approx(3.0), 150, 10)
     assert tw["wait_share"] == pytest.approx(10 / 150)
-    assert (tw["merged_prs"], tw["tokens_per_pr"], tw["cost_per_pr"]) == (3, 500_000, pytest.approx(1.0))
+    assert (tw["prs"], tw["tokens_per_pr"], tw["cost_per_pr"]) == (3, 500_000, pytest.approx(1.0))
     assert (pv["agents"], pv["tokens"], pv["cost_usd"], pv["turns"], pv["wait_turns"]) == (2, 4_000_000, pytest.approx(8.0), 300, 50)
     assert pv["wait_share"] == pytest.approx(50 / 300)
-    assert (pv["merged_prs"], pv["tokens_per_pr"], pv["cost_per_pr"]) == (3, 1_333_333, pytest.approx(8 / 3))
-    assert rep["merged_prs_source"] == "derived from PR numbers present in the ledger"
+    assert (pv["prs"], pv["tokens_per_pr"], pv["cost_per_pr"]) == (3, 1_333_333, pytest.approx(8 / 3))
+    assert rep["pr_source"] == "derived from PR numbers present in the ledger" and rep["pr_label"] == "PRs touched"
 
 
 def test_hc_usage_015_report_with_merged_prs_file(report_ledger, tmp_path):
@@ -282,10 +288,10 @@ def test_hc_usage_015_report_with_merged_prs_file(report_ledger, tmp_path):
     mf = tmp_path / "merged.json"
     mf.write_text(json.dumps([1, 3, 10, 500]))
     rep = ul.build_report(report_ledger, NOW, merged_prs=ul.load_merged_prs(mf))
-    assert (rep["this_week"]["merged_prs"], rep["this_week"]["tokens_per_pr"]) == (2, 750_000)
-    assert (rep["previous_4_weeks"]["merged_prs"], rep["previous_4_weeks"]["tokens_per_pr"]) == (1, 4_000_000)
+    assert (rep["this_week"]["prs"], rep["this_week"]["tokens_per_pr"]) == (2, 750_000)
+    assert (rep["previous_4_weeks"]["prs"], rep["previous_4_weeks"]["tokens_per_pr"]) == (1, 4_000_000)
     assert rep["previous_4_weeks"]["cost_per_pr"] == pytest.approx(8.0)
-    assert rep["merged_prs_source"] == "merged-prs file"
+    assert rep["pr_source"] == "merged-prs file" and rep["pr_label"] == "merged PRs"
 
 
 def test_hc_usage_016_top_waste_patterns_ordered_by_cost(report_ledger):
@@ -313,6 +319,7 @@ def test_hc_usage_017_report_text_is_deterministic(report_ledger):
     assert "this week" in a and "previous 4 weeks" in a
     assert a.index("long_running_agents") < a.index("wait_peek_turns") < a.index("harness_lookup_turns")
     assert "500000" in a and "6.7%" in a and "16.7%" in a
+    assert "PRs touched" in a and "merged" not in a  # no merged-PR list was given, so nothing may say "merged"
 
 
 def test_hc_usage_018_report_on_empty_or_missing_ledger(tmp_path):
@@ -329,28 +336,34 @@ def test_hc_usage_019_statusline_format(report_ledger):
     # tokens per merged PR over the last 7 days = (1,500,000 + 200,000) / 3 PRs = 566,667 -> "566.7k".
     rows = _read(report_ledger) + [_line("T", "2026-12-08T08:00:00Z", 200_000, 0.50, 10, 0, [])]
     _write_ledger(report_ledger, rows)
-    assert ul.statusline(report_ledger, NOW) == "usage: today 200.0k tok $0.50 | 566.7k tok/PR (7d)"
+    assert ul.statusline(report_ledger, NOW) == "usage: today 200.0k tok $0.50 | 566.7k tok per PR touched (7d)"
 
 
 def test_hc_usage_020_statusline_without_prs_or_ledger(tmp_path):
-    assert ul.statusline(tmp_path / "none.jsonl", NOW) == "usage: today 0 tok $0.00 | n/a tok/PR (7d)"
+    assert ul.statusline(tmp_path / "none.jsonl", NOW) == "usage: today 0 tok $0.00 | n/a tok per PR touched (7d)"
 
 
 # ---- privacy --------------------------------------------------------------------------------------
 
-def test_hc_usage_021_canary_never_reaches_ledger_report_or_statusline(tmp_path, capsys):
+def test_hc_usage_021_canary_never_reaches_ledger_report_statusline_or_stderr(tmp_path, capsys):
+    # FIX has the canary in messages, prompts, tool inputs and results; HOSTILE also has it in model, effort,
+    # tool name, and the meta agentType, description, model and effort fields (values the allow-lists reject).
     ledger = tmp_path / "l.jsonl"
-    assert ul.main(["--projects-dir", str(FIX), "--ledger", str(ledger)]) == 0
-    out = capsys.readouterr().out
-    assert ul.main(["--ledger", str(ledger), "--report", "--now", "2026-12-08T00:00:00Z"]) == 0
-    out += capsys.readouterr().out
-    assert ul.main(["--ledger", str(ledger), "--statusline", "--now", "2026-12-03T12:00:00Z"]) == 0
-    out += capsys.readouterr().out
-    assert ul.main(["--projects-dir", str(FIX), "--ledger", str(tmp_path / "d.jsonl"), "--dry-run"]) == 0
-    out += capsys.readouterr().out
+    seen_out = seen_err = ""
+    for proj in (FIX, HOSTILE):
+        assert ul.main(["--projects-dir", str(proj), "--ledger", str(ledger)]) == 0
+        assert ul.main(["--projects-dir", str(proj), "--ledger", str(tmp_path / "d.jsonl"), "--dry-run"]) == 0
+        cap = capsys.readouterr()
+        seen_out += cap.out
+        seen_err += cap.err
+    for argv in (["--report", "--now", "2026-12-08T00:00:00Z"], ["--statusline", "--now", "2026-12-02T12:00:00Z"]):
+        assert ul.main(["--ledger", str(ledger)] + argv) == 0
+        cap = capsys.readouterr()
+        seen_out += cap.out
+        seen_err += cap.err
     text = ledger.read_text()
-    assert text.strip()
-    for blob in (text, out):
+    assert text.strip() and "a0b1" in text and "ah1" in text
+    for blob in (text, seen_out, seen_err):
         assert CANARY not in blob
         assert "subagent brief" not in blob and "thinking aloud" not in blob and "prompt text" not in blob
 
@@ -358,17 +371,167 @@ def test_hc_usage_021_canary_never_reaches_ledger_report_or_statusline(tmp_path,
 def test_hc_usage_022_ledger_lines_hold_only_whitelisted_numeric_fields(ingested):
     ledger, _, _ = ingested
     allowed = {
-        "session_id", "agent_id", "description", "model", "effort", "input_tokens", "cache_read_tokens",
+        "session_id", "agent_id", "role", "model", "effort", "input_tokens", "cache_read_tokens",
         "cache_write_tokens", "output_tokens", "est_cost_usd", "turns", "tool_calls", "wait_turns", "wall_s",
-        "first_ts", "last_ts", "prs", "max_prompt_tokens", "waste",
+        "first_ts", "last_ts", "prs", "max_prompt_tokens", "waste", "days",
     }
     for row in _read(ledger):
         assert set(row) == allowed
         assert all(isinstance(p, int) for p in row["prs"])
         assert all(isinstance(k, str) and isinstance(v, int) for k, v in row["tool_calls"].items())
-        assert len(row["description"]) <= 80
 
 
 def test_hc_usage_023_default_ledger_path_is_outside_the_repo():
     assert ul.DEFAULT_LEDGER.name == "ledger.jsonl"
     assert REPO_ROOT not in ul.DEFAULT_LEDGER.parents
+
+
+# ---- untrusted fields -----------------------------------------------------------------------------
+
+def test_hc_usage_024_untrusted_model_effort_tool_and_role_fall_back_to_other(tmp_path):
+    # Hostile main session: a model with a space, a dict model, a string and a dict effort, a tool named with a
+    # space and a tool named with an int. Hostile subagent: no model or effort on its lines, junk in meta.
+    ledger = tmp_path / "l.jsonl"
+    ul.ingest(HOSTILE, ledger)
+    rows = {r["agent_id"]: r for r in _read(ledger)}
+    m = rows["main-33333333-cccc-4ddd-8eee-000000000003"]
+    assert (m["model"], m["effort"]) == ("other", "other")
+    assert m["tool_calls"] == {"other": 2}
+    assert m["est_cost_usd"] == 0.0 and m["turns"] == 2 and m["input_tokens"] == 30
+    s = rows["ah1"]
+    assert (s["model"], s["effort"], s["role"]) == ("other", "other", "other")
+    assert "description" not in s
+
+
+@pytest.mark.parametrize("raw, want", [("claude-opus-5-5", "claude-opus-5-5"), ("claude-opus-5-5[1m]", "claude-opus-5-5[1m]"),
+                                       ("a b", "other"), ("x" * 65, "other"), ({"a": 1}, "other"), (7, "other"), (None, None)])
+def test_hc_usage_025_model_allow_list(raw, want):
+    assert ul.clean_model(raw) == want
+
+
+@pytest.mark.parametrize("raw, want", [("low", "low"), ("xhigh", "xhigh"), ("MAX", "other"), ({"a": 1}, "other"), (None, None)])
+def test_hc_usage_026_effort_allow_list(raw, want):
+    assert ul.clean_effort(raw) == want
+
+
+def test_hc_usage_027_cost_of_non_string_model_is_zero_not_a_crash():
+    assert ul.cost_usd({"x": 1}, 10, 10, 10, 10, False) == 0.0
+
+
+# ---- per-day buckets and windows -------------------------------------------------------------------
+
+def _msg(ts, mid, inp, cc=0, cr=0, tools=None, model="claude-opus-5-5"):
+    return json.dumps({"type": "assistant", "timestamp": ts, "message": {
+        "id": mid, "model": model, "content": tools or [],
+        "usage": {"input_tokens": inp, "cache_read_input_tokens": cr, "cache_creation_input_tokens": cc, "output_tokens": 0}}}) + "\n"
+
+
+def test_hc_usage_028_multi_day_session_is_split_by_message_day(tmp_path):
+    # One main session with a message on 2026-11-20 (1000 tokens) and one on 2026-12-07 (500 tokens).
+    # At 2026-12-08 the first is in the previous four weeks and the second is this week; today (12-08) is empty.
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "s1.jsonl").write_text(_msg("2026-11-20T10:00:00Z", "a", 1000) + _msg("2026-12-07T10:00:00Z", "b", 500))
+    ledger = tmp_path / "l.jsonl"
+    ul.ingest(proj, ledger)
+    row = _read(ledger)[0]
+    assert set(row["days"]) == {"2026-11-20", "2026-12-07"}
+    assert row["days"]["2026-11-20"]["tokens"] == 1000 and row["days"]["2026-12-07"]["turns"] == 1
+    rep = ul.build_report(ledger, NOW)
+    assert rep["this_week"]["tokens"] == 500 and rep["this_week"]["turns"] == 1
+    assert rep["previous_4_weeks"]["tokens"] == 1000
+    assert ul.statusline(ledger, NOW).startswith("usage: today 0 tok $0.00")
+    assert ul.statusline(ledger, "2026-12-07T23:00:00Z").startswith("usage: today 500 tok $")
+
+
+def test_hc_usage_029_window_edges_use_whole_utc_days(tmp_path):
+    # NOW = 2026-12-08T12:00Z. This week = days 12-02..12-08; previous four weeks = 11-04..12-01.
+    # 12-01 is the last previous-window day, 12-02 the first this-week day, 11-03 is out, 12-09 is the future.
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    days = ["2026-11-03", "2026-11-04", "2026-12-01", "2026-12-02", "2026-12-08", "2026-12-09"]
+    for i, d in enumerate(days):
+        (proj / f"s{i}.jsonl").write_text(_msg(f"{d}T10:00:00Z", f"m{i}", 10 ** i))
+    ledger = tmp_path / "l.jsonl"
+    ul.ingest(proj, ledger)
+    rep = ul.build_report(ledger, NOW)
+    assert rep["previous_4_weeks"]["tokens"] == 10 + 100  # 11-04, 12-01
+    assert rep["this_week"]["tokens"] == 1000 + 10000  # 12-02, 12-08
+
+
+def test_hc_usage_030_naive_timestamps_are_utc(tmp_path):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "s1.jsonl").write_text(_msg("2026-12-07T23:30:00", "a", 100) + _msg("2026-12-08T00:30:00", "b", 50))
+    ledger = tmp_path / "l.jsonl"
+    ul.ingest(proj, ledger)
+    row = _read(ledger)[0]
+    assert row["wall_s"] == 3600 and set(row["days"]) == {"2026-12-07", "2026-12-08"}
+    # naive --now behaves like the same instant with a Z; naive merged_at likewise
+    assert ul.build_report(ledger, "2026-12-08T12:00:00") == ul.build_report(ledger, NOW)
+    mf = tmp_path / "m.json"
+    mf.write_text(json.dumps([{"number": 5, "merged_at": "2026-12-08T01:00:00"}]))
+    rep = ul.build_report(ledger, "2026-12-08T12:00:00", merged_prs=ul.load_merged_prs(mf))
+    assert rep["this_week"]["prs"] == 1 and rep["this_week"]["tokens_per_pr"] == 150
+
+
+def test_hc_usage_031_latest_snapshot_is_keyed_by_session_and_agent(tmp_path):
+    rows = [_line("same", "2026-12-07T00:00:00Z", 100, 1.0, 1, 0, []), _line("same", "2026-12-06T00:00:00Z", 900, 1.0, 1, 0, [])]
+    other = _line("same", "2026-12-05T00:00:00Z", 7, 1.0, 1, 0, [])
+    other["session_id"] = "other-session"
+    rows.append(other)
+    p = tmp_path / "l.jsonl"
+    _write_ledger(p, rows)
+    assert ul.build_report(p, NOW)["this_week"]["tokens"] == 100 + 7
+
+
+def test_hc_usage_032_statusline_with_merged_file_says_merged(report_ledger, tmp_path):
+    mf = tmp_path / "m.json"
+    mf.write_text(json.dumps([1, 3]))
+    line = ul.statusline(report_ledger, NOW, merged_prs=ul.load_merged_prs(mf))
+    assert line == "usage: today 0 tok $0.00 | 750.0k tok per merged PR (7d)"
+    assert "merged PRs" in ul.format_report(ul.build_report(report_ledger, NOW, ul.load_merged_prs(mf)))
+
+
+# ---- pricing and turn rules -------------------------------------------------------------------------
+
+def test_hc_usage_033_haiku_price_jumps_fivefold_above_100k_prompt():
+    assert ul.cost_usd("claude-haiku-5-5", 100_000, 0, 0, 0, False) == pytest.approx(0.01)
+    assert ul.cost_usd("claude-haiku-5-5", 100_001, 0, 0, 0, False) == pytest.approx(5 * 100_001 * 0.10 / 1e6)
+    assert ul.cost_usd("claude-haiku-5-5", 60_000, 0, 50_000, 0, False) == pytest.approx(5 * (60_000 * 0.10 + 50_000 * 0.01) / 1e6)
+
+
+def test_hc_usage_034_first_turn_is_never_a_cache_rewrite(tmp_path):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "s1.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 0, cc=60000))
+    ledger = tmp_path / "l.jsonl"
+    ul.ingest(proj, ledger)
+    assert _read(ledger)[0]["waste"]["cache_rewrite"]["turns"] == 0
+    (proj / "s1.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 0, cc=60000) + _msg("2026-12-07T10:05:00Z", "b", 0, cc=60000))
+    ledger2 = tmp_path / "l2.jsonl"
+    ul.ingest(proj, ledger2)
+    assert _read(ledger2)[0]["waste"]["cache_rewrite"]["turns"] == 1
+
+
+def test_hc_usage_035_repeated_tool_use_id_counts_once(tmp_path):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    blk = [{"type": "tool_use", "id": "tu_1", "name": "Read", "input": {"file_path": "/x"}}]
+    (proj / "s1.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 1, tools=blk) + _msg("2026-12-07T10:00:01Z", "a", 1, tools=blk))
+    ledger = tmp_path / "l.jsonl"
+    ul.ingest(proj, ledger)
+    assert _read(ledger)[0]["tool_calls"] == {"Read": 1} and _read(ledger)[0]["turns"] == 1
+
+
+def test_hc_usage_036_lookup_probe_uses_only_the_first_non_empty_key(tmp_path):
+    # Audit: path = file_path or path or pattern ...; a Grep whose pattern names queue.md but whose path is set
+    # is not a harness lookup, a Read of queue.md is.
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    grep = [{"type": "tool_use", "id": "t1", "name": "Grep", "input": {"path": "/src", "pattern": "queue.md"}}]
+    read = [{"type": "tool_use", "id": "t2", "name": "Read", "input": {"file_path": "/docs/queue.md"}}]
+    (proj / "s1.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 1, tools=grep) + _msg("2026-12-07T10:00:01Z", "b", 1, tools=read))
+    ledger = tmp_path / "l.jsonl"
+    ul.ingest(proj, ledger)
+    assert _read(ledger)[0]["waste"]["lookup"]["turns"] == 1
