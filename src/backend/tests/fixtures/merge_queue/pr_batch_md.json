@@ -7,17 +7,20 @@
   "deletions": 2,
   "files": [
     {
-      "path": "docs/plans/2026-12-09-batch-1299z-plan.md",
+      "filename": "docs/plans/2026-12-09-batch-1299z-plan.md",
+      "status": "modified",
       "additions": 30,
       "deletions": 0
     },
     {
-      "path": "docs/INDEX.md",
+      "filename": "docs/INDEX.md",
+      "status": "modified",
       "additions": 5,
       "deletions": 1
     },
     {
-      "path": "docs/_link_graph.json",
+      "filename": "docs/_link_graph.json",
+      "status": "modified",
       "additions": 5,
       "deletions": 1
     }

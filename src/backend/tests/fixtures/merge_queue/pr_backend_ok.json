@@ -7,12 +7,14 @@
   "deletions": 10,
   "files": [
     {
-      "path": "src/backend/modules/example.py",
+      "filename": "src/backend/modules/example.py",
+      "status": "modified",
       "additions": 100,
       "deletions": 10
     },
     {
-      "path": "src/backend/tests/test_example.py",
+      "filename": "src/backend/tests/test_example.py",
+      "status": "modified",
       "additions": 20,
       "deletions": 0
     }

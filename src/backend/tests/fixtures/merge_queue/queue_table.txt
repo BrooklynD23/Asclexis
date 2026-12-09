@@ -12,6 +12,14 @@
 | ROW-WIN-WAIVED | E | HARNESS | none | Windows check; WIN-WAIVE-9001 | none | `scripts/u.py` | 2 | claude | **READY** |
 | ROW-WIN-FAKE | E | HARNESS | none | Windows check; WIN-WAIVE-7777 | none | `scripts/t.py` | 2 | claude | **READY** |
 | ROW-WIN-NOT-WAIVED | E | HARNESS | none | Windows check, not waived | none | `scripts/s.py` | 2 | claude | **READY** |
+| ROW-ASKFIRST | E | HARNESS | none | none | `src/backend/core/auth.py` | `scripts/r.py` | 2 | claude | **READY** |
+| ROW-ASK-EMDASH | E | HARNESS | none | none | — | `scripts/r1.py` | 2 | claude | **READY** |
+| ROW-ASK-HYPHEN | E | HARNESS | none | none | - | `scripts/r2.py` | 2 | claude | **READY** |
+| ROW-ASK-NONE-NOTE | E | HARNESS | none | none | none (BATCH-1) | `scripts/r3.py` | 2 | claude | **READY** |
+| ROW-ASK-EMPTY | E | HARNESS | none | none |  | `scripts/r4.py` | 2 | claude | **READY** |
+| ROW-ASK-WORDS | E | HARNESS | none | none | nonexistent file list | `scripts/r5.py` | 2 | claude | **READY** |
+| ROW-OWNER-MERGE | E | HARNESS (owner merge only) | none | none | none | `scripts/q.py` | 2 | claude | **READY** |
+| ROW-NEVER-AGENT | E | HARNESS | none | none | none | `scripts/q2.py` | 2 | never agent | **READY** |
 
 ## Second table with a plain gates column
 

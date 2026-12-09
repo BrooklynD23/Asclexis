@@ -5,10 +5,13 @@ HC-MQ-002  --dry-run decides and logs but makes no merge call
 HC-MQ-003  one test per refusal reason (no-queue-row, row-not-ready, giant, ask-first, migration,
            dependency, windows-gate, gate-change, head-moved, checks-pending, checks-failed,
            specific-tests-missing, verdict-*, not-clean, draft, bad-input, gh-error)
-HC-MQ-004  BATCH .md-only PR merges without a verdict; a BATCH PR with a non-.md file is refused
+HC-MQ-004  BATCH .md-only PR needs a verdict like any other; a BATCH PR with a non-.md file is refused
 HC-MQ-005  loop: transient refusals are re-evaluated with sleeps of at most 270 s; --once never loops
 HC-MQ-006  fail closed: gh error, unparsable output, missing field and unknown conclusion all refuse
 HC-MQ-007  the script never names the queue file path literally
+HC-MQ-040  file list comes from the pulls files API (paginated); renames are classified by both names
+HC-MQ-043  a merge is recorded only after gh confirms state MERGED at the pinned head
+HC-MQ-045  gate files, ask-first files, row ask-first and owner-merge cells, WIN-WAIVE boundaries
 """
 
 from __future__ import annotations
@@ -54,6 +57,7 @@ class FakeRunner:
     """Replaces gh and git: returns fixture JSON and records every argv."""
 
     def __init__(self, prs=None, comments=None, queue_text=None, repo="acme/asclexis", fail=(), raw=None):
+        self.confirm: dict = {}  # overrides for the post-merge confirmation read
         self.owner_text = (FIX / "owner_decisions_table.txt").read_text(encoding="utf-8")
         self.prs = prs or {}
         self.comments = comments or {}
@@ -72,12 +76,23 @@ class FakeRunner:
         for sub, out in self.raw.items():
             if sub in joined:
                 return 0, out
+        if argv[:3] == ["gh", "pr", "view"] and argv[5] == "state,mergeCommit,headRefOid":
+            n = int(argv[3])
+            head = self.prs[n][-1] if isinstance(self.prs[n], list) else self.prs[n]
+            out = {"state": "MERGED" if n in self.merged else "OPEN", "mergeCommit": {"oid": "c" * 40},
+                   "headRefOid": head["headRefOid"]}
+            out.update(self.confirm)
+            return 0, json.dumps(out)
+        if argv[:3] == ["gh", "api", "--paginate"] and "/pulls/" in argv[3]:
+            data = self.prs[int(argv[3].split("/pulls/")[1].split("/")[0])]
+            data = data[-1] if isinstance(data, list) else data
+            return 0, json.dumps(data["files"])
         if argv[:3] == ["gh", "pr", "view"]:
             data = self.prs[int(argv[3])]
             if isinstance(data, list):  # one state per call; the last one repeats
                 data = data.pop(0) if len(data) > 1 else data[0]
             return 0, json.dumps(data)
-        if argv[:2] == ["gh", "api"]:
+        if argv[:2] == ["gh", "api"] and "/issues/comments/" in argv[2]:
             cid = int(argv[2].rsplit("/", 1)[1])
             return 0, json.dumps(self.comments[cid])
         if argv[:3] == ["gh", "repo", "view"]:
@@ -109,8 +124,8 @@ def with_files(base="pr_backend_ok.json", files=(), **over):
     """PR whose changed files are `files` (path or (path, additions, deletions))."""
     d = pr(base, **over)
     d["files"] = [
-        {"path": f, "additions": 1, "deletions": 0} if isinstance(f, str) else
-        {"path": f[0], "additions": f[1], "deletions": f[2]}
+        {"filename": f, "status": "modified", "additions": 1, "deletions": 0} if isinstance(f, str) else
+        {"filename": f[0], "status": "modified", "additions": f[1], "deletions": f[2]}
         for f in files
     ]
     return d
@@ -162,7 +177,7 @@ def test_hc_mq_001_happy_path_merges_with_exact_argv(tmp_path):
     flat = [a for c in r.calls for a in c]
     assert "--admin" not in flat and "--auto" not in flat
     assert ["gh", "pr", "view", str(PR), "--json",
-            "headRefOid,baseRefName,mergeStateStatus,isDraft,title,files,additions,deletions,statusCheckRollup"] in r.calls
+            "headRefOid,baseRefName,mergeStateStatus,isDraft,title,statusCheckRollup"] in r.calls
 
 
 def test_hc_mq_002_dry_run_makes_no_merge_call(tmp_path):
@@ -558,7 +573,7 @@ def test_hc_mq_018a_batch_md_only_without_verdict_is_refused(tmp_path):
 
 def test_hc_mq_018b_batch_with_non_md_file_refused_even_with_a_verdict(tmp_path):
     d = pr("pr_batch_md.json")
-    d["files"].append({"path": "scripts/helper.py", "additions": 3, "deletions": 0})
+    d["files"].append({"filename": "scripts/helper.py", "status": "added", "additions": 3, "deletions": 0})
     rc, recs, r = run(tmp_path, ok_runner(d))
     assert r.merge_calls() == [] and "no-queue-row" in codes(recs[-1])
 
@@ -652,7 +667,7 @@ def test_hc_mq_020b_unparsable_pr_output(tmp_path):
     assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])
 
 
-@pytest.mark.parametrize("field", ["headRefOid", "baseRefName", "mergeStateStatus", "isDraft", "title", "files", "statusCheckRollup"])
+@pytest.mark.parametrize("field", ["headRefOid", "baseRefName", "mergeStateStatus", "isDraft", "title", "statusCheckRollup"])
 def test_hc_mq_020c_missing_field(tmp_path, field):
     d = pr()
     del d[field]
@@ -762,7 +777,7 @@ def test_hc_mq_021h_merged_entry_is_not_evaluated_again(tmp_path):
     runner, entries = _two_prs([_pending(), pr()])
     rc, recs, r = run(tmp_path, runner, entries)
     views_101 = [c for c in r.calls if c[:4] == ["gh", "pr", "view", "101"]]
-    assert rc == 0 and len(views_101) == 2  # one evaluation plus the re-read before merging
+    assert rc == 0 and len(views_101) == 3  # evaluation, re-read before merging, confirmation after it
     assert r.merged == [101, 102]
 
 
@@ -921,7 +936,8 @@ def test_hc_mq_034_pr_and_verdict_are_read_again_right_before_merging(tmp_path):
     i_merge = next(i for i, c in enumerate(r.calls) if c[:3] == ["gh", "pr", "merge"])
     before = r.calls[:i_merge]
     assert len([c for c in before if c[:3] == ["gh", "pr", "view"]]) == 2
-    assert len([c for c in before if c[:2] == ["gh", "api"]]) == 2
+    assert len([c for c in before if c[:2] == ["gh", "api"] and "/issues/comments/" in c[2]]) == 2
+    assert len([c for c in before if c == FILES_CALL]) == 2  # the file list is re-read too
     assert r.calls[i_merge - 1][:2] == ["gh", "api"]
 
 
@@ -972,21 +988,39 @@ def test_hc_mq_035_empty_files_list_is_a_gh_error(tmp_path):
     assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])
 
 
-@pytest.mark.parametrize("bad", [{"path": "a.py", "additions": True, "deletions": 0}, {"path": "a.py", "additions": "5", "deletions": 0},
-                                 {"path": "a.py", "additions": 1}, {"additions": 1, "deletions": 0}, "a.py"])
+@pytest.mark.parametrize("bad", [
+    {"filename": "a.py", "status": "added", "additions": True, "deletions": 0},
+    {"filename": "a.py", "status": "added", "additions": "5", "deletions": 0},
+    {"filename": "a.py", "status": "added", "additions": 1},
+    {"status": "added", "additions": 1, "deletions": 0},
+    {"filename": 7, "status": "added", "additions": 1, "deletions": 0},
+    "a.py",
+])
 def test_hc_mq_035b_malformed_file_entry_is_a_gh_error(tmp_path, bad):
     rc, recs, r = run(tmp_path, ok_runner(pr(files=[bad])))
     assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])
 
 
+def _bounded_sleep(limit):
+    """A sleep stub that raises after `limit` calls, so a loop that fails to stop fails the test instead of hanging."""
+    calls: list[float] = []
+
+    def sleep(sec):
+        calls.append(sec)
+        if len(calls) > limit:
+            raise AssertionError("loop kept sleeping past max_rounds")
+
+    sleep.calls = calls
+    return sleep
+
+
 def test_hc_mq_036_max_rounds_ends_the_loop(tmp_path):
     mod = _load()
     runner = ok_runner(_pending())
-    sleeps: list[float] = []
-    qf = [entry()]
-    ok = mod.run_queue(qf, runner, dry_run=False, once=False, interval=5, log=None, sleep=sleeps.append, max_rounds=3)
+    sleep = _bounded_sleep(2)
+    ok = mod.run_queue([entry()], runner, dry_run=False, once=False, interval=5, log=None, sleep=sleep, max_rounds=3)
     views = [c for c in runner.calls if c[:3] == ["gh", "pr", "view"]]
-    assert ok is False and len(views) == 3 and sleeps == [5, 5]
+    assert ok is False and len(views) == 3 and sleep.calls == [5, 5]
 
 
 def test_hc_mq_036b_sleep_is_never_below_one_second_or_above_270(tmp_path):
@@ -996,6 +1030,234 @@ def test_hc_mq_036b_sleep_is_never_below_one_second_or_above_270(tmp_path):
         mod.run_queue([entry()], ok_runner(_pending()), dry_run=False, once=False, interval=interval,
                       log=None, sleep=sleeps.append, max_rounds=2)
         assert sleeps == [expect]
+
+
+# ---- file list from the pulls API, renames -------------------------------------------------------
+
+def api_file(name, status="modified", prev=None, add=1, dele=0):
+    d = {"filename": name, "status": status, "additions": add, "deletions": dele}
+    if prev is not None:
+        d["previous_filename"] = prev
+    return d
+
+
+def with_api_files(files, **over):
+    d = pr(**over)
+    d["files"] = files
+    return d
+
+
+FILES_CALL = ["gh", "api", "--paginate", "repos/acme/asclexis/pulls/101/files"]
+
+
+def test_hc_mq_040_file_list_comes_from_the_paginated_files_api(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner())
+    assert FILES_CALL in r.calls
+    assert not any("files" in c[-1].split(",") for c in r.calls if c[:3] == ["gh", "pr", "view"])
+
+
+def test_hc_mq_040b_concatenated_pages_are_all_read(tmp_path):
+    page1 = [api_file(f"src/backend/modules/a{i}.py") for i in range(20)]
+    page2 = [api_file(f"src/backend/modules/b{i}.py") for i in range(6)]
+    raw = {"pulls/101/files": json.dumps(page1) + "\n" + json.dumps(page2)}
+    rc, recs, r = run(tmp_path, ok_runner(raw=raw))
+    assert r.merge_calls() == [] and "giant" in codes(recs[-1])  # 26 files across two pages
+
+
+def test_hc_mq_040c_files_api_error_is_a_refusal(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(fail=["pulls/101/files"]))
+    assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("raw", ["", "not json", json.dumps({"filename": "a"}), json.dumps([1]) + "garbage"])
+def test_hc_mq_040d_unparsable_files_output_is_a_refusal(tmp_path, raw):
+    rc, recs, r = run(tmp_path, ok_runner(raw={"pulls/101/files": raw}))
+    assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])
+
+
+@pytest.mark.parametrize(
+    ("old", "code"),
+    [
+        ("src/backend/modules/interpret_safety.py", "ask-first"),
+        ("src/backend/core/auth.py", "ask-first"),
+        ("src/backend/migrations/master/versions/0001_x.py", "migration"),
+        ("src/backend/migrations/profile/versions/0001_x.py", "migration"),
+        ("scripts/merge_queue.py", "gate-change"),
+        (".github/workflows/ci.yml", "gate-change"),
+        ("src/backend/requirements.txt", "dependency"),
+    ],
+)
+def test_hc_mq_041_renamed_away_from_a_protected_path(tmp_path, old, code):
+    d = with_api_files([api_file("src/backend/modules/harmless.py", "renamed", prev=old)])
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert r.merge_calls() == [] and code in codes(recs[-1])
+
+
+def test_hc_mq_041b_renamed_onto_a_protected_path(tmp_path):
+    d = with_api_files([api_file("src/backend/core/auth.py", "renamed", prev="src/backend/modules/harmless.py")])
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert r.merge_calls() == [] and "ask-first" in codes(recs[-1])
+
+
+def test_hc_mq_041c_rename_of_md_file_to_non_md_is_not_md_only(tmp_path):
+    d = with_api_files([api_file("docs/x.md", "renamed", prev="docs/y.md"),
+                        api_file("docs/z.md", "renamed", prev="scripts/z.py")], title="docs: BATCH-1299Z answers")
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert r.merge_calls() == [] and "no-queue-row" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("status", ["added", "modified", "removed", "changed"])
+def test_hc_mq_041d_known_statuses_pass(tmp_path, status):
+    d = with_api_files([api_file("src/backend/modules/x.py", status)])
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert rc == 0, status
+
+
+def test_hc_mq_041e_renamed_with_previous_name_passes(tmp_path):
+    d = with_api_files([api_file("src/backend/modules/x.py", "renamed", prev="src/backend/modules/w.py")])
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert rc == 0
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        api_file("src/backend/modules/x.py", "renamed"),  # no previous_filename
+        api_file("src/backend/modules/x.py", "copied", prev="src/backend/modules/w.py"),
+        api_file("src/backend/modules/x.py", "copied"),
+        api_file("src/backend/modules/x.py", "unchanged"),
+        api_file("src/backend/modules/x.py", None),
+        {"filename": "src/backend/modules/x.py", "additions": 1, "deletions": 0},  # no status
+        api_file("src/backend/modules/x.py", "renamed", prev=""),
+    ],
+)
+def test_hc_mq_042_bad_file_shape(tmp_path, bad):
+    rc, recs, r = run(tmp_path, ok_runner(with_api_files([bad])))
+    assert r.merge_calls() == [] and "bad-file-shape" in codes(recs[-1])
+
+
+# ---- merge confirmation --------------------------------------------------------------------------
+
+def test_hc_mq_043_merge_is_recorded_only_after_confirmation(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner())
+    assert rc == 0 and recs[-1]["decision"] == "merged"
+    i_merge = next(i for i, c in enumerate(r.calls) if c[:3] == ["gh", "pr", "merge"])
+    assert r.calls[i_merge + 1] == ["gh", "pr", "view", str(PR), "--json", "state,mergeCommit,headRefOid"]
+
+
+@pytest.mark.parametrize(
+    "confirm",
+    [
+        {"state": "OPEN"},  # a native merge queue or auto-merge took it
+        {"state": "CLOSED"},
+        {"state": "MERGED", "headRefOid": OTHER_SHA},
+        {"state": None},
+    ],
+)
+def test_hc_mq_043b_unconfirmed_merge_is_refused(tmp_path, confirm, capsys):
+    runner = ok_runner()
+    runner.confirm = confirm
+    rc, recs, r = run(tmp_path, runner)
+    assert rc != 0 and recs[-1]["decision"] == "refused" and "merge-not-confirmed" in codes(recs[-1])
+    assert "by hand" in capsys.readouterr().out
+    assert len(r.merge_calls()) == 1  # the one merge call, never retried
+    assert "--auto" not in [a for c in r.calls for a in c]
+
+
+def test_hc_mq_043c_confirmation_read_error_is_not_confirmed(tmp_path):
+    class NoConfirm(FakeRunner):
+        def __call__(self, argv):
+            if argv[:3] == ["gh", "pr", "view"] and argv[5] == "state,mergeCommit,headRefOid":
+                self.calls.append(list(argv))
+                return 1, "boom"
+            return super().__call__(argv)
+
+    runner = NoConfirm(prs={PR: pr()}, comments={COMMENT_ID: fx("comment_approve.json")})
+    rc, recs, r = run(tmp_path, runner)
+    assert rc != 0 and "merge-not-confirmed" in codes(recs[-1])
+
+
+def test_hc_mq_043d_unparsable_confirmation_is_not_confirmed(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(raw={"state,mergeCommit,headRefOid": "<html>"}))
+    assert rc != 0 and "merge-not-confirmed" in codes(recs[-1])
+
+
+def test_hc_mq_043e_unconfirmed_entry_is_not_retried_in_the_loop(tmp_path):
+    runner = ok_runner()
+    runner.confirm = {"state": "OPEN"}
+    rc, recs, r = run(tmp_path, runner)
+    assert len(r.merge_calls()) == 1 and r.sleeps == []
+
+
+# ---- gate files, ask-first additions, waiver boundary, row cells ---------------------------------
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "scripts/security_gate.py",
+        "scripts/agent_eval_gate.py",
+        "scripts/legacy_eval_gate.py",
+        "scripts/run-backend-tests.sh",
+        "scripts/docs_lint.py",
+        "scripts/generate_docs_index.py",
+        "scripts/feature_list_lint.py",
+        "scripts/repo_hygiene_check.py",
+        "scripts/time_source_lint.py",
+        "scripts/harness_drift_check.py",
+        "src/frontend/scripts/check-bundle.mjs",
+        ".claude/workflows/build-item.js",
+        ".claude/hooks/pre-commit.sh",
+        ".claude/settings.json",
+        ".claude/mods/x/index.js",
+        ".claude/skills/tdd/SKILL.md",
+        ".claude/agents/nested/x.md",
+        ".claude/agents/x.json",
+    ],
+)
+def test_hc_mq_045_more_gate_files(tmp_path, path):
+    rc, recs, r = run(tmp_path, ok_runner(with_files(files=[path])))
+    assert r.merge_calls() == [] and "gate-change" in codes(recs[-1])
+
+
+def test_hc_mq_045b_agent_definition_markdown_is_not_a_gate_file(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(with_files(files=[".claude/agents/row-builder.md"])))
+    assert "gate-change" not in codes(recs[-1])
+
+
+@pytest.mark.parametrize("path", ["src/backend/core/vault_conversion.py", "src/backend/api/profiles.py"])
+def test_hc_mq_045c_more_ask_first_files(tmp_path, path):
+    rc, recs, r = run(tmp_path, ok_runner(with_files(files=[path])))
+    assert r.merge_calls() == [] and "ask-first" in codes(recs[-1])
+
+
+def test_hc_mq_046_waiver_token_needs_a_right_boundary(tmp_path):
+    q = (FIX / "queue_table.txt").read_text(encoding="utf-8").replace(
+        "| ROW-WIN-FAKE |", "| ROW-WIN-SUFFIX | E | HARNESS | none | Windows check; WIN-WAIVE-9001_suffix | none | `s` | 1 | claude | **READY** |\n| ROW-WIN-FAKE |")
+    rc, recs, r = run(tmp_path, ok_runner(pr(title="feat: ROW-WIN-SUFFIX"), queue_text=q))
+    assert r.merge_calls() == [] and "windows-gate" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("row", ["ROW-ASKFIRST", "ROW-ASK-WORDS"])
+def test_hc_mq_047_row_ask_first_cell_refused(tmp_path, row):
+    rc, recs, r = run(tmp_path, ok_runner(pr(title=f"feat: {row}")))
+    assert r.merge_calls() == [] and "row-ask-first" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("row", ["ROW-ASK-EMDASH", "ROW-ASK-HYPHEN", "ROW-ASK-NONE-NOTE", "ROW-ASK-EMPTY", "ROW-READY-ONE"])
+def test_hc_mq_047b_row_ask_first_cell_empty_like_passes(tmp_path, row):
+    rc, recs, r = run(tmp_path, ok_runner(pr(title=f"feat: {row}")))
+    assert "row-ask-first" not in codes(recs[-1]) and rc == 0, row
+
+
+@pytest.mark.parametrize("row", ["ROW-OWNER-MERGE", "ROW-NEVER-AGENT"])
+def test_hc_mq_048_row_marked_owner_merge_or_never_agent(tmp_path, row):
+    rc, recs, r = run(tmp_path, ok_runner(pr(title=f"feat: {row}")))
+    assert r.merge_calls() == [] and "row-owner-merge" in codes(recs[-1])
+
+
+def test_hc_mq_049_verdict_with_a_different_sha_then_the_pinned_sha_below(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(comment=comment(body=f"VERDICT: APPROVE {OTHER_SHA}\n{SHA}")))
+    assert r.merge_calls() == [] and "verdict-wrong-sha" in codes(recs[-1])
 
 
 # ---- hygiene -------------------------------------------------------------------------------------
