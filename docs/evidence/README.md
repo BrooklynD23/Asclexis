@@ -60,7 +60,7 @@ The same test also runs the guard over fixtures: one good bundle that passes and
 The guarantee is **provenance plus a scan before the write plus a scan in CI**: the writer runs the patient-data gate itself, checks the profile names, and runs the guard on the staged bundle before it lands; CI runs the same guard over everything committed. It is not a proof that no real data is present. Residual risks:
 
 - **Screenshots are not content-scanned.** For them the guarantee is the gate run by the writer plus the profile-name check. The manifest records the gate result the writer saw; the CI guard can only check that it says "pass", not that the run really started clean.
-- **Strict redaction finds labelled values** ("Patient:", "Name:", "DOB:", MRN, phone, email, SSN, address). A bare name in a log with no label is not found.
+- **Strict redaction finds labelled values** ("Patient:", "Name:", "DOB:", MRN, phone, email, SSN, address). A bare name in a log with no label is not found, and an undashed SSN is not found either: a line such as `INFO full_name=Margaret Okonkwo ssn 123456789 glucose 182` passes the guard. Only `results[].name` in `summary.json` is also refused when it holds a run of 6 or more digits.
 - **ISO-style dates are missed**, for example `DOB 1961-03-14` (verified: no finding, with or without a colon). The DOB rule wants a day-first or month-first numeric date.
 - **Names with an apostrophe** (O'Brien) are a known gap in the redaction detectors.
 - **Data outside the worktree** is out of the gate's reach (see above).

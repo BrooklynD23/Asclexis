@@ -311,6 +311,21 @@ describe('AGU-VERIFY-BUNDLE writeBundle', () => {
       process.env.VITEST = vitest;
     }
     expect(message).not.toContain('zz-planted.db');
+
+    // and the hook needs a vitest worker too: VITEST alone (set by a caller's own environment) is not enough
+    process.env.HC_EVB_TEST_GATE_ROOT = dirty;
+    const worker = process.env.VITEST_WORKER_ID;
+    expect(worker, 'vitest sets a worker id in every test worker').toBeDefined();
+    delete process.env.VITEST_WORKER_ID;
+    message = '';
+    try {
+      writeBundle(args(files));
+    } catch (err) {
+      message = (err as Error).message;
+    } finally {
+      process.env.VITEST_WORKER_ID = worker;
+    }
+    expect(message).not.toContain('zz-planted.db');
   });
 
   it('HC-EVB-117: refuses a backend.log line that is not a backend log line', async () => {
@@ -352,6 +367,8 @@ describe('AGU-VERIFY-BUNDLE writeBundle', () => {
     expect(() => attempt({ ...ok, results: [{ ...results[0], status: 'Patient: x' }] })).toThrow(/results\[0\]\.status/);
     expect(() => attempt({ ...ok, results: [{ ...results[0], duration_ms: '12' }] })).toThrow(/results\[0\]\.duration_ms/);
     expect(() => attempt({ ...ok, results: [{ ...results[0], name: 'x": {"y' }] })).toThrow(/results\[0\]\.name/);
+    expect(() => attempt({ ...ok, results: [{ ...results[0], name: 'Margaret Okonkwo 123456789' }] })).toThrow(/results\[0\]\.name/);
+    expect(() => attempt({ ...ok, results: [{ ...results[0], name: 'step 12345 of 99999' }] }), 'five digits are fine').not.toThrow();
     expect(() => attempt({ ...ok, counts: { ssn: 1 } })).toThrow(/counts has unknown key 'ssn'/);
     expect(() => attempt({ ...ok, git_sha: 'HEAD' })).toThrow(/git_sha/);
     const many = { ...ok, results: Array.from({ length: 400 }, () => ({ name: 'a', status: 'pass', duration_ms: 1 })) };

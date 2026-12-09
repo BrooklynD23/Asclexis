@@ -58,6 +58,7 @@ SUMMARY_KEYS = ("row_id", "mode", "git_sha", "results", "counts")
 RESULT_KEYS = ("name", "status", "duration_ms")
 COUNT_KEYS = ("passed", "failed", "skipped", "total")
 RESULT_STATUS = {"pass", "fail", "skipped"}
+LONG_DIGITS = re.compile(r"\d{6,}")
 RESULT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:/()\-]{0,119}")
 PNG_CHUNKS = {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS"}  # every other chunk can hold text or metadata
 
@@ -233,8 +234,12 @@ def _summary_problems(label: str, data: bytes) -> list[str]:
         for key in row:
             if key not in RESULT_KEYS:
                 problems.append(f"{label}: results[{i}] has unknown key '{key}'. Allowed: name, status, duration_ms.")
-        if not isinstance(row.get("name"), str) or not RESULT_NAME.fullmatch(row["name"]):
-            problems.append(f"{label}: results[{i}].name must be 1 to 120 plain characters (letters, digits, space and _ . : / ( ) -).")
+        name = row.get("name")
+        if not isinstance(name, str) or not RESULT_NAME.fullmatch(name) or LONG_DIGITS.search(name):
+            problems.append(
+                f"{label}: results[{i}].name must be 1 to 120 plain characters (letters, digits, space and _ . : / ( ) -) "
+                "with no run of 6 or more digits (an id, SSN or phone number)."
+            )
         if row.get("status") not in RESULT_STATUS:
             problems.append(f"{label}: results[{i}].status must be one of {sorted(RESULT_STATUS)}.")
         duration = row.get("duration_ms")
@@ -821,6 +826,9 @@ def test_hc_evb_022_summary_json_follows_the_fixed_schema(tmp_path: Path) -> Non
     assert "results[0].status" in attempt(lambda d: d["results"][0].update(status="Patient: x"))
     assert "results[0].duration_ms" in attempt(lambda d: d["results"][0].update(duration_ms="12"))
     assert "results[0].name" in attempt(lambda d: d["results"][0].update(name='x": {"y'))
+    assert "results[0].name" in attempt(lambda d: d["results"][0].update(name="Margaret Okonkwo 123456789"))
+    assert "results[0].name" in attempt(lambda d: d["results"][0].update(name="id 12345 then 678901"))
+    assert "results[0].name" not in attempt(lambda d: d["results"][0].update(name="step 12345 of 99999"))
     assert "counts has unknown key 'ssn'" in attempt(lambda d: d["counts"].update(ssn=1))
     assert "counts.passed" in attempt(lambda d: d["counts"].update(passed="1"))
     assert "git_sha" in attempt(lambda d: d.update(git_sha="HEAD"))

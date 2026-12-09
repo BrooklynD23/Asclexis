@@ -55,6 +55,8 @@ const RESULT_KEYS = ['name', 'status', 'duration_ms'];
 const COUNT_KEYS = ['passed', 'failed', 'skipped', 'total'];
 const RESULT_STATUS = ['pass', 'fail', 'skipped'];
 const RESULT_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.:/()-]{0,119}$/;
+const LONG_DIGITS = /\d{6,}/;
+const REAL_TMPDIR = realpathSync(tmpdir()); // captured once at load, so a later TMPDIR change cannot move the hook's boundary
 
 function pngProblem(data) {
   if (data.length < 8 || !data.subarray(0, 8).equals(PNG_SIGNATURE)) return 'is not a PNG (signature missing)';
@@ -118,7 +120,9 @@ function summaryProblem(data) {
   for (const [i, row] of doc.results.entries()) {
     if (row === null || typeof row !== 'object' || Array.isArray(row)) return `results[${i}] must be an object.`;
     for (const key of Object.keys(row)) if (!RESULT_KEYS.includes(key)) return `results[${i}] has unknown key '${key}'. Allowed: name, status, duration_ms.`;
-    if (typeof row.name !== 'string' || !RESULT_NAME.test(row.name)) return `results[${i}].name must be 1 to 120 plain characters (letters, digits, space and _ . : / ( ) -).`;
+    if (typeof row.name !== 'string' || !RESULT_NAME.test(row.name) || LONG_DIGITS.test(row.name)) {
+      return `results[${i}].name must be 1 to 120 plain characters (letters, digits, space and _ . : / ( ) -) with no run of 6 or more digits (an id, SSN or phone number).`;
+    }
     if (!RESULT_STATUS.includes(row.status)) return `results[${i}].status must be one of ${RESULT_STATUS.join(', ')}.`;
     if (typeof row.duration_ms !== 'number' || !(row.duration_ms >= 0)) return `results[${i}].duration_ms must be a non-negative number.`;
   }
@@ -153,14 +157,14 @@ function allowedTypes(as) {
 }
 
 // Test hook, never an argument: the patient-data gate walks this repository. A test run (VITEST set) may point it
-// at a temp tree through HC_EVB_TEST_GATE_ROOT, and only at a folder strictly inside the OS temp folder.
+// at a temp tree through HC_EVB_TEST_GATE_ROOT, and only inside a vitest worker (VITEST_WORKER_ID is set too) and
+// at a folder strictly inside the OS temp folder as it was when this module loaded.
 function gateRoot() {
   const hook = process.env.HC_EVB_TEST_GATE_ROOT;
-  if (!hook || !process.env.VITEST) return REPO_ROOT;
+  if (!hook || !process.env.VITEST || !process.env.VITEST_WORKER_ID) return REPO_ROOT;
   try {
     const real = realpathSync(resolve(hook));
-    const tmp = realpathSync(tmpdir());
-    return real.startsWith(tmp + sep) ? real : REPO_ROOT;
+    return real.startsWith(REAL_TMPDIR + sep) ? real : REPO_ROOT;
   } catch {
     return REPO_ROOT;
   }
