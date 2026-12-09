@@ -14,6 +14,7 @@ from datetime import datetime
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 import api.documents as docs_api
@@ -35,6 +36,7 @@ UNFLAGGED_50 = (None, False, 50.0, 70.0, 100.0)    # recalculates to L, abnormal
 UNFLAGGED_80 = (None, False, 80.0, 70.0, 100.0)    # in range, unchanged
 KEPT_H_80 = ("H", True, 80.0, 70.0, 100.0)         # printed flag is kept, unchanged
 ABNORMAL_ONLY = (None, True, 80.0, 70.0, 100.0)    # only is_abnormal flips to False
+NULL_ABNORMAL_80 = (None, None, 80.0, 70.0, 100.0)  # NULL is_abnormal, in range
 
 
 @pytest.fixture
@@ -161,8 +163,27 @@ async def test_hc_vaa_005_audit_row_holds_no_value_unit_flag_name_or_filename(pr
     for secret in (SOURCE_NAME, "secret_lab", ANALYTE, ANALYTE.lower(), UNIT, "glucose"):
         assert secret not in blob
     raw = row.details_json
-    for token in ('"H"', '"L"', "300", "70.0", "100.0"):
+    for token in ('"H"', '"L"', "70.0", "100.0"):
         assert token not in raw
+    # A bare "300" cannot be scanned in the raw string: random hex ids can contain it.
+    forbidden_numbers = (300, 300.0, 70.0, 100.0)
+
+    def _walk(node):
+        if isinstance(node, dict):
+            for key, val in node.items():
+                yield from _walk(key)
+                yield from _walk(val)
+        elif isinstance(node, (list, tuple)):
+            for val in node:
+                yield from _walk(val)
+        else:
+            yield node
+
+    for leaf in _walk(details):
+        if isinstance(leaf, str):
+            assert leaf not in ("H", "L")
+        elif not isinstance(leaf, bool):
+            assert leaf not in forbidden_numbers
 
 
 @pytest.mark.asyncio
@@ -179,3 +200,18 @@ async def test_hc_vaa_006_more_than_fifty_changed_rows_collapse_to_a_count(profi
         "observation_ids_count": 51,
         "changed_fields": ["flag", "is_abnormal"],
     }
+
+
+@pytest.mark.asyncio
+async def test_hc_vaa_007_null_is_abnormal_that_becomes_false_is_not_recorded(profile_db, master):
+    # Pins the route's deliberate bool() normalization: NULL and False both mean not abnormal
+    # (single Verify compares raw values, a known difference recorded in the PR).
+    doc_id = await _seed_doc(profile_db)
+    obs_id = await _seed_obs(profile_db, doc_id, NULL_ABNORMAL_80)
+    resp = _verify_all(profile_db, master, doc_id)
+    assert resp.status_code == 200 and resp.json()["verified_count"] == 1
+    details, _row = _only_audit_details(master)
+    assert details == {"verified_count": 1}
+    stored = (await profile_db.execute(
+        select(Observation).where(Observation.id == obs_id))).scalar_one()
+    assert stored.is_abnormal is False
