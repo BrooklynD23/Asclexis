@@ -23,7 +23,8 @@ Banned (each one is a rule, not a style preference):
 
 1. ``layer``   -- an import from a higher tier (modules or core importing api,
    core importing modules, models importing core/monitoring/security/modules,
-   anything but main importing main).
+   anything but main importing main). Sole carve-out: FOUNDATION, three
+   (module, name) pairs that models/ may import from core/ (see below).
 2. ``api``     -- one api router module importing another. api/__init__.py,
    the aggregator that includes the routers, is exempt for its own
    ``api.<router>`` imports only.
@@ -68,6 +69,17 @@ LAYER_RANK = {
     "models": 4,
 }
 SCAN_ROOTS = ("api", "modules", "core", "models", "monitoring", "security")
+
+# models/ may import exactly these names from core/ and nothing else there. The
+# declarative bases and the time helper live in core by design; moving them would
+# touch an ask-first file (core/profile_database.py). Name-level, not whole modules.
+FOUNDATION = frozenset(
+    {
+        ("core.database", "Base"),
+        ("core.profile_database", "ProfileDatabaseBase"),
+        ("core.time", "utcnow"),
+    }
+)
 
 KIND_LAYER = "layer"
 KIND_API = "api"
@@ -141,6 +153,8 @@ def _classify(importer: str, imported: str, name: str | None) -> list[Edge]:
     out: list[Edge] = []
     src, dst = _layer_of(importer), _layer_of(imported)
     if src is None or dst is None:
+        return out
+    if src == "models" and (imported, name) in FOUNDATION:
         return out
     if LAYER_RANK[dst] < LAYER_RANK[src]:
         out.append(Edge(importer, imported, name, KIND_LAYER))
@@ -376,6 +390,8 @@ def test_hc_lay_008_infra_tier_is_not_a_loophole(tmp_path):
     assert Edge("security.mw", "modules.svc", None, KIND_LAYER) in edges
     assert Edge("monitoring.corr", "api.docs", None, KIND_LAYER) in edges
     assert Edge("models.item", "core.base", "helper", KIND_LAYER) in edges
+    # models: the three foundation names pass, any other core name fails
+    assert Edge("models.item", "core.base", "helper", KIND_LAYER) in edges
     # nothing may import main
     files["core/base.py"] += "import main\n"
     assert Edge("core.base", "main", None, KIND_LAYER) in scan_tree(_write_tree(tmp_path, files))
@@ -406,3 +422,20 @@ def test_hc_lay_010_stale_allowlist_entry_fails(tmp_path):
     assert "Stale allowlist entry" in messages[0]
     assert "delete this entry" in messages[0].lower()
     assert "only shrinks" in messages[0]
+
+
+def test_hc_lay_011_models_may_import_only_the_foundation_names_from_core(tmp_path):
+    files = dict(_CLEAN)
+    files["core/database.py"] = ""
+    files["core/profile_database.py"] = ""
+    files["core/time.py"] = ""
+    files["models/item.py"] = (
+        "from core.database import Base\n"
+        "from core.profile_database import ProfileDatabaseBase\n"
+        "from core.time import utcnow\n"
+    )
+    root = _write_tree(tmp_path, files)
+    assert scan_tree(root) == []
+    files["models/other.py"] = "from core.database import some_other_name\n"
+    edges = scan_tree(_write_tree(tmp_path, files))
+    assert edges == [Edge("models.other", "core.database", "some_other_name", KIND_LAYER)]
