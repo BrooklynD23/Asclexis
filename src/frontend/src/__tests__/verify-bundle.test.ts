@@ -368,7 +368,7 @@ describe('AGU-VERIFY-BUNDLE writeBundle', () => {
     expect(() => attempt({ ...ok, results: [{ ...results[0], duration_ms: '12' }] })).toThrow(/results\[0\]\.duration_ms/);
     expect(() => attempt({ ...ok, results: [{ ...results[0], name: 'x": {"y' }] })).toThrow(/results\[0\]\.name/);
     expect(() => attempt({ ...ok, results: [{ ...results[0], name: 'Margaret Okonkwo 123456789' }] })).toThrow(/results\[0\]\.name/);
-    expect(() => attempt({ ...ok, results: [{ ...results[0], name: 'step 12345 of 99999' }] }), 'five digits are fine').not.toThrow();
+    expect(() => attempt({ ...ok, results: [{ ...results[0], name: 'step 12345 of 99999' }] }, { outDir: join(work, 'ok', 'run') }), 'five digits are fine').not.toThrow();
     expect(() => attempt({ ...ok, counts: { ssn: 1 } })).toThrow(/counts has unknown key 'ssn'/);
     expect(() => attempt({ ...ok, git_sha: 'HEAD' })).toThrow(/git_sha/);
     const many = { ...ok, results: Array.from({ length: 400 }, () => ({ name: 'a', status: 'pass', duration_ms: 1 })) };
