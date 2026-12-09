@@ -1,0 +1,408 @@
+"""HC-LAY-001..010 -- backend import layering (AGU-LAYERS).
+
+Layers, top to bottom (a module may import only from its own tier or below)::
+
+    main.py
+    api
+    modules
+    core, monitoring, security   (shared infrastructure tier)
+    models
+
+Placement of monitoring/ and security/: they are middleware and health
+plumbing. core/ imports them (core/logging_setup.py -> monitoring.correlation,
+modules/agent/metrics.py -> monitoring.metrics) and they import core
+(monitoring/health.py -> core.auth, security/input_validator.py ->
+core.config). Putting them above core would make today's core -> monitoring
+edge a violation that is not a real design fault; putting them below core
+would make their core imports violations. So they share core's tier: they may
+import core, monitoring, security and models, and may not import modules,
+api or main. That also closes the obvious loophole: core cannot reach modules
+through security, because security itself may not import modules.
+
+Banned (each one is a rule, not a style preference):
+
+1. ``layer``   -- an import from a higher tier (modules or core importing api,
+   core importing modules, models importing core/monitoring/security/modules,
+   anything but main importing main).
+2. ``api``     -- one api router module importing another. api/__init__.py,
+   the aggregator that includes the routers, is exempt for its own
+   ``api.<router>`` imports only.
+3. ``private`` -- importing a leading-underscore name from another module
+   (``from x import _name``). Dunder names are not private. Attribute use
+   (``x._name``) is out of scope: only import statements are checked.
+
+Scope: every .py under api, modules, core, models, monitoring, security and
+main.py, parsed with the stdlib ``ast`` module. Module-level and in-function
+imports both count, including ``if TYPE_CHECKING`` imports. Relative imports
+are resolved. Imports of third-party code and of unlayered first-party
+packages (scripts, tests, migrations) are ignored.
+
+Allowlist: scripts/baselines/layers.json holds today's edges. An entry is one
+distinct (importer, imported, name, kind). A second import of the same thing
+in the same importer module (for example a duplicate in-function import) is
+the same edge, so it needs no entry; a new import in a NEW importer module is
+a different entry and always fails. Counting occurrences instead would turn
+every unrelated refactor of a line into baseline churn without making the
+boundary any stricter. The allowlist only shrinks: an entry whose edge no
+longer exists fails the test until it is deleted.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+from pathlib import Path
+from typing import NamedTuple
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+ALLOWLIST_PATH = Path(__file__).resolve().parents[3] / "scripts" / "baselines" / "layers.json"
+
+# Lower rank = higher layer. A module may import equal or greater rank only.
+LAYER_RANK = {
+    "main": 0,
+    "api": 1,
+    "modules": 2,
+    "core": 3,
+    "monitoring": 3,
+    "security": 3,
+    "models": 4,
+}
+SCAN_ROOTS = ("api", "modules", "core", "models", "monitoring", "security")
+
+KIND_LAYER = "layer"
+KIND_API = "api"
+KIND_PRIVATE = "private"
+
+
+class Edge(NamedTuple):
+    importer: str
+    imported: str
+    name: str | None
+    kind: str
+
+
+def _sort_key(edge: Edge) -> tuple[str, str, str, str]:
+    return (edge.kind, edge.importer, edge.imported, edge.name or "")
+
+
+def _module_files(root: Path) -> dict[str, Path]:
+    """Map dotted module name -> file for every product module under root."""
+    files: dict[str, Path] = {}
+    main = root / "main.py"
+    if main.is_file():
+        files["main"] = main
+    for pkg in SCAN_ROOTS:
+        base = root / pkg
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.py")):
+            if "__pycache__" in path.parts:
+                continue
+            parts = list(path.relative_to(root).with_suffix("").parts)
+            if parts[-1] == "__init__":
+                parts = parts[:-1]
+            files[".".join(parts)] = path
+    return files
+
+
+def _package_of(module: str, path: Path) -> str:
+    """Dotted package that relative imports in this module resolve against."""
+    if path.name == "__init__.py":
+        return module
+    return module.rpartition(".")[0]
+
+
+def _resolve_from(node: ast.ImportFrom, module: str, path: Path) -> str | None:
+    """Absolute dotted base module of a ``from`` import, or None if unresolvable."""
+    if node.level == 0:
+        return node.module
+    package = _package_of(module, path)
+    parts = package.split(".") if package else []
+    drop = node.level - 1
+    if drop > len(parts):
+        return None
+    parts = parts[: len(parts) - drop]
+    if node.module:
+        parts.append(node.module)
+    return ".".join(parts) or None
+
+
+def _layer_of(module: str) -> str | None:
+    top = module.split(".")[0]
+    return top if top in LAYER_RANK else None
+
+
+def _is_private(name: str) -> bool:
+    return name.startswith("_") and not (name.startswith("__") and name.endswith("__"))
+
+
+def _classify(importer: str, imported: str, name: str | None) -> list[Edge]:
+    """Layer and api-router edges for one resolved import."""
+    out: list[Edge] = []
+    src, dst = _layer_of(importer), _layer_of(imported)
+    if src is None or dst is None:
+        return out
+    if LAYER_RANK[dst] < LAYER_RANK[src]:
+        out.append(Edge(importer, imported, name, KIND_LAYER))
+    if src == "api" and dst == "api" and importer != imported:
+        aggregator_include = importer == "api" and imported.startswith("api.")
+        if not aggregator_include:
+            out.append(Edge(importer, imported, name, KIND_API))
+    return out
+
+
+def scan_tree(root: Path) -> list[Edge]:
+    """Every distinct violating edge in the tree under ``root``, sorted."""
+    files = _module_files(root)
+    edges: set[Edge] = set()
+    for module, path in files.items():
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    edges.update(_classify(module, alias.name, None))
+            elif isinstance(node, ast.ImportFrom):
+                base = _resolve_from(node, module, path)
+                if base is None or _layer_of(base) is None:
+                    continue
+                for alias in node.names:
+                    if alias.name == "*":
+                        edges.update(_classify(module, base, None))
+                        continue
+                    submodule = f"{base}.{alias.name}"
+                    if submodule in files:
+                        edges.update(_classify(module, submodule, None))
+                    else:
+                        edges.update(_classify(module, base, alias.name))
+                    if _is_private(alias.name) and base != module:
+                        edges.add(Edge(module, base, alias.name, KIND_PRIVATE))
+    return sorted(edges, key=_sort_key)
+
+
+def load_allowlist(path: Path) -> list[Edge]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return [Edge(e["importer"], e["imported"], e["name"], e["kind"]) for e in data["entries"]]
+
+
+def compare(found: list[Edge], allowed: list[Edge]) -> tuple[list[Edge], list[Edge]]:
+    """Return (new violations not in the allowlist, stale allowlist entries)."""
+    found_set, allowed_set = set(found), set(allowed)
+    new = sorted(found_set - allowed_set, key=_sort_key)
+    stale = sorted(allowed_set - found_set, key=_sort_key)
+    return new, stale
+
+
+def format_violation(edge: Edge) -> str:
+    name = edge.name or edge.imported
+    head = f"Layer violation: {edge.importer} imports {edge.imported}"
+    if edge.name:
+        head += f" ({edge.name})"
+    head += ". "
+    tail = " Do not add an allowlist entry."
+    if edge.kind == KIND_LAYER:
+        # Tier of the imported module decides where the shared code should move.
+        if _layer_of(edge.imported) == "api":
+            fix = (
+                f"move {name} into modules/ (or core/ if it has no feature logic), "
+                "import it from there in both places, and delete the allowlist entry "
+                "for this edge."
+            )
+        else:
+            fix = (
+                f"move {name} down into core/ (or models/ if it is only data shape), "
+                "import it from there in both places, and delete the allowlist entry "
+                "for this edge. A lazy in-function import is not a fix."
+            )
+        return (
+            head + "Why banned: modules/, core/ and models/ must not depend on a higher "
+            "layer (main, api, modules); it creates the import cycles that the "
+            '"# lazy:" imports work around, and couples safety logic to HTTP code. '
+            f"Fix: {fix}" + tail
+        )
+    if edge.kind == KIND_API:
+        return (
+            head + "Why banned: api routers must not import each other; a router that "
+            "reaches into another router couples endpoints and creates import cycles. "
+            f"Fix: move {name} into modules/ (or core/ if it has no feature logic) and "
+            "import it from there in both routers, then delete the allowlist entry for "
+            "this edge." + tail
+        )
+    return (
+        head + "Why banned: a leading-underscore name is private to its module; importing "
+        "it freezes an internal detail as an API and breaks silently on rename. "
+        f"Fix: make {name} public (drop the underscore) or add a public wrapper in "
+        f"{edge.imported}, import that, and delete the allowlist entry for this edge." + tail
+    )
+
+
+def format_stale(edge: Edge) -> str:
+    return (
+        f"Stale allowlist entry: {edge.importer} -> {edge.imported} "
+        f"(name={edge.name!r}, kind={edge.kind}) no longer exists in the tree. "
+        "Why: the allowlist only shrinks. Fix: delete this entry from "
+        "scripts/baselines/layers.json. Do not leave it as a placeholder for a "
+        "future violation."
+    )
+
+
+def check_tree(root: Path, allowed: list[Edge]) -> list[str]:
+    """All failure messages for a tree against an allowlist (empty = pass)."""
+    new, stale = compare(scan_tree(root), allowed)
+    return [format_violation(e) for e in new] + [format_stale(e) for e in stale]
+
+
+# --------------------------------------------------------------------------
+# Real tree
+# --------------------------------------------------------------------------
+
+
+def test_hc_lay_001_real_tree_matches_allowlist():
+    messages = check_tree(BACKEND_DIR, load_allowlist(ALLOWLIST_PATH))
+    assert not messages, "\n\n".join(messages)
+
+
+def test_hc_lay_002_allowlist_is_sorted_distinct_and_well_formed():
+    raw = json.loads(ALLOWLIST_PATH.read_text(encoding="utf-8"))
+    entries = raw["entries"]
+    for entry in entries:
+        assert set(entry) == {"importer", "imported", "name", "kind"}, entry
+        assert entry["kind"] in {KIND_LAYER, KIND_API, KIND_PRIVATE}, entry
+    edges = load_allowlist(ALLOWLIST_PATH)
+    assert edges == sorted(edges, key=_sort_key), "layers.json entries must be sorted"
+    assert len(set(edges)) == len(edges), "layers.json has duplicate entries"
+    assert ALLOWLIST_PATH.read_text(encoding="utf-8") == _dump(edges), (
+        "layers.json is not in canonical form (indent=2, trailing newline)"
+    )
+
+
+def _dump(edges: list[Edge]) -> str:
+    payload = {
+        "description": (
+            "Today's backend layering violations (see tests/test_layer_boundaries.py). "
+            "The allowlist only shrinks: never add an entry, fix the import instead."
+        ),
+        "entries": [e._asdict() for e in sorted(edges, key=_sort_key)],
+    }
+    return json.dumps(payload, indent=2) + "\n"
+
+
+# --------------------------------------------------------------------------
+# Test of the test: fake trees through the same checker
+# --------------------------------------------------------------------------
+
+
+def _write_tree(root: Path, files: dict[str, str]) -> Path:
+    for rel, body in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+    return root
+
+
+_CLEAN = {
+    "main.py": "from api import docs\nfrom core import base\n",
+    "api/__init__.py": "from api.docs import router\nfrom . import notes\n",
+    "api/docs.py": "from modules import svc\nfrom core.base import helper\nrouter = 1\n",
+    "api/notes.py": "from models.item import Item\nfrom core import base\n",
+    "modules/__init__.py": "",
+    "modules/svc.py": "from core.base import helper\nfrom models.item import Item\nfrom . import util\n",
+    "modules/util.py": "from core.base import helper\n",
+    "core/__init__.py": "",
+    "core/base.py": "from models.item import Item\nfrom monitoring.corr import get_id\n",
+    "monitoring/__init__.py": "",
+    "monitoring/corr.py": "from core.base import helper\n",
+    "security/__init__.py": "",
+    "security/mw.py": "from monitoring.corr import get_id\nfrom core import base\n",
+    "models/__init__.py": "",
+    "models/item.py": "from . import other\n",
+    "models/other.py": "",
+}
+
+
+def test_hc_lay_003_clean_fake_tree_passes(tmp_path):
+    root = _write_tree(tmp_path, _CLEAN)
+    assert scan_tree(root) == []
+    assert check_tree(root, []) == []
+
+
+def test_hc_lay_004_planted_modules_to_api_import_is_reported(tmp_path):
+    files = dict(_CLEAN)
+    files["modules/svc.py"] += "def f():\n    from api.docs import router\n"
+    edges = scan_tree(_write_tree(tmp_path, files))
+    assert Edge("modules.svc", "api.docs", "router", KIND_LAYER) in edges
+    messages = check_tree(tmp_path, [])
+    assert any(
+        m.startswith("Layer violation: modules.svc imports api.docs (router).")
+        and "Do not add an allowlist entry." in m
+        and "Fix: move router into modules/" in m
+        for m in messages
+    ), messages
+
+
+def test_hc_lay_005_planted_core_to_modules_import_is_reported(tmp_path):
+    files = dict(_CLEAN)
+    files["core/base.py"] += "import modules.util\n"
+    edges = scan_tree(_write_tree(tmp_path, files))
+    assert Edge("core.base", "modules.util", None, KIND_LAYER) in edges
+
+
+def test_hc_lay_006_planted_api_to_api_import_is_reported(tmp_path):
+    files = dict(_CLEAN)
+    files["api/notes.py"] += "from api.docs import router\n"
+    files["api/docs.py"] += "from .notes import thing\n"
+    edges = scan_tree(_write_tree(tmp_path, files))
+    assert Edge("api.notes", "api.docs", "router", KIND_API) in edges
+    assert Edge("api.docs", "api.notes", "thing", KIND_API) in edges
+    # the aggregator's own includes are not reported
+    assert not [e for e in edges if e.importer == "api"]
+
+
+def test_hc_lay_007_planted_private_name_import_is_reported(tmp_path):
+    files = dict(_CLEAN)
+    files["modules/util.py"] += "from core.base import _secret, __version__\n"
+    edges = scan_tree(_write_tree(tmp_path, files))
+    assert Edge("modules.util", "core.base", "_secret", KIND_PRIVATE) in edges
+    assert not [e for e in edges if e.name == "__version__"]
+    messages = check_tree(tmp_path, [])
+    assert any("modules.util imports core.base (_secret)" in m for m in messages)
+
+
+def test_hc_lay_008_infra_tier_is_not_a_loophole(tmp_path):
+    files = dict(_CLEAN)
+    files["security/mw.py"] += "from modules import svc\n"
+    files["monitoring/corr.py"] += "from api import docs\n"
+    files["models/item.py"] += "from core.base import helper\n"
+    edges = scan_tree(_write_tree(tmp_path, files))
+    assert Edge("security.mw", "modules.svc", None, KIND_LAYER) in edges
+    assert Edge("monitoring.corr", "api.docs", None, KIND_LAYER) in edges
+    assert Edge("models.item", "core.base", "helper", KIND_LAYER) in edges
+    # nothing may import main
+    files["core/base.py"] += "import main\n"
+    assert Edge("core.base", "main", None, KIND_LAYER) in scan_tree(_write_tree(tmp_path, files))
+
+
+def test_hc_lay_009_allowlist_hides_known_edge_but_not_a_new_importer(tmp_path):
+    files = dict(_CLEAN)
+    files["modules/svc.py"] += "from api.docs import router\n"
+    root = _write_tree(tmp_path, files)
+    known = Edge("modules.svc", "api.docs", "router", KIND_LAYER)
+    assert check_tree(root, [known]) == []
+    # a duplicate import of the same thing in the same importer is the same edge
+    files["modules/svc.py"] += "def f():\n    from api.docs import router\n"
+    root = _write_tree(tmp_path, files)
+    assert check_tree(root, [known]) == []
+    # the same import in a NEW importer module must fail
+    files["modules/util.py"] += "from api.docs import router\n"
+    root = _write_tree(tmp_path, files)
+    messages = check_tree(root, [known])
+    assert len(messages) == 1 and "modules.util imports api.docs" in messages[0]
+
+
+def test_hc_lay_010_stale_allowlist_entry_fails(tmp_path):
+    root = _write_tree(tmp_path, _CLEAN)
+    gone = Edge("modules.svc", "api.docs", "router", KIND_LAYER)
+    messages = check_tree(root, [gone])
+    assert len(messages) == 1
+    assert "Stale allowlist entry" in messages[0]
+    assert "delete this entry" in messages[0].lower()
+    assert "only shrinks" in messages[0]
