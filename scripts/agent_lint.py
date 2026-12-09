@@ -27,6 +27,7 @@ failed or its JSON could not be parsed (fail closed).
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import re
@@ -145,7 +146,7 @@ def collect(ruff: str, root: Path) -> tuple[list[dict], list[dict]]:
     agent_args = ["--isolated", "--ignore-noqa", "--target-version", "py311",
                   "--select", ",".join(AGENT_CODES)]
     for name in NON_PRODUCT_DIRS:  # absolute patterns: a bare "tests" would also match nested dirs
-        agent_args += ["--extend-exclude", str(root / name)]
+        agent_args += ["--extend-exclude", glob.escape(str(root / name))]
     found = _normalise(run_ruff(ruff, root, [*agent_args, "."]), root)
     # Syntax errors come from the project pass; here only the agent codes count.
     agent = [
