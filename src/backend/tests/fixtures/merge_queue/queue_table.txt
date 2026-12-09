@@ -1,0 +1,12 @@
+# Fixture queue
+
+## Rows
+
+| id | lane | kind | depends_on | owner gates | ask-first | files | est h | runtime | status |
+|---|---|---|---|---|---|---|---|---|---|
+| ROW-READY-ONE | E | HARNESS | none | none | none | `scripts/x.py` | 2 | claude | **READY** (BATCH-1) |
+| ROW-READY-TWO | E | HARNESS | none | none | none | `scripts/y.py` | 2 | claude | READY |
+| ROW-STRUCK | E | HARNESS | none | none | none | `scripts/z.py` | 2 | claude | ~~READY~~ done |
+| ROW-INFLIGHT | E | HARNESS | none | none | none | `scripts/w.py` | 2 | claude | **in flight** (#9) |
+| ROW-WIN-GATE | E | HARNESS | none | Windows run by the owner before merge | none | `scripts/v.py` | 2 | claude | **READY** |
+| ROW-WIN-WAIVED | E | HARNESS | none | Windows check; owner row WIN-WAIVE:ROW-WIN-WAIVED | none | `scripts/u.py` | 2 | claude | **READY** |

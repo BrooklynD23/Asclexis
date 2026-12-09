@@ -55,7 +55,7 @@ See [mcp-tools.md](mcp-tools.md) for the tool plan. The binding rules:
 
 ## Auto-merge policy
 
-Owner instruction AUTO-MERGE-1208 (2026-12-08, verbatim in [owner-decisions](../capstone-report/owner-decisions-2026-09-27.md)): "if CI is green & specific tests are passed E2E, then automatically merge authorized for agents. Unless it's a giant/out of the blue new PR that requires human-verification." The rules below are **L0's reading** of that instruction, not the owner's words; the owner can overrule them. The merge queue script (queue row ORCH-MERGE-QUEUE) encodes them and is the only way an agent merges. Until it is on main, nothing in this section licenses an agent merge.
+Owner instruction AUTO-MERGE-1208 (2026-12-08, verbatim in [owner-decisions](../capstone-report/owner-decisions-2026-09-27.md)): "if CI is green & specific tests are passed E2E, then automatically merge authorized for agents. Unless it's a giant/out of the blue new PR that requires human-verification." The rules below are **L0's reading** of that instruction, not the owner's words; the owner can overrule them. The merge queue script `scripts/merge_queue.py` (queue row ORCH-MERGE-QUEUE) encodes them and is the only way an agent merges. Until it is on main, nothing in this section licenses an agent merge. Usage: `python3 scripts/merge_queue.py --queue-file <entries.jsonl> [--dry-run] [--once] [--log <path>]`, after `git fetch origin main`; each line is `{"pr": N, "head_sha": "<40 hex>", "verdict_url": "<issue-comment URL>"}`.
 
 **An agent may merge without asking only when all of these hold** at the head SHA L0 pinned:
 

@@ -1,0 +1,17 @@
+{
+  "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "mergeStateStatus": "CLEAN",
+  "isDraft": false,
+  "title": "feat(harness): ROW-READY-ONE do the thing",
+  "additions": 120,
+  "deletions": 10,
+  "files": [
+    {"path": "src/backend/modules/example.py", "additions": 100, "deletions": 10},
+    {"path": "src/backend/tests/test_example.py", "additions": 20, "deletions": 0}
+  ],
+  "statusCheckRollup": [
+    {"__typename": "CheckRun", "name": "Backend Tests", "status": "COMPLETED", "conclusion": "SUCCESS"},
+    {"__typename": "CheckRun", "name": "Frontend Tests", "status": "COMPLETED", "conclusion": "SKIPPED"},
+    {"__typename": "CheckRun", "name": "docs-lint", "status": "COMPLETED", "conclusion": "SUCCESS"}
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "mergeStateStatus": "CLEAN",
+  "isDraft": false,
+  "title": "feat(ui): ROW-READY-ONE panel",
+  "additions": 60,
+  "deletions": 5,
+  "files": [
+    {"path": "src/frontend/src/pages/Panel.tsx", "additions": 60, "deletions": 5}
+  ],
+  "statusCheckRollup": [
+    {"__typename": "CheckRun", "name": "Backend Tests", "status": "COMPLETED", "conclusion": "SKIPPED"},
+    {"__typename": "CheckRun", "name": "Frontend Tests", "status": "COMPLETED", "conclusion": "SUCCESS"},
+    {"__typename": "CheckRun", "name": "E2E Shard 1/4", "status": "COMPLETED", "conclusion": "SUCCESS"},
+    {"__typename": "CheckRun", "name": "E2E Shard 2/4", "status": "COMPLETED", "conclusion": "SUCCESS"},
+    {"__typename": "CheckRun", "name": "E2E Shard 3/4", "status": "COMPLETED", "conclusion": "SUCCESS"},
+    {"__typename": "CheckRun", "name": "E2E Shard 4/4", "status": "COMPLETED", "conclusion": "SUCCESS"},
+    {"__typename": "CheckRun", "name": "E2E Smoke Tests", "status": "COMPLETED", "conclusion": "SUCCESS"}
+  ]
+}
