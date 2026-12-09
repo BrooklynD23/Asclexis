@@ -4,12 +4,15 @@ A bundle is a folder under docs/evidence/ that holds a manifest.json. Bundles ar
 run happened, and they may come from synthetic profiles only. The guard below is a set of functions that take a
 root, so the same code scans the real folder (HC-EVB-001) and the fixtures under tests/fixtures/evidence/.
 
+Owner EVIDENCE-TEXT-ONLY (2026-12-09): a committed bundle holds text the guard scans (manifest.json, summary.json,
+backend.log) and nothing else. Screenshots and recordings stay CI artifacts; any other file type is refused.
+
 What the guard can see: the manifest, the file list, hashes, sizes, types, the patient-data gate result, the
 profile names, and any person-shaped value in a text file (manifest, summary, log), found by strict redaction
 (RedactionEngine from modules/redaction.py, its public class, read-only) after the synthetic allowlist is masked out.
-What it cannot see: the pixels of a screenshot, and a bare name with no label ("Patient:", "Name:", ...) in a log,
-because strict redaction only finds labelled names. For screenshots the guarantee is the patient-data gate in the
-manifest plus the profile-name check; the fixtures only prove those fields are checked, not that they are true.
+What it cannot see: a bare name with no label ("Patient:", "Name:", ...) in a log, because strict redaction only
+finds labelled names, and whether the gate result in the manifest is true; the fixtures only prove those fields
+are checked.
 The scanner never prints the value it found, only the file, the line and the rule, so a failing run cannot copy a
 real patient value into a CI log.
 """
@@ -37,8 +40,7 @@ FILE_CAP = 300 * 1024  # bytes, one file
 BUNDLE_CAP = 2 * 1024 * 1024  # bytes, one bundle including its manifest
 TEXT_NAMES = {"manifest.json", "summary.json"}
 FIXED_NAMES = {"manifest.json", "summary.json"}
-ALLOWED_SUFFIXES = {".log", ".png"}
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+ALLOWED_SUFFIXES = {".log"}
 MASK = "SYNTHETICVALUE"
 MANIFEST_KEYS = {"row_id", "git_sha", "mode", "phi_gate", "synthetic_profiles", "files"}
 
@@ -60,7 +62,6 @@ COUNT_KEYS = ("passed", "failed", "skipped", "total")
 RESULT_STATUS = {"pass", "fail", "skipped"}
 LONG_DIGITS = re.compile(r"\d{6,}")
 RESULT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:/()\-]{0,119}")
-PNG_CHUNKS = {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS"}  # every other chunk can hold text or metadata
 
 
 @lru_cache(maxsize=1)
@@ -147,23 +148,6 @@ def _scan_text_file(path: Path, rel: str, allowed_values: list[str]) -> list[str
                 "value to synthetic_allowlist.json unless an e2e seed file creates it."
             )
     return problems
-
-
-def _png_problem(data: bytes) -> str | None:
-    if not data.startswith(PNG_SIGNATURE):
-        return "not a PNG (signature missing)"
-    pos = len(PNG_SIGNATURE)
-    while pos + 8 <= len(data):
-        length, kind = struct.unpack(">I4s", data[pos : pos + 8])
-        if kind not in PNG_CHUNKS:
-            return (
-                f"PNG carries a {kind.decode('latin1')} chunk (only IHDR, PLTE, IDAT, IEND and tRNS are allowed: "
-                "other chunks can hold text or metadata)"
-            )
-        pos += 12 + length
-        if kind == b"IEND":
-            return None if pos == len(data) else "bytes after the PNG end"
-    return "PNG is truncated (no IEND chunk)"
 
 
 def _symlink_problem(label: str) -> str:
@@ -376,8 +360,9 @@ def check_bundle(bundle: Path, root: Path, allowlist: dict[str, list[str]]) -> l
         if not is_fixed and path.suffix not in ALLOWED_SUFFIXES:
             problems.append(
                 f"{label}: file type '{path.suffix or '(none)'}' is not allowed in a committed bundle. Allowed: "
-                "manifest.json, summary.json, *.log and *.png. HAR files and traces carry full response bodies "
-                "and stay CI artifacts."
+                "manifest.json, summary.json and backend.log (text the guard scans). Screenshots and recordings "
+                "stay CI artifacts (owner EVIDENCE-TEXT-ONLY, 2026-12-09), and so do HAR files and traces, which "
+                "carry full response bodies."
             )
             continue
         if size > FILE_CAP:
@@ -385,11 +370,7 @@ def check_bundle(bundle: Path, root: Path, allowlist: dict[str, list[str]]) -> l
                 f"{label}: {size} bytes is over the {FILE_CAP}-byte per-file cap. Downscale or trim at capture "
                 "time; do not raise the cap."
             )
-        if path.suffix == ".png":
-            png = _png_problem(path.read_bytes())
-            if png:
-                problems.append(f"{label}: {png}.")
-        elif path.suffix == ".log" and rel != LOG_NAME:
+        if path.suffix == ".log" and rel != LOG_NAME:
             problems.append(
                 f"{label}: a log must be named {LOG_NAME} at the bundle root. Other log names can hold a capture "
                 "under a harmless-looking name."
@@ -408,8 +389,8 @@ def check_bundle(bundle: Path, root: Path, allowlist: dict[str, list[str]]) -> l
         problems.append(f"{rel_bundle}/{rel}: listed in manifest.json but missing on disk.")
     if total > BUNDLE_CAP:
         problems.append(
-            f"{rel_bundle}: bundle is {total} bytes, over the {BUNDLE_CAP}-byte bundle cap. Keep fewer or "
-            "smaller screenshots; do not raise the cap."
+            f"{rel_bundle}: bundle is {total} bytes, over the {BUNDLE_CAP}-byte bundle cap. Keep the "
+            "log and summary smaller; do not raise the cap."
         )
     return problems
 
@@ -473,21 +454,16 @@ def main(argv: list[str]) -> int:
 # --------------------------------------------------------------------------------------
 
 
-def _png(size_hint: int = 0) -> bytes:
-    """A valid PNG; size_hint > 0 pads the image data with random bytes so it cannot compress."""
-    width = 63 if size_hint else 2
-    row = 1 + width * 4
-    height = size_hint // row + 1 if size_hint else 2
-    if size_hint:
-        raw = b"".join(b"\x00" + os.urandom(width * 4) for _ in range(height))
-    else:
-        raw = (b"\x00" + b"\xff\x00\x00\xff" * width) * height
+def _png() -> bytes:
+    """A small valid PNG (the guard must refuse it anyway: committed bundles are text only)."""
+    signature = b"\x89PNG\r\n\x1a\n"
+    raw = (b"\x00" + b"\xff\x00\x00\xff" * 2) * 2
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
-    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    return PNG_SIGNATURE + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 0)) + chunk(b"IEND", b"")
+    ihdr = struct.pack(">IIBBBBB", 2, 2, 8, 6, 0, 0, 0)
+    return signature + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
 
 
 def _rewrite_manifest(bundle: Path, mutate=None) -> None:
@@ -546,7 +522,7 @@ def test_hc_evb_003_good_fixture_exercises_allowlist_and_every_file_type() -> No
     text = (bundle / "summary.json").read_text(encoding="utf-8") + (bundle / "backend.log").read_text(encoding="utf-8")
     assert person_shaped_findings(text, []), "fixture text is not person-shaped; the allowlist is not exercised"
     assert person_shaped_findings(text, load_allowlist()["values"]) == []
-    assert {p.suffix for p in bundle.rglob("*") if p.is_file()} == {".json", ".log", ".png"}
+    assert {p.suffix for p in bundle.rglob("*") if p.is_file()} == {".json", ".log"}
 
 
 def test_hc_evb_004_non_synthetic_name_fails() -> None:
@@ -572,23 +548,28 @@ def test_hc_evb_007_har_file_fails() -> None:
     assert "file type '.har' is not allowed in a committed bundle" in text
 
 
-def test_hc_evb_008_oversize_png_fails(tmp_path: Path) -> None:
+def test_hc_evb_008_oversize_file_fails(tmp_path: Path) -> None:
     good_copy = _good_copy(tmp_path)
     bundle = _only_bundle(good_copy)
-    big = _png(FILE_CAP + 50_000)
-    assert len(big) > FILE_CAP
-    (bundle / "screenshots" / "big.png").write_bytes(big)
+    with (bundle / LOG_NAME).open("a", encoding="utf-8") as log:
+        log.write("INFO padding line to push the log over the per-file cap\n" * 6000)
+    assert (bundle / LOG_NAME).stat().st_size > FILE_CAP
     _rewrite_manifest(bundle)
     text = _joined(check_root(good_copy))
-    assert "screenshots/big.png" in text and "per-file cap" in text
+    assert "backend.log" in text and "per-file cap" in text
 
 
-def test_hc_evb_009_bundle_cap_fails_when_each_file_is_under_the_file_cap(tmp_path: Path) -> None:
+def test_hc_evb_009_bundle_cap_fails_when_each_file_is_under_the_file_cap(tmp_path: Path, monkeypatch) -> None:
+    # Text-only bundles hold three files of at most FILE_CAP each, so the real 2 MB cap cannot be reached by
+    # a bundle the type rule lets through; the check stays as a backstop and is exercised here with a lower cap.
+    assert BUNDLE_CAP == 2 * 1024 * 1024
     good_copy = _good_copy(tmp_path)
     bundle = _only_bundle(good_copy)
-    for i in range(8):
-        (bundle / "screenshots" / f"s{i}.png").write_bytes(_png(FILE_CAP - 20_000))
+    with (bundle / LOG_NAME).open("a", encoding="utf-8") as log:
+        log.write("INFO padding line to grow the log a little\n" * 2000)
     _rewrite_manifest(bundle)
+    assert check_root(good_copy) == []
+    monkeypatch.setattr(sys.modules[__name__], "BUNDLE_CAP", 40 * 1024)
     text = _joined(check_root(good_copy))
     assert "bundle cap" in text
     assert "per-file cap" not in text
@@ -633,22 +614,11 @@ def test_hc_evb_011_unlisted_file_missing_manifest_and_unlisted_profile_fail(tmp
     assert "README.md" not in problems
 
 
-def test_hc_evb_012_png_that_is_not_a_clean_png_fails(tmp_path: Path) -> None:
-    good_copy = _good_copy(tmp_path)
-    bundle = _only_bundle(good_copy)
-    png = bundle / "screenshots" / "inbox.png"
-    original = png.read_bytes()
-
-    png.write_bytes(b"not a png at all")
-    _rewrite_manifest(bundle)
-    assert "not a PNG" in _joined(check_root(good_copy))
-
-    # a tEXt chunk spliced in before IEND
-    kind, data = b"tEXt", b"Comment\x00Patient: somebody"
-    text_chunk = struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    png.write_bytes(original[:-12] + text_chunk + original[-12:])
-    _rewrite_manifest(bundle)
-    assert "PNG carries a tEXt chunk (only IHDR, PLTE, IDAT, IEND and tRNS are allowed" in _joined(check_root(good_copy))
+def test_hc_evb_012_image_file_fails_with_the_text_only_rule() -> None:
+    text = _joined(check_root(FIX / "bad" / "image_file"))
+    assert "screenshots/inbox.png: file type '.png' is not allowed in a committed bundle" in text
+    assert "Screenshots and recordings stay CI artifacts" in text and "EVIDENCE-TEXT-ONLY" in text
+    assert text.count("\n") == 0, "the planted PNG is listed and hashed, so the type rule is the only fault"
 
 
 def test_hc_evb_013_unsafe_manifest_path_and_symlink_fail(tmp_path: Path) -> None:
@@ -701,21 +671,23 @@ def test_hc_evb_016_har_hidden_in_backend_log_fails(tmp_path: Path) -> None:
         assert "backend.log: looks like a request/response capture" in text, body
 
 
-def test_hc_evb_017_png_with_any_chunk_outside_the_allowlist_fails(tmp_path: Path) -> None:
+def test_hc_evb_017_no_image_recording_trace_or_capture_is_allowed_whatever_its_bytes(tmp_path: Path) -> None:
     good_copy = _good_copy(tmp_path)
     bundle = _only_bundle(good_copy)
-    png = bundle / "screenshots" / "inbox.png"
-    original = png.read_bytes()
-    for kind in (b"pHYs", b"gAMA", b"sRGB", b"iCCP", b"tIME", b"prVt"):
-        data = b"\x00" * 9
-        extra = struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-        png.write_bytes(original[:-12] + extra + original[-12:])
-        _rewrite_manifest(bundle)
-        assert f"PNG carries a {kind.decode()} chunk" in _joined(check_root(good_copy)), kind
-    # the chunks Playwright-style screenshots need still pass
-    png.write_bytes(original)
+    names = ["a.png", "a.jpg", "a.jpeg", "a.gif", "a.webp", "a.svg", "a.webm", "a.mp4", "a.zip", "a.har", "a.txt", "noext"]
+    for name in names:
+        (bundle / name).write_bytes(_png() if name.endswith((".png", ".gif", ".webp")) else b"x")
     _rewrite_manifest(bundle)
-    assert check_root(good_copy) == []
+    text = _joined(check_root(good_copy))
+    for name in names:
+        assert f"{name}: file type" in text and "is not allowed in a committed bundle" in text, name
+    assert text.count("EVIDENCE-TEXT-ONLY") == len(names)
+    # a "text" file that is really a PNG under an allowed name is not valid UTF-8, so it is refused too
+    for name in names:
+        (bundle / name).unlink()
+    (bundle / LOG_NAME).write_bytes(_png())
+    _rewrite_manifest(bundle)
+    assert "backend.log: text file is not valid UTF-8" in _joined(check_root(good_copy))
 
 
 def test_hc_evb_018_symlinked_folder_or_file_anywhere_fails(tmp_path: Path) -> None:
@@ -735,7 +707,7 @@ def test_hc_evb_018_symlinked_folder_or_file_anywhere_fails(tmp_path: Path) -> N
     assert "escape: symlinks are not allowed" in _joined(check_root(good_copy))
     (good_copy / "escape").unlink()
 
-    (good_copy / "loose.png").symlink_to(bundle / "screenshots" / "inbox.png")
+    (good_copy / "loose.png").symlink_to(bundle / LOG_NAME)
     assert "loose.png: symlinks are not allowed" in _joined(check_root(good_copy))
 
 
@@ -756,6 +728,9 @@ def test_hc_evb_019_cli_check_runs_the_same_guard_from_any_folder(tmp_path: Path
 
     har = _run_cli("--check", str(FIX / "bad" / "har_file" / "sample-run"), cwd=tmp_path)
     assert har.returncode == 1 and "'.har' is not allowed" in har.stdout
+
+    image = _run_cli("--check", str(FIX / "bad" / "image_file" / "sample-run"), cwd=tmp_path)
+    assert image.returncode == 1 and "EVIDENCE-TEXT-ONLY" in image.stdout
 
     empty = tmp_path / "empty"
     empty.mkdir()

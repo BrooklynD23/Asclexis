@@ -10,17 +10,15 @@
 // redaction.py by path. If python or that file is unavailable the writer REFUSES (fail closed).
 //
 // writeBundle also refuses (throws, writes nothing) when:
-//   - a file type is not summary.json, backend.log or *.png (HAR files and traces carry full response bodies and
-//     stay CI artifacts; the only log name is backend.log, and a log that parses as JSON or has an "entries",
-//     "response" or "content" key is treated as a capture);
+//   - a file is not summary.json or backend.log. Owner EVIDENCE-TEXT-ONLY (2026-12-09): a committed bundle holds
+//     text the guard scans and nothing else, so images, recordings, traces and HAR files are refused outright and
+//     stay CI artifacts (the CI job uploads Playwright's screenshots and videos directly). The only log name is
+//     backend.log, and a log that parses as JSON or has an "entries", "response" or "content" key is a capture;
 //   - a backend.log line is not a backend log line (a level word first, optionally after an ISO timestamp; no JSON,
 //     no blank lines, no free text), or summary.json breaks its fixed schema or is over 16 KB;
 //   - a file is over 300 KB, or the bundle is over 2 MB;
-//   - a PNG is not a PNG or has any chunk besides IHDR, PLTE, IDAT, IEND and tRNS;
 //   - a source file is a symlink, or a name is unsafe.
 // The caps and types match the guard: change both together, and only ever make them stricter.
-// No PNG compressor is installed (the frontend lockfile has no sharp, pngjs or similar), so this writer does
-// not resize: screenshots are downscaled at capture time and an oversize PNG is rejected here.
 
 import { createHash } from 'node:crypto';
 import {
@@ -28,7 +26,7 @@ import {
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import { basename, dirname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { phiGate } from './phi-gate.mjs';
 
@@ -39,8 +37,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '../../../..');
 const GUARD = join(REPO_ROOT, 'src/backend/tests/test_evidence_bundles.py');
 const ALLOWLIST = join(REPO_ROOT, 'src/backend/tests/fixtures/evidence/synthetic_allowlist.json');
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const PNG_CHUNKS = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS']); // every other chunk can hold text or metadata
 const LOG_NAME = 'backend.log';
 const HAR_KEYS = /"(?:entries|response|content)"\s*:/;
 const TRIM_MARKER = `[trimmed to the last ${LOG_TAIL / 1024} KB]`; // what trimLog puts first
@@ -57,21 +53,6 @@ const RESULT_STATUS = ['pass', 'fail', 'skipped'];
 const RESULT_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.:/()-]{0,119}$/;
 const LONG_DIGITS = /\d{6,}/;
 const REAL_TMPDIR = realpathSync(tmpdir()); // captured once at load, so a later TMPDIR change cannot move the hook's boundary
-
-function pngProblem(data) {
-  if (data.length < 8 || !data.subarray(0, 8).equals(PNG_SIGNATURE)) return 'is not a PNG (signature missing)';
-  let pos = 8;
-  while (pos + 8 <= data.length) {
-    const length = data.readUInt32BE(pos);
-    const kind = data.toString('latin1', pos + 4, pos + 8);
-    if (!PNG_CHUNKS.has(kind)) {
-      return `carries a ${kind} chunk (only IHDR, PLTE, IDAT, IEND and tRNS are allowed: other chunks can hold text or metadata)`;
-    }
-    pos += 12 + length;
-    if (kind === 'IEND') return pos === data.length ? null : 'has bytes after the PNG end';
-  }
-  return 'is a truncated PNG (no IEND chunk)';
-}
 
 function logProblem(text) {
   let json = false;
@@ -146,14 +127,14 @@ export function trimLog(buffer) {
 function safeName(as) {
   const clean = normalize(as).split('\\').join('/');
   if (as.includes('\\') || clean.startsWith('/') || clean.split('/').includes('..') || clean !== as) {
-    throw new Error(`bundle: unsafe file name '${as}'. Use a plain relative path such as screenshots/inbox.png.`);
+    throw new Error(`bundle: unsafe file name '${as}'. Use a plain relative name such as backend.log.`);
   }
   if (as === 'manifest.json') throw new Error('bundle: manifest.json is written by writeBundle; do not pass it in.');
   return as;
 }
 
 function allowedTypes(as) {
-  return as === 'summary.json' || as === LOG_NAME || extname(as) === '.png';
+  return as === 'summary.json' || as === LOG_NAME;
 }
 
 // Test hook, never an argument: the patient-data gate walks this repository. A test run (VITEST set) may point it
@@ -218,7 +199,7 @@ export function writeBundle({ rowId, sha, mode, syntheticProfiles, files, outDir
   if (!/^[0-9a-f]{7,40}$/.test(sha)) throw new Error(`bundle: sha '${sha}' is not 7 to 40 lowercase hex characters.`);
 
   if (!Array.isArray(files) || files.length === 0) {
-    throw new Error('bundle: refused, no files: a bundle needs at least a summary.json (and usually backend.log and screenshots).');
+    throw new Error('bundle: refused, no files: a bundle needs at least a summary.json (and usually backend.log).');
   }
   const prepared = [];
   const seen = new Set();
@@ -228,8 +209,9 @@ export function writeBundle({ rowId, sha, mode, syntheticProfiles, files, outDir
     seen.add(as);
     if (!allowedTypes(as)) {
       throw new Error(
-        `bundle: '${as}' is not allowed in a committed bundle. Allowed: summary.json, backend.log (the only log ` +
-          'name) and *.png. HAR files and traces stay CI artifacts (they carry full response bodies).'
+        `bundle: '${as}' is not allowed in a committed bundle. Allowed: summary.json and backend.log (the only log ` +
+          'name), text the guard scans. Screenshots and recordings stay CI artifacts (owner EVIDENCE-TEXT-ONLY, ' +
+          '2026-12-09), and so do HAR files and traces (they carry full response bodies).'
       );
     }
     if (lstatSync(src).isSymbolicLink()) throw new Error(`bundle: source '${src}' is a symlink; pass the real file.`);
@@ -240,10 +222,6 @@ export function writeBundle({ rowId, sha, mode, syntheticProfiles, files, outDir
       if (problem) throw new Error(`bundle: '${as}' ${problem}`);
       const lineProblem = logLineProblem(data.toString('utf8'));
       if (lineProblem) throw new Error(`bundle: '${as}' ${lineProblem}`);
-    }
-    if (extname(as) === '.png') {
-      const problem = pngProblem(data);
-      if (problem) throw new Error(`bundle: '${as}' ${problem}.`);
     }
     if (as === 'summary.json') {
       const problem = summaryProblem(data);
@@ -274,7 +252,7 @@ export function writeBundle({ rowId, sha, mode, syntheticProfiles, files, outDir
   const total = prepared.reduce((sum, f) => sum + f.data.length, 0) + Buffer.byteLength(manifestText);
   if (total > BUNDLE_CAP) {
     throw new Error(
-      `bundle: ${total} bytes is over the ${BUNDLE_CAP}-byte bundle cap. Keep fewer or smaller screenshots; ` +
+      `bundle: ${total} bytes is over the ${BUNDLE_CAP}-byte bundle cap. Keep the log and summary smaller; ` +
         'do not raise the cap.'
     );
   }

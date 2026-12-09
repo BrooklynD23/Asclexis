@@ -13,7 +13,6 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, readdirSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { deflateSync } from 'node:zlib';
 
 interface Manifest {
   row_id: string;
@@ -43,44 +42,6 @@ interface GateModule {
 
 const SCRIPTS = resolve(__dirname, '../../scripts/verify');
 const load = async <T,>(name: string): Promise<T> => (await import(/* @vite-ignore */ join(SCRIPTS, name))) as T;
-
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-function crc32(buf: Buffer): number {
-  let crc = 0xffffffff;
-  for (const byte of buf) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
-function chunk(type: string, data: Buffer): Buffer {
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length);
-  const body = Buffer.concat([Buffer.from(type), data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body));
-  return Buffer.concat([len, body, crc]);
-}
-const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-/** A PNG with correct chunk structure; `bytes` > 0 pads the image data with noise to about that size. */
-function png(bytes = 0, extra: Buffer[] = []): Buffer {
-  const width = bytes ? 63 : 2;
-  const height = bytes ? Math.ceil(bytes / (1 + width * 4)) : 2;
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 6;
-  let raw = Buffer.alloc(0);
-  for (let y = 0; y < height; y++) {
-    const noise = bytes ? Buffer.from(Array.from({ length: width * 4 }, () => Math.floor(Math.random() * 256))) : Buffer.alloc(width * 4, 200);
-    raw = Buffer.concat([raw, Buffer.from([0]), noise]);
-  }
-  // Noisy images skip zlib: the file is only used for its size and for the writer's byte-level checks.
-  const idat = bytes ? chunk('IDAT', raw) : chunk('IDAT', deflateSync(raw));
-  return Buffer.concat([SIGNATURE, chunk('IHDR', ihdr), ...extra, idat, chunk('IEND', Buffer.alloc(0))]);
-}
 
 let work: string;
 let clean: string; // a source-only tree for the patient-data gate to walk
@@ -132,12 +93,11 @@ describe('AGU-VERIFY-BUNDLE writeBundle', () => {
       args([
         { src: write('s.json', OK_SUMMARY), as: 'summary.json' },
         { src: write('b.log', 'INFO started\n'), as: 'backend.log' },
-        { src: write('i.png', png()), as: 'screenshots/inbox.png' },
       ])
     );
     expect(manifest.phi_gate).toEqual({ pass: true, hits: [] });
     expect(manifest.synthetic_profiles).toEqual(['Playwright E2E Profile']);
-    expect(manifest.files.map((f) => f.path)).toEqual(['backend.log', 'screenshots/inbox.png', 'summary.json']);
+    expect(manifest.files.map((f) => f.path)).toEqual(['backend.log', 'summary.json']);
     const onDisk = JSON.parse(readFileSync(join(work, 'out/run/manifest.json'), 'utf8')) as Manifest;
     expect(onDisk).toEqual(manifest);
     for (const f of onDisk.files) {
@@ -170,7 +130,7 @@ describe('AGU-VERIFY-BUNDLE writeBundle', () => {
 
   it('HC-EVB-104: refuses HAR files, traces, other types and any log not named backend.log', async () => {
     const { writeBundle } = await load<BundleModule>('bundle.mjs');
-    for (const as of ['run.har', 'trace.zip', 'notes.txt', 'data.json', 'sub/summary.json', 'shot.jpg', 'capture.log', 'sub/backend.log']) {
+    for (const as of ['run.har', 'trace.zip', 'notes.txt', 'data.json', 'sub/summary.json', 'capture.log', 'sub/backend.log']) {
       expect(() => writeBundle(args([{ src: write('f', 'x'), as }])), as).toThrow(/not allowed in a committed bundle/);
     }
     expect(() => writeBundle(args([{ src: write('m', OK_SUMMARY), as: 'manifest.json' }]))).toThrow(/written by writeBundle/);
@@ -188,31 +148,21 @@ describe('AGU-VERIFY-BUNDLE writeBundle', () => {
     expect(landed()).toBe(false);
   });
 
-  it('HC-EVB-106: refuses a PNG over the per-file cap, and a bundle over the bundle cap', async () => {
-    const { writeBundle, FILE_CAP, BUNDLE_CAP } = await load<BundleModule>('bundle.mjs');
-    // Pinned: the Python guard holds the same numbers, and raising either is a weakening.
+  it('HC-EVB-106: the caps are pinned (the Python guard holds the same numbers; raising either is a weakening)', async () => {
+    const { FILE_CAP, BUNDLE_CAP } = await load<BundleModule>('bundle.mjs');
     expect([FILE_CAP, BUNDLE_CAP]).toEqual([300 * 1024, 2 * 1024 * 1024]);
-    const big = png(FILE_CAP + 20_000);
-    expect(big.length).toBeGreaterThan(FILE_CAP);
-    expect(() => writeBundle(args([{ src: write('big.png', big), as: 'big.png' }]))).toThrow(/per-file cap/);
-
-    const nearCap = png(FILE_CAP - 20_000);
-    expect(nearCap.length).toBeLessThan(FILE_CAP);
-    const count = Math.ceil(BUNDLE_CAP / nearCap.length) + 1;
-    const files = [sumFile(), ...Array.from({ length: count }, (_, i) => ({ src: write(`p${i}.png`, nearCap), as: `p${i}.png` }))];
-    expect(() => writeBundle(args(files))).toThrow(/bundle cap/);
-    expect(existsSync(join(work, 'out'))).toBe(false);
   });
 
-  it('HC-EVB-107: refuses a PNG with any chunk outside IHDR, PLTE, IDAT, IEND and tRNS, or that is not a PNG', async () => {
+  it('HC-EVB-107: refuses every image, recording, trace and capture with the text-only rule, before anything is written', async () => {
     const { writeBundle } = await load<BundleModule>('bundle.mjs');
-    for (const kind of ['tEXt', 'pHYs', 'gAMA', 'sRGB', 'iCCP', 'eXIf']) {
-      const odd = png(0, [chunk(kind, Buffer.alloc(9))]);
-      expect(() => writeBundle(args([{ src: write('t.png', odd), as: 't.png' }])), kind).toThrow(new RegExp(`${kind} chunk`));
+    // Bytes do not matter: the type is refused. Playwright screenshots and videos stay CI artifacts (EVIDENCE-TEXT-ONLY).
+    const names = ['screenshots/inbox.png', 'a.png', 'a.jpg', 'a.jpeg', 'a.gif', 'a.webp', 'a.svg', 'a.webm', 'a.mp4', 'trace.zip', 'run.har'];
+    for (const as of names) {
+      const attempt = () => writeBundle(args([sumFile(), { src: write('f', 'not text'), as }]));
+      expect(attempt, as).toThrow(/not allowed in a committed bundle/);
+      expect(attempt, as).toThrow(/Screenshots and recordings stay CI artifacts \(owner EVIDENCE-TEXT-ONLY, 2026-12-09\)/);
     }
-    expect(() => writeBundle(args([{ src: write('n.png', 'not a png'), as: 'n.png' }]))).toThrow(/not a PNG/);
-    const plain = png(0, [chunk('tRNS', Buffer.alloc(1))]);
-    expect(() => writeBundle(args([sumFile(), { src: write('ok.png', plain), as: 'ok.png' }]))).not.toThrow();
+    expect(existsSync(join(work, 'out'))).toBe(false);
   });
 
   it('HC-EVB-108: trims a log to its last 64 KB at a line start', async () => {

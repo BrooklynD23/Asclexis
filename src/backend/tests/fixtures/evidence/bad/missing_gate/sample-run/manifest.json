@@ -12,11 +12,6 @@
       "sha256": "72a4bc6d0499bc16e081da003bcd83001ce7bbc59288a7f8b85bad049d34dffb"
     },
     {
-      "path": "screenshots/inbox.png",
-      "size": 79,
-      "sha256": "803f34341418981d4a9d2710df038db7f2738d873f9649077bdd23fff2afd505"
-    },
-    {
       "path": "summary.json",
       "size": 379,
       "sha256": "d9b855c232b556d9f11d89635f7b3e577f0c24606f3a26542a0effcb014a3fd9"
