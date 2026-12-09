@@ -330,6 +330,18 @@
       "imported": "core.config",
       "name": "_rapidocr_installed",
       "kind": "private"
+    },
+    {
+      "importer": "modules.agent.eval.scorer",
+      "imported": "tests.agent.eval_harness",
+      "name": "build_vault",
+      "kind": "tests"
+    },
+    {
+      "importer": "modules.agent.eval.scorer",
+      "imported": "tests.agent.eval_harness",
+      "name": "run_golden_case",
+      "kind": "tests"
     }
   ]
 }

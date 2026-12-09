@@ -32,11 +32,16 @@ Banned (each one is a rule, not a style preference):
    (``from x import _name``). Dunder names are not private. Attribute use
    (``x._name``) is out of scope: only import statements are checked.
 
+4. ``tests``   -- product code importing test code (``tests.*``). Product must
+   never depend on tests: they change freely and may hold fixtures.
+
 Scope: every .py under api, modules, core, models, monitoring, security and
 main.py, parsed with the stdlib ``ast`` module. Module-level and in-function
 imports both count, including ``if TYPE_CHECKING`` imports. Relative imports
 are resolved. Imports of third-party code and of unlayered first-party
-packages (scripts, tests, migrations) are ignored.
+packages (scripts, migrations) are ignored. Known gap: scripts.* stays unlayered
+because runtime product helpers live there (api/backup.py imports scripts.backup).
+Product code importing ``tests.*`` is its own banned kind (4 below).
 
 Allowlist: scripts/baselines/layers.json holds today's edges. An entry is one
 distinct (importer, imported, name, kind). A second import of the same thing
@@ -84,6 +89,7 @@ FOUNDATION = frozenset(
 KIND_LAYER = "layer"
 KIND_API = "api"
 KIND_PRIVATE = "private"
+KIND_TESTS = "tests"
 
 
 class Edge(NamedTuple):
@@ -152,7 +158,12 @@ def _classify(importer: str, imported: str, name: str | None) -> list[Edge]:
     """Layer and api-router edges for one resolved import."""
     out: list[Edge] = []
     src, dst = _layer_of(importer), _layer_of(imported)
-    if src is None or dst is None:
+    if src is None:
+        return out
+    if imported.split(".")[0] == "tests":
+        out.append(Edge(importer, imported, name, KIND_TESTS))
+        return out
+    if dst is None:
         return out
     if src == "models" and (imported, name) in FOUNDATION:
         return out
@@ -170,14 +181,14 @@ def scan_tree(root: Path) -> list[Edge]:
     files = _module_files(root)
     edges: set[Edge] = set()
     for module, path in files.items():
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        tree = ast.parse(path.read_bytes(), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     edges.update(_classify(module, alias.name, None))
             elif isinstance(node, ast.ImportFrom):
                 base = _resolve_from(node, module, path)
-                if base is None or _layer_of(base) is None:
+                if base is None or (_layer_of(base) is None and base.split(".")[0] != "tests"):
                     continue
                 for alias in node.names:
                     if alias.name == "*":
@@ -213,6 +224,21 @@ def format_violation(edge: Edge) -> str:
         head += f" ({edge.name})"
     head += ". "
     tail = " Do not add an allowlist entry."
+    if edge.kind == KIND_TESTS:
+        return (
+            f"Layer violation: {edge.importer} imports test code {edge.imported}"
+            + (f" ({edge.name})" if edge.name else "")
+            + ". Why banned: product code must not depend on tests; tests can change "
+            "freely and may hold fixtures. Fix: move the shared helper into modules/ "
+            "(or core/) and import it from both. Do not add an allowlist entry."
+        )
+    if edge.kind == KIND_LAYER and _layer_of(edge.importer) == "models":
+        return (
+            head + "Why banned: models/ is the bottom layer; it may import only "
+            "core.database.Base, core.profile_database.ProfileDatabaseBase and "
+            "core.time.utcnow. "
+            f"Fix: move {name} into models/ or pass it in as an argument." + tail
+        )
     if edge.kind == KIND_LAYER:
         # Tier of the imported module decides where the shared code should move.
         if _layer_of(edge.imported) == "api":
@@ -228,8 +254,8 @@ def format_violation(edge: Edge) -> str:
                 "for this edge. A lazy in-function import is not a fix."
             )
         return (
-            head + "Why banned: modules/, core/ and models/ must not depend on a higher "
-            "layer (main, api, modules); it creates the import cycles that the "
+            head + "Why banned: a layer must not import from a higher one (top to bottom: "
+            "main, api, modules, core/monitoring/security, models); it creates the import cycles that the "
             '"# lazy:" imports work around, and couples safety logic to HTTP code. '
             f"Fix: {fix}" + tail
         )
@@ -280,7 +306,7 @@ def test_hc_lay_002_allowlist_is_sorted_distinct_and_well_formed():
     entries = raw["entries"]
     for entry in entries:
         assert set(entry) == {"importer", "imported", "name", "kind"}, entry
-        assert entry["kind"] in {KIND_LAYER, KIND_API, KIND_PRIVATE}, entry
+        assert entry["kind"] in {KIND_LAYER, KIND_API, KIND_PRIVATE, KIND_TESTS}, entry
     edges = load_allowlist(ALLOWLIST_PATH)
     assert edges == sorted(edges, key=_sort_key), "layers.json entries must be sorted"
     assert len(set(edges)) == len(edges), "layers.json has duplicate entries"
@@ -390,8 +416,6 @@ def test_hc_lay_008_infra_tier_is_not_a_loophole(tmp_path):
     assert Edge("security.mw", "modules.svc", None, KIND_LAYER) in edges
     assert Edge("monitoring.corr", "api.docs", None, KIND_LAYER) in edges
     assert Edge("models.item", "core.base", "helper", KIND_LAYER) in edges
-    # models: the three foundation names pass, any other core name fails
-    assert Edge("models.item", "core.base", "helper", KIND_LAYER) in edges
     # nothing may import main
     files["core/base.py"] += "import main\n"
     assert Edge("core.base", "main", None, KIND_LAYER) in scan_tree(_write_tree(tmp_path, files))
@@ -439,3 +463,37 @@ def test_hc_lay_011_models_may_import_only_the_foundation_names_from_core(tmp_pa
     files["models/other.py"] = "from core.database import some_other_name\n"
     edges = scan_tree(_write_tree(tmp_path, files))
     assert edges == [Edge("models.other", "core.database", "some_other_name", KIND_LAYER)]
+    assert check_tree(root, []) == [
+        "Layer violation: models.other imports core.database (some_other_name). "
+        "Why banned: models/ is the bottom layer; it may import only core.database.Base, "
+        "core.profile_database.ProfileDatabaseBase and core.time.utcnow. "
+        "Fix: move some_other_name into models/ or pass it in as an argument. "
+        "Do not add an allowlist entry."
+    ]
+
+
+def test_hc_lay_012_bom_prefixed_file_is_still_checked(tmp_path):
+    files = dict(_CLEAN)
+    files["modules/util.py"] = "\ufefffrom api.docs import router\n"
+    files["core/cookie.py"] = "# -*- coding: utf-8 -*-\nfrom modules import svc\n"
+    edges = scan_tree(_write_tree(tmp_path, files))
+    assert Edge("modules.util", "api.docs", "router", KIND_LAYER) in edges
+    assert Edge("core.cookie", "modules.svc", None, KIND_LAYER) in edges
+
+
+def test_hc_lay_013_product_code_importing_tests_is_reported(tmp_path):
+    files = dict(_CLEAN)
+    files["core/base.py"] += "def f():\n    from tests.helpers import make\n"
+    files["modules/util.py"] += "import tests.fixtures\n"
+    edges = scan_tree(_write_tree(tmp_path, files))
+    assert Edge("core.base", "tests.helpers", "make", KIND_TESTS) in edges
+    assert Edge("modules.util", "tests.fixtures", None, KIND_TESTS) in edges
+    messages = check_tree(tmp_path, [])
+    assert any(
+        m.startswith("Layer violation: core.base imports test code tests.helpers (make). ")
+        and "Why banned: product code must not depend on tests; tests can change freely "
+        "and may hold fixtures. Fix: move the shared helper into modules/ (or core/) and "
+        "import it from both. Do not add an allowlist entry."
+        in m
+        for m in messages
+    ), messages
