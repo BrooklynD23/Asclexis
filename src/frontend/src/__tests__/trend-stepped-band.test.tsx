@@ -14,6 +14,7 @@
  * HC-TSB-010 every drawn bound lies inside the plot
  * HC-TSB-011 the exported SVG holds the stepped rects and no range numbers, aria or data-side
  * HC-TSB-012 every edge is horizontal; the stepped captions use none of the words normal, abnormal, diagnos
+ * HC-TSB-013 only same-date conflicting ranges: no band, no edge, the stepped caption and the different-ranges caption
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
@@ -104,6 +105,18 @@ function bandOf(y: (v: number) => number, low: number, high: number): { y: numbe
   return { y: y(high), height: y(low) - y(high) };
 }
 
+// The midpoint rule: the first slice starts at the plot's left edge, each inner edge is the midpoint of the two
+// neighbouring dots' cx, and the last slice ends at the plot's right edge. `rects` and `xs` are both left to right.
+function expectSlicesAtMidpoints(rects: Rect[], xs: number[]): void {
+  expect(rects).toHaveLength(xs.length);
+  xs.forEach((_, i) => {
+    const x1 = i === 0 ? LEFT : (xs[i - 1] + xs[i]) / 2;
+    const x2 = i === xs.length - 1 ? RIGHT : (xs[i] + xs[i + 1]) / 2;
+    expect(rects[i].x).toBeCloseTo(x1, 6);
+    expect(rects[i].width).toBeCloseTo(x2 - x1, 6);
+  });
+}
+
 function figcaption(root: ParentNode): string {
   return root.querySelector('figcaption')?.textContent ?? '';
 }
@@ -176,6 +189,28 @@ describe('HC-TSB-002 every dot sits inside the slice of its own range', () => {
     // the slices cover the plot from edge to edge
     expect(rects[0].x).toBeCloseTo(LEFT, 6);
     expect(rects[2].x + rects[2].width).toBeCloseTo(RIGHT, 6);
+  });
+
+  it('HC-TSB-002: three unevenly spaced dates (Jan 1, Feb 1, Jun 1): exact slice x and width from the dots\' midpoints', () => {
+    const uneven = trend([
+      point('2026-01-01T00:00:00', 13, { ref_low: ranges[0].low, ref_high: ranges[0].high }),
+      point('2026-02-01T00:00:00', 15, { ref_low: ranges[1].low, ref_high: ranges[1].high }),
+      point('2026-06-01T00:00:00', 17, { ref_low: ranges[2].low, ref_high: ranges[2].high }),
+    ]);
+    const { container } = render(<RangeRibbon trend={uneven} />);
+    const rects = bandRects(container);
+    const xs = dotXs(container).sort((a, b) => a - b);
+    expect(xs).toHaveLength(3);
+    // the dots are far from evenly spaced, so a slice that started at its own dot could not match these midpoints
+    expect(xs[1] - xs[0]).toBeLessThan((xs[2] - xs[1]) / 2);
+    expectSlicesAtMidpoints(rects, xs);
+    // each slice holds its own range
+    const y = yOfDomain([13, 15, 17, 12, 15, 13.5, 17.5, 14, 19]);
+    ranges.forEach((range, i) => {
+      const expected = bandOf(y, range.low, range.high);
+      expect(rects[i].y).toBeCloseTo(expected.y, 6);
+      expect(rects[i].height).toBeCloseTo(expected.height, 6);
+    });
   });
 });
 
@@ -468,5 +503,24 @@ describe('HC-TSB-012 edges are horizontal and the words are plain', () => {
     expect(words).toContain('For a report with no range');
     expect(words).toContain('changes halfway');
     expect(words).not.toMatch(/normal|abnormal|diagnos/i);
+  });
+});
+
+describe('HC-TSB-013 only same-date conflicting ranges', () => {
+  it('HC-TSB-013: only same-date conflicting ranges draw no band and use the stepped captions', () => {
+    const { container } = render(
+      <RangeRibbon
+        trend={trend([
+          point('2026-01-05T00:00:00', 13, { ref_low: 12, ref_high: 15, doc_id: 'a' }),
+          point('2026-01-05T00:00:00', 14, { ref_low: 13, ref_high: 16, doc_id: 'b' }),
+        ])}
+      />
+    );
+    expect(container.querySelectorAll('rect[data-band]')).toHaveLength(0);
+    expect(container.querySelectorAll('[data-band-edge]')).toHaveLength(0);
+    expect(figcaption(container)).toBe(STEPPED_CAPTION);
+    const different = container.querySelectorAll('[data-different-ranges]');
+    expect(different).toHaveLength(1);
+    expect(different[0].textContent).toBe(DIFFERENT_CAPTION);
   });
 });

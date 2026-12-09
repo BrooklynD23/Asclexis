@@ -49,6 +49,48 @@ function trend(points: TrendPoint[], over: Partial<TrendData> = {}): TrendData {
   };
 }
 
+// The plot, in user units (RangeRibbon: viewBox 320 x 160, PAD_X 16, PLOT_TOP 24, PLOT_FOOT 24).
+const LEFT = 16;
+const RIGHT = 304;
+
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function bandRects(root: ParentNode): Rect[] {
+  const n = (el: Element, name: string) => Number(el.getAttribute(name));
+  return Array.from(root.querySelectorAll('rect[data-band]'))
+    .map((el) => ({ x: n(el, 'x'), y: n(el, 'y'), width: n(el, 'width'), height: n(el, 'height') }))
+    .sort((a, b) => a.x - b.x);
+}
+
+function dotXs(root: ParentNode): number[] {
+  return Array.from(root.querySelectorAll('circle[data-marker]'))
+    .map((el) => Number(el.getAttribute('cx')))
+    .sort((a, b) => a - b);
+}
+
+// Midpoint rule: first slice from the plot's left edge, inner edges at the midpoint of neighbouring dots, last slice
+// to the plot's right edge.
+function expectSlicesAtMidpoints(rects: Rect[], xs: number[]): void {
+  expect(rects).toHaveLength(xs.length);
+  xs.forEach((_, i) => {
+    const x1 = i === 0 ? LEFT : (xs[i - 1] + xs[i]) / 2;
+    const x2 = i === xs.length - 1 ? RIGHT : (xs[i] + xs[i + 1]) / 2;
+    expect(rects[i].x).toBeCloseTo(x1, 6);
+    expect(rects[i].width).toBeCloseTo(x2 - x1, 6);
+  });
+}
+
+function expectFullWidth(rects: Rect[]): void {
+  expect(rects).toHaveLength(1);
+  expect(rects[0].x).toBeCloseTo(LEFT, 6);
+  expect(rects[0].width).toBeCloseTo(RIGHT - LEFT, 6);
+}
+
 function rowFor(label: string): HTMLElement {
   return screen.getByRole('row', { name: new RegExp(label) });
 }
@@ -170,6 +212,7 @@ describe('HC-TPR-106 the caption follows the series pair', () => {
     expect(screen.queryByText(CAPTION)).toBeNull();
     expect(container.querySelectorAll('[data-band]')).toHaveLength(1);
     expect(container.querySelector('figcaption')?.textContent).toBe('Reference range used for this chart: 12-16 g/dL');
+    expectFullWidth(bandRects(container));
   });
 
   it('HC-TPR-106: hideUnverified leaves one visible own range that differs from the series pair: its band and no second caption', () => {
@@ -186,6 +229,9 @@ describe('HC-TPR-106 the caption follows the series pair', () => {
     expect(screen.queryByText(CAPTION)).toBeNull();
     expect(container.querySelectorAll('[data-band]')).toHaveLength(1);
     expect(container.querySelector('figcaption')?.textContent).toBe('Reference range used for this chart: 12-16 g/dL');
+    // the hidden report's range draws nothing, so the one visible range spans the whole plot
+    expect(dotXs(container)).toHaveLength(1);
+    expectFullWidth(bandRects(container));
   });
 
   it('HC-TPR-106: a visible own range equal to the series pair gets no caption', () => {
@@ -248,5 +294,11 @@ describe('HC-TPR-105 drawing', () => {
       'Shaded band: the reference range printed on each report.'
     );
     expect(screen.queryByText('Reference range used for this chart: 13.5-17.5 g/dL')).toBeNull();
+    // exact slice edges: left edge, the midpoint of the two dots, right edge
+    const rects = bandRects(container);
+    expectSlicesAtMidpoints(rects, dotXs(container));
+    // each slice holds its own point's range: 12-15 sits lower on screen than 13.5-17.5 (larger y and larger y + height)
+    expect(rects[0].y).toBeGreaterThan(rects[1].y);
+    expect(rects[0].y + rects[0].height).toBeGreaterThan(rects[1].y + rects[1].height);
   });
 });
