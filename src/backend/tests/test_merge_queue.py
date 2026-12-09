@@ -26,10 +26,12 @@ FIX = Path(__file__).resolve().parent / "fixtures" / "merge_queue"
 SHA = "a" * 40
 OTHER_SHA = "b" * 40
 QUEUE_PATH = "docs/plans/2026-10-15-build-program/" + "queue" + ".md"
+OWNER_PATH = "docs/capstone-report/" + "owner-decisions-" + "2026-09-27" + ".md"
 PR = 101
 COMMENT_ID = 4001
 VERDICT_URL = f"https://github.com/acme/asclexis/pull/{PR}#issuecomment-{COMMENT_ID}"
-SUCCESS = {"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS"}
+SUCCESS = {"__typename": "CheckRun", "workflowName": "CI", "status": "COMPLETED", "conclusion": "SUCCESS"}
+FETCH = ["git", "fetch", "--no-tags", "origin", "main"]
 
 
 def _load():
@@ -52,6 +54,7 @@ class FakeRunner:
     """Replaces gh and git: returns fixture JSON and records every argv."""
 
     def __init__(self, prs=None, comments=None, queue_text=None, repo="acme/asclexis", fail=(), raw=None):
+        self.owner_text = (FIX / "owner_decisions_table.txt").read_text(encoding="utf-8")
         self.prs = prs or {}
         self.comments = comments or {}
         self.queue_text = (FIX / "queue_table.txt").read_text(encoding="utf-8") if queue_text is None else queue_text
@@ -79,10 +82,14 @@ class FakeRunner:
             return 0, json.dumps(self.comments[cid])
         if argv[:3] == ["gh", "repo", "view"]:
             return 0, json.dumps({"nameWithOwner": self.repo})
+        if argv == FETCH:
+            return 0, ""
         if argv[:2] == ["git", "ls-tree"]:
-            return 0, QUEUE_PATH + "\nREADME.txt\n"
-        if "show" in argv and argv[-1].startswith("origin/main:"):
+            return 0, QUEUE_PATH + "\n" + OWNER_PATH + "\nREADME.txt\n"
+        if "show" in argv and argv[-1] == "origin/main:" + QUEUE_PATH:
             return 0, self.queue_text
+        if "show" in argv and argv[-1] == "origin/main:" + OWNER_PATH:
+            return 0, self.owner_text
         if argv[:3] == ["gh", "pr", "merge"]:
             self.merged.append(int(argv[3]))
             return 0, ""
@@ -155,7 +162,7 @@ def test_hc_mq_001_happy_path_merges_with_exact_argv(tmp_path):
     flat = [a for c in r.calls for a in c]
     assert "--admin" not in flat and "--auto" not in flat
     assert ["gh", "pr", "view", str(PR), "--json",
-            "headRefOid,mergeStateStatus,isDraft,title,files,additions,deletions,statusCheckRollup"] in r.calls
+            "headRefOid,baseRefName,mergeStateStatus,isDraft,title,files,additions,deletions,statusCheckRollup"] in r.calls
 
 
 def test_hc_mq_002_dry_run_makes_no_merge_call(tmp_path):
@@ -240,6 +247,8 @@ def test_hc_mq_004c_tests_and_lockfiles_do_not_count_toward_lines(tmp_path):
         "src/backend/security/input_validator.py",
         "src/backend/core/audit.py",
         "src/backend/core/profile_database.py",
+        "src/backend/core/sqlcipher_driver.py",
+        "src/backend/core/token_revocation.py",
     ],
 )
 def test_hc_mq_005_ask_first_always_refused(tmp_path, path):
@@ -270,6 +279,15 @@ def test_hc_mq_006_migration(tmp_path, path):
         "src/frontend/package-lock.json",
         "src/backend/poetry.lock",
         "uv.lock",
+        "src/backend/requirements.in",
+        "src/backend/constraints-ci.txt",
+        "Pipfile",
+        "Pipfile.lock",
+        "setup.py",
+        "setup.cfg",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+        "vendor/anything.lock",
     ],
 )
 def test_hc_mq_007_dependency(tmp_path, path):
@@ -277,16 +295,34 @@ def test_hc_mq_007_dependency(tmp_path, path):
     assert r.merge_calls() == [] and "dependency" in codes(recs[-1])
 
 
-def test_hc_mq_008_windows_gate_and_waiver(tmp_path):
-    rc, recs, r = run(tmp_path, ok_runner(pr(title="feat: ROW-WIN-GATE")))
+@pytest.mark.parametrize("row", ["ROW-WIN-GATE", "ROW-WIN-NOT-WAIVED", "ROW-WIN-FAKE", "ROW-GATES-COL"])
+def test_hc_mq_008_windows_gate_refused(tmp_path, row):
+    """No WIN-WAIVE-<ID> token that is a row id in the owner decisions: refused ("not waived" or a bare word is not enough)."""
+    rc, recs, r = run(tmp_path, ok_runner(pr(title=f"feat: {row}")))
     assert r.merge_calls() == [] and "windows-gate" in codes(recs[-1])
-    rc, recs, r = run(tmp_path, ok_runner(pr(title="feat: ROW-WIN-WAIVED")))
-    assert "windows-gate" not in codes(recs[-1]) and len(r.merge_calls()) == 1
+
+
+@pytest.mark.parametrize("row", ["ROW-WIN-WAIVED", "ROW-GATES-COL-OK"])
+def test_hc_mq_008b_windows_gate_waived_by_a_real_owner_row(tmp_path, row):
+    rc, recs, r = run(tmp_path, ok_runner(pr(title=f"feat: {row}")))
+    assert rc == 0 and len(r.merge_calls()) == 1
+
+
+def test_hc_mq_008c_owner_decisions_unreadable_is_a_refusal(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(pr(title="feat: ROW-WIN-WAIVED"), fail=["show origin/main:" + OWNER_PATH]))
+    assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])
 
 
 @pytest.mark.parametrize(
     "path",
-    ["scripts/merge_queue.py", "scripts/pr_licence_gate.py", ".github/workflows/ci.yml", ".github/workflows/new.yaml"],
+    [
+        "scripts/merge_queue.py",
+        "scripts/pr_licence_gate.py",
+        "scripts/queue_drift.py",
+        "scripts/change_scope.py",
+        ".github/workflows/ci.yml",
+        ".github/workflows/new.yaml",
+    ],
 )
 def test_hc_mq_009_gate_change(tmp_path, path):
     rc, recs, r = run(tmp_path, ok_runner(with_files(files=[path])))
@@ -381,30 +417,50 @@ def test_hc_mq_014c_frontend_required_check_absent_refused(tmp_path):
 
 # ---- verdict -------------------------------------------------------------------------------------
 
+def comment(**over):
+    c = fx("comment_approve.json")
+    c.update(over)
+    return c
+
+
 def test_hc_mq_015_no_verdict(tmp_path):
     rc, recs, r = run(tmp_path, ok_runner(), [entry(url="")])
     assert r.merge_calls() == [] and "no-verdict" in codes(recs[-1])
 
 
-def test_hc_mq_015b_verdict_block_or_unknown(tmp_path):
-    for body in (f"{SHA}\nVerdict: BLOCK", f"{SHA}\nLooks fine to me", f"{SHA}\nAPPROVE\nBLOCK on the second file"):
-        c = fx("comment_approve.json")
-        c["body"] = body
-        rc, recs, r = run(tmp_path, ok_runner(comment=c))
-        assert r.merge_calls() == [], body
-        assert "verdict-not-approve" in codes(recs[-1]), body
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"VERDICT: BLOCK {SHA}",
+        f"VERDICT: FIX-THEN-MERGE {SHA}",  # a fixed head needs a fresh APPROVE
+        f"VERDICT: NOT APPROVE {SHA}",
+        f"VERDICT: APPROVE {SHA} and more words",
+        f"Review: VERDICT: APPROVE {SHA}",
+        f"verdict: approve {SHA}",
+        f"VERDICT: APPROVE {SHA[:12]}",
+        f"Looks fine to me\nVERDICT: APPROVE {SHA}",  # the verdict must be line one
+        f"APPROVE\n{SHA}",  # SHA only in the body
+        f"VERDICT: BLOCK\nVERDICT: APPROVE {SHA}",
+        "",
+    ],
+)
+def test_hc_mq_015b_only_an_exact_first_line_passes(tmp_path, body):
+    rc, recs, r = run(tmp_path, ok_runner(comment=comment(body=body)))
+    assert r.merge_calls() == [] and "verdict-not-approve" in codes(recs[-1]), body
+
+
+def test_hc_mq_015b2_trailing_whitespace_and_crlf_are_fine(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(comment=comment(body=f"VERDICT: APPROVE {SHA}  \r\nbody")))
+    assert rc == 0 and len(r.merge_calls()) == 1
 
 
 def test_hc_mq_015c_verdict_wrong_sha(tmp_path):
-    c = fx("comment_approve.json")
-    c["body"] = f"Reviewed {OTHER_SHA}\nAPPROVE"
-    rc, recs, r = run(tmp_path, ok_runner(comment=c))
+    rc, recs, r = run(tmp_path, ok_runner(comment=comment(body=f"VERDICT: APPROVE {OTHER_SHA}")))
     assert r.merge_calls() == [] and "verdict-wrong-sha" in codes(recs[-1])
 
 
 def test_hc_mq_015d_verdict_wrong_pr(tmp_path):
-    c = fx("comment_approve.json")
-    c["issue_url"] = "https://api.github.com/repos/acme/asclexis/issues/999"
+    c = comment(issue_url="https://api.github.com/repos/acme/asclexis/issues/999")
     rc, recs, r = run(tmp_path, ok_runner(comment=c))
     assert r.merge_calls() == [] and "verdict-wrong-pr" in codes(recs[-1])
     # the URL itself names another PR
@@ -420,11 +476,22 @@ def test_hc_mq_015e_verdict_from_another_repo(tmp_path):
     assert r.merge_calls() == [] and "verdict-wrong-pr" in codes(recs[-1])
 
 
-def test_hc_mq_015f_verdict_from_untrusted_author(tmp_path):
-    c = fx("comment_approve.json")
-    c["author_association"] = "NONE"
-    rc, recs, r = run(tmp_path, ok_runner(comment=c))
+def test_hc_mq_015e2_repo_name_mismatch_with_matching_issue_url(tmp_path):
+    """The URL and the comment agree with each other but not with this repo."""
+    rc, recs, r = run(tmp_path, ok_runner(repo="acme/some-other-repo"))
+    assert r.merge_calls() == [] and "verdict-wrong-pr" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("assoc", ["NONE", "CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", None])
+def test_hc_mq_015f_verdict_from_untrusted_author(tmp_path, assoc):
+    rc, recs, r = run(tmp_path, ok_runner(comment=comment(author_association=assoc)))
     assert r.merge_calls() == [] and "verdict-untrusted" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("assoc", ["OWNER", "MEMBER", "COLLABORATOR"])
+def test_hc_mq_015f2_trusted_authors_pass(tmp_path, assoc):
+    rc, recs, r = run(tmp_path, ok_runner(comment=comment(author_association=assoc)))
+    assert rc == 0
 
 
 def test_hc_mq_015g_malformed_verdict_url(tmp_path):
@@ -432,19 +499,37 @@ def test_hc_mq_015g_malformed_verdict_url(tmp_path):
     assert r.merge_calls() == [] and "no-verdict" in codes(recs[-1])
 
 
-def test_hc_mq_016_fix_then_merge_is_accepted(tmp_path):
-    c = fx("comment_approve.json")
-    c["body"] = f"{SHA}\nVerdict: FIX-THEN-MERGE (fixes pushed)"
-    rc, recs, r = run(tmp_path, ok_runner(comment=c))
-    assert rc == 0 and len(r.merge_calls()) == 1
+@pytest.mark.parametrize(
+    "stamps",
+    [
+        {"updated_at": "2026-12-09T11:00:00Z"},
+        {"updated_at": None},
+        {"created_at": None, "updated_at": None},
+    ],
+)
+def test_hc_mq_015h_edited_comment_refused(tmp_path, stamps):
+    rc, recs, r = run(tmp_path, ok_runner(comment=comment(**stamps)))
+    assert r.merge_calls() == [] and "verdict-edited" in codes(recs[-1])
+
+
+def test_hc_mq_016_unedited_approve_merges(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner())
+    assert rc == 0 and "verdict-edited" not in codes(recs[-1])
 
 
 # ---- merge state ---------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("state", ["DIRTY", "BEHIND", "BLOCKED", "UNSTABLE", "UNKNOWN", "HAS_HOOKS"])
+@pytest.mark.parametrize("state", ["DIRTY", "BLOCKED", "UNSTABLE", "UNKNOWN", "HAS_HOOKS"])
 def test_hc_mq_017_not_clean(tmp_path, state):
     rc, recs, r = run(tmp_path, ok_runner(pr(mergeStateStatus=state)), None, "--once")
     assert r.merge_calls() == [] and "not-clean" in codes(recs[-1])
+
+
+def test_hc_mq_017a_behind_is_a_permanent_refusal_with_update_branch_advice(tmp_path, capsys):
+    rc, recs, r = run(tmp_path, ok_runner(pr(mergeStateStatus="BEHIND")))
+    assert r.merge_calls() == [] and "behind" in codes(recs[-1])
+    assert recs[-1]["decision"] == "refused" and len(recs) == 1 and r.sleeps == []
+    assert "gh pr update-branch" in capsys.readouterr().out
 
 
 def test_hc_mq_017b_draft(tmp_path):
@@ -452,35 +537,76 @@ def test_hc_mq_017b_draft(tmp_path):
     assert r.merge_calls() == [] and "draft" in codes(recs[-1])
 
 
+@pytest.mark.parametrize("base", ["develop", "release", ""])
+def test_hc_mq_017c_wrong_base(tmp_path, base):
+    rc, recs, r = run(tmp_path, ok_runner(pr(baseRefName=base)))
+    assert r.merge_calls() == [] and "wrong-base" in codes(recs[-1])
+
+
 # ---- BATCH ---------------------------------------------------------------------------------------
 
-def test_hc_mq_018_batch_md_only_merges_without_verdict(tmp_path):
-    rc, recs, r = run(tmp_path, ok_runner(pr("pr_batch_md.json")), [entry(url="")])
+def test_hc_mq_018_batch_md_only_with_verdict_merges(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(pr("pr_batch_md.json")))
     assert rc == 0 and r.merge_calls() == [["gh", "pr", "merge", str(PR), "--merge", "--match-head-commit", SHA]]
-    assert not [c for c in r.calls if c[:2] == ["gh", "api"]]
 
 
-def test_hc_mq_018b_batch_with_non_md_file_refused(tmp_path):
+def test_hc_mq_018a_batch_md_only_without_verdict_is_refused(tmp_path):
+    """A BATCH PR can flip a row to READY or add a waiver, so it needs a review verdict too."""
+    rc, recs, r = run(tmp_path, ok_runner(pr("pr_batch_md.json")), [entry(url="")])
+    assert r.merge_calls() == [] and "no-verdict" in codes(recs[-1])
+
+
+def test_hc_mq_018b_batch_with_non_md_file_refused_even_with_a_verdict(tmp_path):
     d = pr("pr_batch_md.json")
     d["files"].append({"path": "scripts/helper.py", "additions": 3, "deletions": 0})
-    rc, recs, r = run(tmp_path, ok_runner(d), [entry(url="")])
-    assert r.merge_calls() == []
-    assert codes(recs[-1]) & {"no-queue-row", "no-verdict"}
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert r.merge_calls() == [] and "no-queue-row" in codes(recs[-1])
 
 
 def test_hc_mq_018c_batch_md_still_needs_clean_green_head(tmp_path):
     d = pr("pr_batch_md.json", headRefOid=OTHER_SHA)
-    rc, recs, r = run(tmp_path, ok_runner(d), [entry(url="")])
+    rc, recs, r = run(tmp_path, ok_runner(d))
     assert r.merge_calls() == [] and "head-moved" in codes(recs[-1])
 
 
-def test_hc_mq_018d_md_only_non_batch_needs_a_ready_row_but_no_verdict(tmp_path):
+def test_hc_mq_018d_md_only_non_batch_needs_a_ready_row_and_a_verdict(tmp_path):
     d = with_files(files=["docs/plans/x-plan.md"], title="docs: ROW-READY-ONE plan")
-    rc, recs, r = run(tmp_path, ok_runner(d), [entry(url="")])
+    rc, recs, r = run(tmp_path, ok_runner(d))
     assert rc == 0 and len(r.merge_calls()) == 1
-    d = with_files(files=["docs/plans/x-plan.md"], title="docs: some plan")
     rc, recs, r = run(tmp_path, ok_runner(d), [entry(url="")])
+    assert r.merge_calls() == [] and "no-verdict" in codes(recs[-1])
+    d = with_files(files=["docs/plans/x-plan.md"], title="docs: some plan")
+    rc, recs, r = run(tmp_path, ok_runner(d))
     assert r.merge_calls() == [] and "no-queue-row" in codes(recs[-1])
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["docs: notBATCH-1299Z answers", "docs: xBATCH-1299Z", "docs: _BATCH-1299Z", "docs: BATCH-1299Zx", "docs: BATCH-1299Z_"],
+)
+def test_hc_mq_018e_batch_boundaries(tmp_path, title):
+    rc, recs, r = run(tmp_path, ok_runner(pr("pr_batch_md.json", title=title)))
+    assert r.merge_calls() == [] and "no-queue-row" in codes(recs[-1])
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["feat: xROW-READY-ONEy", "feat: ROW-READY-ONE-2", "feat: ROW-READY-ONEX", "feat: 1ROW-READY-ONE", "feat: ROW-READY-ONE_x", "feat: _ROW-READY-ONE"],
+)
+def test_hc_mq_018f_row_id_boundaries(tmp_path, title):
+    rc, recs, r = run(tmp_path, ok_runner(pr(title=title)))
+    assert r.merge_calls() == [] and "no-queue-row" in codes(recs[-1])
+
+
+def test_hc_mq_018g_row_id_followed_by_punctuation_matches(tmp_path):
+    for title in ("feat(x): ROW-READY-ONE: thing", "feat: (ROW-READY-ONE)", "feat: ROW-READY-ONE."):
+        rc, recs, r = run(tmp_path, ok_runner(pr(title=title)))
+        assert len(r.merge_calls()) == 1, title
+
+
+def test_hc_mq_018h_duplicate_row_ids_must_all_be_ready(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(pr(title="feat: ROW-DUP")))
+    assert r.merge_calls() == [] and "row-not-ready" in codes(recs[-1])
 
 
 # ---- bad input / gh errors (fail closed) ---------------------------------------------------------
@@ -526,7 +652,7 @@ def test_hc_mq_020b_unparsable_pr_output(tmp_path):
     assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])
 
 
-@pytest.mark.parametrize("field", ["headRefOid", "mergeStateStatus", "isDraft", "title", "files", "statusCheckRollup"])
+@pytest.mark.parametrize("field", ["headRefOid", "baseRefName", "mergeStateStatus", "isDraft", "title", "files", "statusCheckRollup"])
 def test_hc_mq_020c_missing_field(tmp_path, field):
     d = pr()
     del d[field]
@@ -636,7 +762,7 @@ def test_hc_mq_021h_merged_entry_is_not_evaluated_again(tmp_path):
     runner, entries = _two_prs([_pending(), pr()])
     rc, recs, r = run(tmp_path, runner, entries)
     views_101 = [c for c in r.calls if c[:4] == ["gh", "pr", "view", "101"]]
-    assert rc == 0 and len(views_101) == 1
+    assert rc == 0 and len(views_101) == 2  # one evaluation plus the re-read before merging
     assert r.merged == [101, 102]
 
 
@@ -661,6 +787,217 @@ def test_hc_mq_023_exit_code_zero_only_when_all_merged(tmp_path):
     assert rc != 0 and r.merged == [101]
 
 
+# ---- check identity, baseline, freshness, re-read ------------------------------------------------
+
+def rollup(**changes):
+    """The backend fixture's rollup with some checks replaced (name -> dict or None to drop)."""
+    out = []
+    for c in fx("pr_backend_ok.json")["statusCheckRollup"]:
+        ch = changes.get(c["name"], c)
+        if ch is not None:
+            out.append(ch)
+    return out
+
+
+def test_hc_mq_030_status_context_cannot_stand_in_for_a_required_check(tmp_path):
+    fake = {"__typename": "StatusContext", "context": "Backend Tests", "state": "SUCCESS"}
+    d = with_checks("pr_backend_ok.json", rollup(**{"Backend Tests": fake}))
+    rc, recs, r = run(tmp_path, ok_runner(d), None, "--once")
+    assert r.merge_calls() == [] and "specific-tests-missing" in codes(recs[-1])
+
+
+def test_hc_mq_030b_check_from_another_workflow_does_not_count(tmp_path):
+    other = dict(SUCCESS, name="Backend Tests", workflowName="Nightly")
+    d = with_checks("pr_backend_ok.json", rollup(**{"Backend Tests": other}))
+    rc, recs, r = run(tmp_path, ok_runner(d), None, "--once")
+    assert r.merge_calls() == [] and "specific-tests-missing" in codes(recs[-1])
+
+
+def test_hc_mq_030c_check_without_workflow_name_does_not_count(tmp_path):
+    nameless = {k: v for k, v in SUCCESS.items() if k != "workflowName"} | {"name": "Backend Tests"}
+    d = with_checks("pr_backend_ok.json", rollup(**{"Backend Tests": nameless}))
+    rc, recs, r = run(tmp_path, ok_runner(d), None, "--once")
+    assert r.merge_calls() == [] and "specific-tests-missing" in codes(recs[-1])
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"name": "Odd", "status": "COMPLETED", "conclusion": "SUCCESS", "workflowName": "CI"},  # no __typename
+        {"__typename": "Other", "name": "Odd", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        {"__typename": "CheckRun", "name": "Odd", "conclusion": "SUCCESS", "workflowName": "CI"},  # no status
+        {"__typename": "CheckRun", "name": "Odd", "status": "COMPLETED", "workflowName": "CI"},  # no conclusion
+        {"__typename": "StatusContext", "context": "Odd"},  # no state
+        {"__typename": "StatusContext", "context": "Odd", "state": None},
+        "not-an-object",
+    ],
+)
+def test_hc_mq_031_bad_check_shape(tmp_path, bad):
+    d = with_checks("pr_backend_ok.json", rollup() + [bad])
+    rc, recs, r = run(tmp_path, ok_runner(d), None, "--once")
+    assert r.merge_calls() == [] and "bad-check-shape" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("state", ["ERROR", "FAILURE", "SOMETHING"])
+def test_hc_mq_031b_status_context_not_success(tmp_path, state):
+    d = with_checks("pr_backend_ok.json", rollup() + [{"__typename": "StatusContext", "context": "ci/x", "state": state}])
+    rc, recs, r = run(tmp_path, ok_runner(d), None, "--once")
+    assert r.merge_calls() == [] and "checks-failed" in codes(recs[-1])
+
+
+def test_hc_mq_031c_status_context_success_and_pending(tmp_path):
+    ok = rollup() + [{"__typename": "StatusContext", "context": "ci/x", "state": "SUCCESS"}]
+    rc, recs, r = run(tmp_path, ok_runner(with_checks("pr_backend_ok.json", ok)))
+    assert rc == 0
+    for st in ("PENDING", "EXPECTED"):
+        pend = rollup() + [{"__typename": "StatusContext", "context": "ci/x", "state": st}]
+        rc, recs, r = run(tmp_path, ok_runner(with_checks("pr_backend_ok.json", pend)), None, "--once")
+        assert recs[-1]["decision"] == "pending" and "checks-pending" in codes(recs[-1])
+
+
+def test_hc_mq_031d_unknown_check_status_is_a_failure_not_pending(tmp_path):
+    odd = dict(SUCCESS, name="Odd", status="SOMETHING_NEW", conclusion=None)
+    rc, recs, r = run(tmp_path, ok_runner(with_checks("pr_backend_ok.json", rollup() + [odd])), None, "--once")
+    assert recs[-1]["decision"] == "refused" and "checks-failed" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("name", ["Change Scope", "Documentation Lint", "Security Scan", "Agent Eval Gate"])
+def test_hc_mq_032_baseline_check_absent(tmp_path, name):
+    d = with_checks("pr_backend_ok.json", rollup(**{name: None}))
+    rc, recs, r = run(tmp_path, ok_runner(d), None, "--once")
+    assert r.merge_calls() == [] and "checks-missing" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("name", ["Backend Tests", "Frontend Tests"])
+def test_hc_mq_032b_baseline_check_absent_even_when_not_specific(tmp_path, name):
+    d = with_files(files=["scripts/x.py"])
+    d["statusCheckRollup"] = rollup(**{name: None})
+    rc, recs, r = run(tmp_path, ok_runner(d), None, "--once")
+    assert r.merge_calls() == [] and "checks-missing" in codes(recs[-1])
+
+
+def test_hc_mq_032c_baseline_skipped_is_fine_and_names_are_in_the_message(tmp_path, capsys):
+    d = with_checks("pr_backend_ok.json", rollup(**{"Security Scan": None, "Agent Eval Gate": None}))
+    run(tmp_path, ok_runner(d), None, "--once")
+    out = capsys.readouterr().out
+    assert "Security Scan" in out and "Agent Eval Gate" in out
+
+
+def test_hc_mq_033_fetch_runs_before_any_read_each_round(tmp_path):
+    runner = ok_runner()
+    runner.prs[PR] = [_pending(), pr()]
+    rc, recs, r = run(tmp_path, runner)
+    fetches = [i for i, c in enumerate(r.calls) if c == FETCH]
+    views = [i for i, c in enumerate(r.calls) if c[:3] == ["gh", "pr", "view"]]
+    assert len(fetches) == 2 and fetches[0] < views[0] and fetches[1] > views[0]
+    assert fetches[1] < views[1]
+
+
+def test_hc_mq_033b_fetch_failure_is_a_refusal_for_the_round(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(fail=["git fetch"]), None, "--once")
+    assert rc != 0 and r.merge_calls() == [] and "queue-stale" in codes(recs[-1])
+    assert not [c for c in r.calls if c[:3] == ["gh", "pr", "view"]]
+
+
+def test_hc_mq_033c_fetch_failure_in_the_loop_is_retried(tmp_path):
+    class Flaky(FakeRunner):
+        n = 0
+
+        def __call__(self, argv):
+            if argv == FETCH:
+                self.calls.append(list(argv))
+                Flaky.n += 1
+                return (1, "net down") if Flaky.n == 1 else (0, "")
+            return super().__call__(argv)
+
+    runner = Flaky(prs={PR: pr()}, comments={COMMENT_ID: fx("comment_approve.json")})
+    rc, recs, r = run(tmp_path, runner)
+    assert [x["decision"] for x in recs] == ["pending", "merged"] and rc == 0
+
+
+def test_hc_mq_034_pr_and_verdict_are_read_again_right_before_merging(tmp_path):
+    runner = ok_runner()
+    rc, recs, r = run(tmp_path, runner)
+    i_merge = next(i for i, c in enumerate(r.calls) if c[:3] == ["gh", "pr", "merge"])
+    before = r.calls[:i_merge]
+    assert len([c for c in before if c[:3] == ["gh", "pr", "view"]]) == 2
+    assert len([c for c in before if c[:2] == ["gh", "api"]]) == 2
+    assert r.calls[i_merge - 1][:2] == ["gh", "api"]
+
+
+def test_hc_mq_034b_state_change_between_the_two_reads_blocks_the_merge(tmp_path):
+    runner = ok_runner()
+    runner.prs[PR] = [pr(), pr(headRefOid=OTHER_SHA)]
+    rc, recs, r = run(tmp_path, runner)
+    assert r.merge_calls() == [] and rc != 0
+    assert recs[-1]["decision"] == "refused" and "head-moved" in codes(recs[-1])
+
+
+def test_hc_mq_034c_verdict_edited_between_the_two_reads_blocks_the_merge(tmp_path):
+    class Edits(FakeRunner):
+        def __call__(self, argv):
+            out = super().__call__(argv)
+            if argv[:2] == ["gh", "api"]:
+                self.comments[COMMENT_ID] = comment(updated_at="2026-12-09T12:00:00Z")
+            return out
+
+    runner = Edits(prs={PR: pr()}, comments={COMMENT_ID: fx("comment_approve.json")})
+    rc, recs, r = run(tmp_path, runner)
+    assert r.merge_calls() == [] and "verdict-edited" in codes(recs[-1])
+
+
+def test_hc_mq_034d_second_read_failure_blocks_the_merge(tmp_path):
+    class DiesOnSecondView(FakeRunner):
+        views = 0
+
+        def __call__(self, argv):
+            if argv[:3] == ["gh", "pr", "view"]:
+                self.views += 1
+                if self.views == 2:
+                    return 1, "boom"
+            return super().__call__(argv)
+
+    runner = DiesOnSecondView(prs={PR: pr()}, comments={COMMENT_ID: fx("comment_approve.json")})
+    rc, recs, r = run(tmp_path, runner)
+    assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])
+
+
+def test_hc_mq_034e_dry_run_does_not_read_twice_or_merge(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(), None, "--dry-run")
+    assert len([c for c in r.calls if c[:3] == ["gh", "pr", "view"]]) == 1 and r.merge_calls() == []
+
+
+def test_hc_mq_035_empty_files_list_is_a_gh_error(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(pr(files=[])))
+    assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("bad", [{"path": "a.py", "additions": True, "deletions": 0}, {"path": "a.py", "additions": "5", "deletions": 0},
+                                 {"path": "a.py", "additions": 1}, {"additions": 1, "deletions": 0}, "a.py"])
+def test_hc_mq_035b_malformed_file_entry_is_a_gh_error(tmp_path, bad):
+    rc, recs, r = run(tmp_path, ok_runner(pr(files=[bad])))
+    assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])
+
+
+def test_hc_mq_036_max_rounds_ends_the_loop(tmp_path):
+    mod = _load()
+    runner = ok_runner(_pending())
+    sleeps: list[float] = []
+    qf = [entry()]
+    ok = mod.run_queue(qf, runner, dry_run=False, once=False, interval=5, log=None, sleep=sleeps.append, max_rounds=3)
+    views = [c for c in runner.calls if c[:3] == ["gh", "pr", "view"]]
+    assert ok is False and len(views) == 3 and sleeps == [5, 5]
+
+
+def test_hc_mq_036b_sleep_is_never_below_one_second_or_above_270(tmp_path):
+    mod = _load()
+    for interval, expect in ((0, 1), (-5, 1), (270, 270), (271, 270), (10**6, 270)):
+        sleeps: list[float] = []
+        mod.run_queue([entry()], ok_runner(_pending()), dry_run=False, once=False, interval=interval,
+                      log=None, sleep=sleeps.append, max_rounds=2)
+        assert sleeps == [expect]
+
+
 # ---- hygiene -------------------------------------------------------------------------------------
 
 def test_hc_mq_024_script_is_stdlib_only_and_never_admin_or_auto():
@@ -675,7 +1012,7 @@ def test_hc_mq_025_script_does_not_name_the_queue_file_path():
     """A tracked script naming a docs file stops docs-only PRs taking the docs-only CI path."""
     text = SCRIPT_PATH.read_text(encoding="utf-8")
     assert not re.search(r"build-program/queue\.md", text)
-    assert not re.search(r"harness\.md|owner-decisions", text)
+    assert not re.search(r"harness\.md|owner-decisions-\d|capstone-report/owner", text)
 
 
 def test_hc_mq_026_reuses_the_queue_drift_parser():

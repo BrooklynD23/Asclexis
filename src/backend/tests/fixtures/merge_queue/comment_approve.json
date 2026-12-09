@@ -2,5 +2,7 @@
   "id": 4001,
   "issue_url": "https://api.github.com/repos/acme/asclexis/issues/101",
   "author_association": "OWNER",
-  "body": "Opus review of aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\nVerdict: APPROVE\n\nNo findings."
+  "created_at": "2026-12-09T10:00:00Z",
+  "updated_at": "2026-12-09T10:00:00Z",
+  "body": "VERDICT: APPROVE aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\nOpus review of the pinned head. No findings."
 }

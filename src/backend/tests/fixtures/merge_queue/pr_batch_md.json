@@ -6,12 +6,65 @@
   "additions": 40,
   "deletions": 2,
   "files": [
-    {"path": "docs/plans/2026-12-09-batch-1299z-plan.md", "additions": 30, "deletions": 0},
-    {"path": "docs/INDEX.md", "additions": 5, "deletions": 1},
-    {"path": "docs/_link_graph.json", "additions": 5, "deletions": 1}
+    {
+      "path": "docs/plans/2026-12-09-batch-1299z-plan.md",
+      "additions": 30,
+      "deletions": 0
+    },
+    {
+      "path": "docs/INDEX.md",
+      "additions": 5,
+      "deletions": 1
+    },
+    {
+      "path": "docs/_link_graph.json",
+      "additions": 5,
+      "deletions": 1
+    }
   ],
   "statusCheckRollup": [
-    {"__typename": "CheckRun", "name": "docs-lint", "status": "COMPLETED", "conclusion": "SUCCESS"},
-    {"__typename": "CheckRun", "name": "Backend Tests", "status": "COMPLETED", "conclusion": "SKIPPED"}
-  ]
+    {
+      "__typename": "CheckRun",
+      "name": "Change Scope",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Documentation Lint",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Backend Tests",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SKIPPED"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Frontend Tests",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SKIPPED"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Security Scan",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Agent Eval Gate",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    }
+  ],
+  "baseRefName": "main"
 }
