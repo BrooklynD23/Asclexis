@@ -14,11 +14,11 @@ A folder under `docs/evidence/` that holds a `manifest.json`. Every other file i
 
 | File | What it is |
 |------|-----------|
-| `manifest.json` | `row_id`, `git_sha`, `mode`, `phi_gate` (`pass` and `hits`), `synthetic_profiles`, and every other file's `path`, `size` and `sha256` |
+| `manifest.json` | Fixed schema: `row_id`, `git_sha`, `mode`, `phi_gate` (`pass` and `hits`), `synthetic_profiles`, and `files` (each `{path, size, sha256}`). Any other key at any of those three levels is refused. `row_id` and `mode` follow the same patterns as in `summary.json`; `size` is an integer and `sha256` is 64 lowercase hex characters |
 | `summary.json` | The run's result as JSON, fixed schema, at most 16 KB: `row_id`, `mode`, `git_sha`, `results` (a list of `{name, status, duration_ms}`) and `counts` (`passed`, `failed`, `skipped`, `total`). Unknown keys are refused, and so is any `"entries"`, `"response"` or `"content"` key (a HAR saved under this name) |
-| `backend.log` | The backend log, trimmed to its last 64 KB. The only log name allowed. Every line must start with a level word (INFO, WARNING, ERROR, ...), optionally after an ISO timestamp, as uvicorn, alembic and `logging` write them; a line that starts with `{` or `[`, holds `":`, is blank or is free text (a traceback) is refused. A log that parses as JSON or has an `"entries"`, `"response"` or `"content"` key is refused as a request capture |
+| `backend.log` | The backend log, trimmed to its last 64 KB. The only log name allowed. Every line must start with a level word (INFO, WARNING, ERROR, ...), optionally after an ISO timestamp, as uvicorn, alembic and `logging` write them; a line that starts with `{` or `[`, holds `":`, is blank or is free text (a traceback) is refused, and so is a line over 1000 characters or one holding a run of 200 or more base64-like characters (`A-Z a-z 0-9 + / = _ -`), which is how an image or file would be hidden in a log. A log that parses as JSON or has an `"entries"`, `"response"` or `"content"` key is refused as a request capture |
 
-Nothing else is allowed, whatever the file holds. Screenshots and recordings stay CI artifacts (EVIDENCE-TEXT-ONLY). HAR files and Playwright traces carry full response bodies, so they stay CI artifacts too. Symlinks are refused anywhere under this folder.
+Nothing else is allowed, by file name and type. Screenshots and recordings stay CI artifacts (EVIDENCE-TEXT-ONLY). HAR files and Playwright traces carry full response bodies, so they stay CI artifacts too. Symlinks are refused anywhere under this folder.
 
 ## Where bundles come from
 
@@ -47,8 +47,9 @@ Do not raise a cap to fit a bundle. The caps are a backstop: with three text fil
 
 - a file is outside any bundle (no manifest), or the manifest is not valid;
 - `phi_gate.pass` is not true, or `phi_gate.hits` is not empty, or the gate result is missing;
+- the manifest has a key outside its fixed schema, or a `row_id`, `mode`, `size` or `sha256` of the wrong shape;
 - a file is not listed, is listed but missing, or its size or SHA-256 differs;
-- a file type is outside the table above, a log is not named `backend.log`, looks like a capture or has a line that is not a log line, `summary.json` breaks its schema or cap, or a path in the manifest is unsafe;
+- a file type is outside the table above, a log is not named `backend.log`, looks like a capture or has a line that is not a log line (including an over-long line or a base64-like run), `summary.json` breaks its schema or cap, or a path in the manifest is unsafe;
 - anything under this folder is a symlink (file or folder);
 - a size cap is exceeded;
 - a manifest lists a profile that is not a synthetic profile;
@@ -62,7 +63,7 @@ The same test also runs the guard over fixtures: one good bundle that passes and
 
 The guarantee is **provenance plus a scan before the write plus a scan in CI**: the writer runs the patient-data gate itself, checks the profile names, and runs the guard on the staged bundle before it lands; CI runs the same guard over everything committed. It is not a proof that no real data is present. Residual risks:
 
-- **No screenshot risk.** No image or recording is committed, so there are no pixels the scan cannot read. The manifest records the gate result the writer saw; the CI guard can only check that it says "pass", not that the run really started clean.
+- **No image or recording is committed**, so there are no pixels the scan cannot read. The type rule looks at file names. The one place bytes could still ride along is a text file, so a log line over 1000 characters or with a base64-like run of 200 or more characters is refused. A smaller blob (a short encoded value in a line under those limits) is not caught. The manifest records the gate result the writer saw; the CI guard can only check that it says "pass", not that the run really started clean.
 - **Strict redaction finds labelled values** ("Patient:", "Name:", "DOB:", MRN, phone, email, SSN, address). Until row REDACT-STRICT-GAPS lands, these still pass the guard: a bare name in a log with no label, an undashed SSN, an ISO-style date (`DOB 1961-03-14`) and a name with an apostrophe (O'Brien). Example: `INFO full_name=Margaret Okonkwo ssn 123456789 glucose 182` passes. Only `results[].name` in `summary.json` is also refused when it holds a run of 6 or more digits.
 - **Data outside the worktree** is out of the gate's reach (see above).
 - **A bundle assembled and committed by hand, without the writer, is checked only after the push** (by CI), and this repository is public. Row EVIDENCE-PRECOMMIT adds a pre-commit hook that blocks unscanned evidence; until it lands, always use the writer.

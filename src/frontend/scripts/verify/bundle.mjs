@@ -15,7 +15,8 @@
 //     stay CI artifacts (the CI job uploads Playwright's screenshots and videos directly). The only log name is
 //     backend.log, and a log that parses as JSON or has an "entries", "response" or "content" key is a capture;
 //   - a backend.log line is not a backend log line (a level word first, optionally after an ISO timestamp; no JSON,
-//     no blank lines, no free text), or summary.json breaks its fixed schema or is over 16 KB;
+//     no blank lines, no free text, at most 1000 characters, no run of 200+ base64-like characters), or summary.json breaks its fixed schema or is over 16 KB;
+//   - rowId or mode is not a plain id (same patterns as summary.json);
 //   - a file is over 300 KB, or the bundle is over 2 MB;
 //   - a source file is a symlink, or a name is unsafe.
 // The caps and types match the guard: change both together, and only ever make them stricter.
@@ -45,6 +46,10 @@ const TRIM_MARKER = `[trimmed to the last ${LOG_TAIL / 1024} KB]`; // what trimL
 const LOG_PREFIX =
   /^(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,6})?(?:Z|[+-]\d{2}:?\d{2})?[ \t]+)?(?:DEBUG|INFO|WARN(?:ING|I)?|ERROR|CRIT(?:ICAL|I)?)(?::|[ \t])/;
 const JSON_PAIR = /"\s*:/;
+const LOG_LINE_MAX = 1000; // characters; same as the guard
+const BASE64_RUN = /[A-Za-z0-9+/=_-]{200,}/; // an encoded image or file; same as the guard
+const ROW_ID = /^[A-Z0-9][A-Z0-9-]{0,63}$/;
+const MODE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 export const SUMMARY_CAP = 16 * 1024;
 const SUMMARY_KEYS = ['row_id', 'mode', 'git_sha', 'results', 'counts'];
 const RESULT_KEYS = ['name', 'status', 'duration_ms'];
@@ -73,11 +78,12 @@ function logLineProblem(text) {
   if (lines[lines.length - 1] === '') lines.pop();
   for (let i = 0; i < lines.length; i++) {
     if (i === 0 && lines[i] === TRIM_MARKER) continue;
-    if (!LOG_PREFIX.test(lines[i]) || JSON_PAIR.test(lines[i])) {
+    if (!LOG_PREFIX.test(lines[i]) || JSON_PAIR.test(lines[i]) || lines[i].length > LOG_LINE_MAX || BASE64_RUN.test(lines[i])) {
       return (
         `line ${i + 1} is not a backend log line (it must start with a level word such as INFO, optionally after an ` +
-        'ISO timestamp, and hold no JSON). Blank lines, JSON, tracebacks and free text are refused because they can ' +
-        'carry values the scan cannot name. Keep backend log lines only.'
+        `ISO timestamp, hold no JSON, be at most ${LOG_LINE_MAX} characters and hold no run of 200 or more base64-like ` +
+        'characters). Blank lines, JSON, tracebacks, free text and encoded blobs (an image or a file) are refused ' +
+        'because they can carry values the scan cannot name. Keep backend log lines only.'
       );
     }
   }
@@ -94,8 +100,8 @@ function summaryProblem(data) {
   if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) return 'must be a JSON object.';
   for (const key of Object.keys(doc)) if (!SUMMARY_KEYS.includes(key)) return `has unknown top-level key '${key}'. ${schema}`;
   for (const key of SUMMARY_KEYS) if (!(key in doc)) return `is missing top-level key '${key}'. ${schema}`;
-  if (!/^[A-Z0-9][A-Z0-9-]{0,63}$/.test(String(doc.row_id))) return 'row_id must be a row id such as AGU-VERIFY-BUNDLE.';
-  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(String(doc.mode))) return 'mode must be a short lowercase word.';
+  if (!ROW_ID.test(String(doc.row_id))) return 'row_id must be a row id such as AGU-VERIFY-BUNDLE.';
+  if (!MODE.test(String(doc.mode))) return 'mode must be a short lowercase word.';
   if (!/^[0-9a-f]{7,40}$/.test(String(doc.git_sha))) return 'git_sha must be 7 to 40 lowercase hex characters.';
   if (!Array.isArray(doc.results)) return 'results must be a list.';
   for (const [i, row] of doc.results.entries()) {
@@ -196,6 +202,8 @@ export function writeBundle({ rowId, sha, mode, syntheticProfiles, files, outDir
       );
     }
   }
+  if (!ROW_ID.test(String(rowId))) throw new Error('bundle: refused, rowId must be a row id such as AGU-VERIFY-BUNDLE.');
+  if (!MODE.test(String(mode))) throw new Error('bundle: refused, mode must be a short lowercase word.');
   if (!/^[0-9a-f]{7,40}$/.test(sha)) throw new Error(`bundle: sha '${sha}' is not 7 to 40 lowercase hex characters.`);
 
   if (!Array.isArray(files) || files.length === 0) {

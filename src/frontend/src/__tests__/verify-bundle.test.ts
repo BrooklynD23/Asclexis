@@ -303,6 +303,49 @@ describe('AGU-VERIFY-BUNDLE writeBundle', () => {
     expect(attempt(real)).not.toThrow();
   });
 
+  it('HC-EVB-119: refuses a base64 blob or an over-long line in backend.log, and still takes ordinary log lines', async () => {
+    const { writeBundle } = await load<BundleModule>('bundle.mjs');
+    const summary = write('s.json', OK_SUMMARY);
+    let n = 0;
+    const attempt = (body: string) => () =>
+      writeBundle(args([{ src: summary, as: 'summary.json' }, { src: write('b.log', body), as: 'backend.log' }], { outDir: join(work, 'out', `r${n++}`) }));
+    const blob = Buffer.from('\x89PNG\r\n\x1a\n'.repeat(400), 'latin1').toString('base64');
+    expect(blob.length).toBeGreaterThan(1000);
+    for (const body of [
+      `INFO ${blob}\n`,
+      `INFO ${'AbCd'.repeat(60)}\n`, // a base64 run alone, line well under the cap
+      `INFO ${'word '.repeat(210)}\n`, // over the line cap alone
+      `INFO data:image/png;base64,${'A'.repeat(200)}\n`,
+      `INFO ${'a'.repeat(100)}${'-'.repeat(100)}\n`, // url-safe characters count
+    ]) {
+      expect(attempt(body), body.slice(0, 30)).toThrow(/line 1 is not a backend log line/);
+    }
+    const spaced = `INFO ${'word '.repeat(300)}`;
+    expect(attempt(`${spaced.slice(0, 1001)}\n`)).toThrow(/is not a backend log line/);
+    expect(attempt(`${spaced.slice(0, 1000)}\n`)).not.toThrow();
+    expect(attempt(`INFO ${'a'.repeat(199)} tail\n`)).not.toThrow();
+    expect(attempt(`INFO ${'a'.repeat(200)}\n`)).toThrow(/is not a backend log line/);
+    expect(
+      attempt(
+        'INFO:     127.0.0.1:50000 - "GET /api/v1/observations/?profile_id=1&analyte=Glucose&from=2026-01-01 HTTP/1.1" 200 OK\n' +
+          'INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_add_feedback, add feedback tables\n'
+      )
+    ).not.toThrow();
+  });
+
+  it('HC-EVB-120: rowId and mode must be plain ids, as in summary.json', async () => {
+    const { writeBundle } = await load<BundleModule>('bundle.mjs');
+    const files = [sumFile()];
+    for (const rowId of ['Margaret Okonkwo seen at clinic', 'agu-verify-bundle', '', 'X'.repeat(65)]) {
+      expect(() => writeBundle(args(files, { rowId })), rowId).toThrow(/rowId must be a row id/);
+    }
+    for (const mode of ['free text about a patient', 'Upper', '', 'x'.repeat(33)]) {
+      expect(() => writeBundle(args(files, { mode })), mode).toThrow(/mode must be a short lowercase word/);
+    }
+    expect(landed()).toBe(false);
+    expect(() => writeBundle(args(files, { rowId: 'AGU-VERIFY-BUNDLE', mode: 'test-1_a' }))).not.toThrow();
+  });
+
   it('HC-EVB-118: summary.json follows the fixed schema, and a HAR saved as summary.json is refused', async () => {
     const { writeBundle } = await load<BundleModule>('bundle.mjs');
     const ok = JSON.parse(OK_SUMMARY) as Record<string, unknown>;

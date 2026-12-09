@@ -19,6 +19,7 @@ real patient value into a CI log.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -43,8 +44,14 @@ FIXED_NAMES = {"manifest.json", "summary.json"}
 ALLOWED_SUFFIXES = {".log"}
 MASK = "SYNTHETICVALUE"
 MANIFEST_KEYS = {"row_id", "git_sha", "mode", "phi_gate", "synthetic_profiles", "files"}
+GATE_KEYS = {"pass", "hits"}
+FILE_ENTRY_KEYS = {"path", "size", "sha256"}
+ROW_ID = re.compile(r"[A-Z0-9][A-Z0-9-]{0,63}")
+MODE = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 
 LOG_NAME = "backend.log"  # the one log name a bundle may hold
+LOG_LINE_MAX = 1000
+BASE64_RUN = re.compile(r"[A-Za-z0-9+/=_-]{200,}")
 # A HAR (or any request/response capture) pasted into a log carries bodies; these keys give it away.
 HAR_KEYS = re.compile(r'"(?:entries|response|content)"\s*:')
 TRIM_MARKER = "[trimmed to the last 64 KB]"  # what the writer puts first when it cut the log
@@ -165,11 +172,13 @@ def _log_line_problems(label: str, text: str) -> list[str]:
     for number, line in enumerate(lines, start=1):
         if number == 1 and line == TRIM_MARKER:
             continue
-        if not LOG_PREFIX.match(line) or JSON_PAIR.search(line):
+        if not LOG_PREFIX.match(line) or JSON_PAIR.search(line) or len(line) > LOG_LINE_MAX or BASE64_RUN.search(line):
             problems.append(
                 f"{label}: line {number} is not a backend log line (it must start with a level word such as INFO, "
-                'optionally after an ISO timestamp, and hold no JSON). Blank lines, JSON, tracebacks and free '
-                "text are refused because they can carry values the scan cannot name. Keep backend log lines only."
+                f"optionally after an ISO timestamp, hold no JSON, be at most {LOG_LINE_MAX} characters and hold no "
+                "run of 200 or more base64-like characters). Blank lines, JSON, tracebacks, free text and encoded "
+                "blobs (an image or a file) are refused because they can carry values the scan cannot name. Keep "
+                "backend log lines only."
             )
             break  # one is enough; the line number says where to look
     return problems
@@ -202,9 +211,9 @@ def _summary_problems(label: str, data: bytes) -> list[str]:
     for key in SUMMARY_KEYS:
         if key not in doc:
             problems.append(f"{label}: missing top-level key '{key}'. {schema}")
-    if not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,63}", str(doc.get("row_id", ""))):
+    if not ROW_ID.fullmatch(str(doc.get("row_id", ""))):
         problems.append(f"{label}: row_id must be a row id such as AGU-VERIFY-BUNDLE.")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", str(doc.get("mode", ""))):
+    if not MODE.fullmatch(str(doc.get("mode", ""))):
         problems.append(f"{label}: mode must be a short lowercase word.")
     if not re.fullmatch(r"[0-9a-f]{7,40}", str(doc.get("git_sha", ""))):
         problems.append(f"{label}: git_sha must be 7 to 40 lowercase hex characters.")
@@ -277,18 +286,34 @@ def _check_manifest_shape(manifest: object, rel: str, allowlist: dict[str, list[
     missing = sorted(MANIFEST_KEYS - manifest.keys())
     if missing:
         problems.append(f"{rel}: manifest.json is missing {missing}.")
+    for key in manifest:
+        if key not in MANIFEST_KEYS:
+            problems.append(
+                f"{rel}: manifest.json has unknown top-level key '{key}'. Fixed schema: "
+                f"{', '.join(sorted(MANIFEST_KEYS))}. Do not add free-form fields."
+            )
+    if "row_id" in manifest and not ROW_ID.fullmatch(str(manifest["row_id"])):
+        problems.append(f"{rel}: manifest.json row_id must be a row id such as AGU-VERIFY-BUNDLE.")
+    if "mode" in manifest and not MODE.fullmatch(str(manifest["mode"])):
+        problems.append(f"{rel}: manifest.json mode must be a short lowercase word.")
     gate = manifest.get("phi_gate")
     if not isinstance(gate, dict) or "pass" not in gate:
         problems.append(
             f"{rel}: manifest.json has no phi_gate result. Every bundle records the patient-data gate that "
             "ran before the run; without it nothing shows the run started from a clean worktree."
         )
+    elif not isinstance(gate.get("hits"), list):
+        problems.append(f"{rel}: phi_gate.hits must be a list.")
     elif gate.get("pass") is not True or gate.get("hits"):
         problems.append(
             f"{rel}: phi_gate.pass is not true (or hits is not empty). The run happened in a worktree that held "
             "patient data or a database file. Delete this bundle, run the verify CLI from a fresh source-only "
             "worktree, and do not edit the gate result by hand."
         )
+    if isinstance(gate, dict):
+        for key in gate:
+            if key not in GATE_KEYS:
+                problems.append(f"{rel}: phi_gate has unknown key '{key}'. Allowed: pass, hits.")
     profiles = manifest.get("synthetic_profiles")
     if not isinstance(profiles, list) or not profiles:
         problems.append(f"{rel}: synthetic_profiles must be a non-empty list of profile names.")
@@ -301,6 +326,17 @@ def _check_manifest_shape(manifest: object, rel: str, allowlist: dict[str, list[
                 )
     if not isinstance(manifest.get("files"), list):
         problems.append(f"{rel}: manifest.json 'files' must be a list of {{path, size, sha256}}.")
+    for i, entry in enumerate(manifest["files"] if isinstance(manifest.get("files"), list) else []):
+        if not isinstance(entry, dict):
+            problems.append(f"{rel}: files[{i}] must be an object.")
+            continue
+        for key in entry:
+            if key not in FILE_ENTRY_KEYS:
+                problems.append(f"{rel}: files[{i}] has unknown key '{key}'. Allowed: path, size, sha256.")
+        if not _is_int(entry.get("size")) or entry["size"] < 0:
+            problems.append(f"{rel}: files[{i}].size must be an integer.")
+        if not (isinstance(entry.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])):
+            problems.append(f"{rel}: files[{i}].sha256 must be 64 lowercase hex characters.")
     sha = manifest.get("git_sha")
     if "git_sha" in manifest and not (isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{7,40}", sha)):
         problems.append(f"{rel}: git_sha must be 7 to 40 lowercase hex characters.")
@@ -546,6 +582,7 @@ def test_hc_evb_006_missing_gate_result_fails() -> None:
 def test_hc_evb_007_har_file_fails() -> None:
     text = _joined(check_root(FIX / "bad" / "har_file"))
     assert "file type '.har' is not allowed in a committed bundle" in text
+    assert text.count("\n") == 0, "the planted HAR is listed and hashed, so the type rule is the only fault"
 
 
 def test_hc_evb_008_oversize_file_fails(tmp_path: Path) -> None:
@@ -812,6 +849,72 @@ def test_hc_evb_022_summary_json_follows_the_fixed_schema(tmp_path: Path) -> Non
     summary.write_text(json.dumps({**good, "results": [{"name": "a", "status": "pass", "duration_ms": 1}] * 400}), encoding="utf-8")
     _rewrite_manifest(bundle)
     assert "over the 16384-byte summary cap" in _joined(check_root(good_copy))
+
+
+def test_hc_evb_023_image_or_blob_hidden_in_backend_log_fails(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
+    bundle = _only_bundle(good_copy)
+    log = bundle / LOG_NAME
+    blob = base64.b64encode(_png() * 50).decode()
+    assert len(blob) > 1000
+    for body in (
+        "INFO " + blob + "\n",  # a base64 image: over the line cap and a base64 run
+        "INFO " + "AbCd" * 60 + "\n",  # 240 base64 characters, line well under the cap: the run rule alone
+        "INFO " + "word " * 210 + "\n",  # over 1000 characters, no base64 run: the length cap alone
+        "INFO data:image/png;base64," + "A" * 200 + "\n",
+        "INFO " + "a" * 100 + "-" * 100 + "\n",  # url-safe base64 characters count
+    ):
+        log.write_text(body, encoding="utf-8")
+        _rewrite_manifest(bundle)
+        text = _joined(check_root(good_copy))
+        assert "backend.log: line 1 is not a backend log line" in text, body[:40]
+
+    # edges: a 1000-character line passes and 1001 fails (length cap alone); a 199-character base64 run passes
+    spaced = ("INFO " + "word " * 300)
+    log.write_text(spaced[:1000] + "\n", encoding="utf-8")
+    _rewrite_manifest(bundle)
+    assert check_root(good_copy) == []
+    log.write_text(spaced[:1001] + "\n", encoding="utf-8")
+    _rewrite_manifest(bundle)
+    assert "is not a backend log line" in _joined(check_root(good_copy))
+    log.write_text("INFO " + "a" * 199 + " tail\n", encoding="utf-8")  # a 199-character run
+    _rewrite_manifest(bundle)
+    assert check_root(good_copy) == []
+    log.write_text("INFO " + "a" * 200 + "\n", encoding="utf-8")
+    _rewrite_manifest(bundle)
+    assert "is not a backend log line" in _joined(check_root(good_copy))
+
+    # ordinary long-ish lines from uvicorn and alembic still pass
+    log.write_text(
+        'INFO:     127.0.0.1:50000 - "GET /api/v1/observations/?profile_id=1&analyte=Glucose&from=2026-01-01 HTTP/1.1" 200 OK\n'
+        "INFO  [alembic.runtime.migration] Running upgrade 0001_initial -> 0002_add_feedback, add feedback tables\n",
+        encoding="utf-8",
+    )
+    _rewrite_manifest(bundle)
+    assert check_root(good_copy) == []
+
+
+def test_hc_evb_024_manifest_follows_a_fixed_schema(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
+    bundle = _only_bundle(good_copy)
+
+    original = (bundle / "manifest.json").read_text(encoding="utf-8")
+
+    def attempt(mutate) -> str:
+        (bundle / "manifest.json").write_text(original, encoding="utf-8")
+        _rewrite_manifest(bundle, mutate)
+        return _joined(check_root(good_copy))
+
+    assert "unknown top-level key 'notes'" in attempt(lambda m: m.update(notes="Patient: x"))
+    assert "row_id must be a row id" in attempt(lambda m: m.update(row_id="Margaret Okonkwo seen at clinic"))
+    assert "mode must be a short lowercase word" in attempt(lambda m: m.update(mode="free text about a patient"))
+    assert "unknown key 'comment'" in attempt(lambda m: m["files"][0].update(comment="x"))
+    assert "unknown key 'note'" in attempt(lambda m: m["phi_gate"].update(note="x"))
+    assert "files[0].size must be an integer" in attempt(lambda m: m["files"][0].update(size="12"))
+    assert "files[0].size must be an integer" in attempt(lambda m: m["files"][0].update(size=True))
+    assert "files[0].sha256 must be 64 lowercase hex" in attempt(lambda m: m["files"][0].update(sha256="abc"))
+    assert "phi_gate.hits must be a list" in attempt(lambda m: m["phi_gate"].update(hits="none"))
+    assert attempt(lambda m: None) == ""
 
 
 if __name__ == "__main__":
