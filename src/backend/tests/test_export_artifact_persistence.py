@@ -47,13 +47,13 @@ from core.profile_database import (
 from core.sqlcipher_driver import get_sqlcipher_module, is_sqlcipher_available
 from core.token_revocation import TokenRevocationList
 from models import Document, Observation, Pinboard, PinboardItem
+from tests.support.migrations import PROFILE_HEAD
 from tests.support.routes import route_client
 from tests.test_export_store_purge import _db_with_profile, _profiles_client
 from tests.test_profile_deletion import _FakeMasterDb, _make_vault
 
 PROFILE_A = "profile-a"
 PROFILE_B = "profile-b"
-NEW_HEAD = "019_export_artifacts"
 PREV_HEAD = "018_ocr_opt_in"
 T0 = datetime(2026, 11, 7, 12, 0, 0)
 
@@ -390,7 +390,7 @@ def test_hc_expa_008_profile_migration_matches_model(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "database_encryption_required", False)
     vault, key = tmp_path / "vault.db", b"0" * 32
     migrations.run_profile_migration(vault, key)
-    assert migrations.get_profile_current_revision(vault, key) == NEW_HEAD
+    assert migrations.get_profile_current_revision(vault, key) == PROFILE_HEAD
     with closing(_raw_connect(vault, key)) as conn:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(export_artifact)")}
     assert cols == set(ExportArtifact.__table__.columns.keys())
@@ -401,7 +401,7 @@ def test_hc_expa_008_profile_migration_matches_model(tmp_path, monkeypatch):
     with closing(_raw_connect(vault, key)) as conn:
         assert conn.execute("SELECT name FROM sqlite_master WHERE name='export_artifact'").fetchall() == []
     command.upgrade(config, "head")
-    assert migrations.get_profile_current_revision(vault, key) == NEW_HEAD
+    assert migrations.get_profile_current_revision(vault, key) == PROFILE_HEAD
 
 
 PHI_UNIT = "mmol/L (Patient: Jane Doe) DOB: 01/02/1980 MRN: A12345"
