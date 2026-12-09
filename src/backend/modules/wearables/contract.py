@@ -40,7 +40,7 @@ def _row_errors(row) -> list[str]:
     metric = row.get("metric")
     if metric not in METRICS:
         errors.append("metric_invalid")
-    if metric in UNIT_FOR_METRIC and row.get("unit") != UNIT_FOR_METRIC[metric]:
+    if metric in METRICS and row.get("unit") != UNIT_FOR_METRIC[metric]:
         errors.append("unit_invalid")
     if row.get("device_class") not in DEVICE_CLASSES:
         errors.append("device_class_invalid")

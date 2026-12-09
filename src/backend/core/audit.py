@@ -357,7 +357,7 @@ async def log_wearable_event(
     return await create_audit_log(
         db=db,
         event_type=f"wearable.{event}",
-        action=action_map.get(event, f"Wearable {event}"),
+        action=action_map.get(event, f"wearable.{event}"),
         profile_id=profile_id,
         entity_type="wearable",
         details=details,

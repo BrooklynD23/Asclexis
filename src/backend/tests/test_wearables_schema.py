@@ -202,12 +202,25 @@ def test_hc_wrb_209_migration_columns_match_the_model(migrated_vault, model):
     path, key, _config = migrated_vault
     conn = _connect(path, key)
     try:
-        migrated = [r[1] for r in conn.execute(f"PRAGMA table_info({model.__tablename__})")]
+        info = list(conn.execute(f"PRAGMA table_info({model.__tablename__})"))
     finally:
         conn.close()
 
+    migrated = [r[1] for r in info]
     assert migrated, "table missing after upgrade"
     assert sorted(migrated) == sorted(model.__table__.columns.keys())
+    # Nullability must agree too. SQLite reports notnull=0 for a non-INTEGER primary
+    # key that was not declared NOT NULL, so a PK column is only required to match
+    # when the migration did declare it NOT NULL; the model never allows a NULL PK.
+    mismatched = []
+    for _cid, name, _type, notnull, _default, pk in info:
+        col = model.__table__.columns[name]
+        if pk and not notnull:
+            assert not col.nullable, f"{name}: model allows NULL in a primary key"
+            continue
+        if bool(notnull) != (not col.nullable):
+            mismatched.append(name)
+    assert not mismatched, f"{model.__tablename__}: nullability differs from the model: {mismatched}"
 
 
 def test_hc_wrb_209_migration_declares_the_same_unique_keys_and_foreign_keys(migrated_vault):

@@ -155,6 +155,23 @@ def test_hc_wrb_204_non_dict_and_malformed_input_never_raises(not_a_summary):
     assert errors and all(_ERROR_SHAPE.fullmatch(e) for e in errors)
 
 
+@pytest.mark.parametrize("bad", [["x"], {"a": 1}])
+@pytest.mark.parametrize(
+    "field", ["metric", "source_vendor", "device_class", "unit", "local_date"]
+)
+def test_hc_wrb_204_unhashable_row_values_are_errors_not_exceptions(field, bad):
+    errors = validate_summary(_summary(rows=[_row(**{field: bad}), _row(**{field: bad})]))
+
+    assert errors and all(_ERROR_SHAPE.fullmatch(e) for e in errors), errors
+
+
+@pytest.mark.parametrize("bad_key", [1, None, ("a",), 1.5])
+def test_hc_wrb_204_a_non_str_skipped_key_is_an_error_not_an_exception(bad_key):
+    errors = validate_summary(_summary(skipped={bad_key: 1}))
+
+    assert errors == ["skipped_invalid"]
+
+
 def test_hc_wrb_204_a_non_dict_row_is_an_error_not_an_exception():
     assert validate_summary(_summary(rows=["x", None, 3])) == [
         "row 0: row_invalid",
