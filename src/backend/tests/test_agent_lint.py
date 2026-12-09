@@ -44,7 +44,7 @@ def _run(root: Path, baseline: Path, *extra: str, ruff: str | None = None, env: 
 def _tree(tmp_path: Path, files: dict[str, str]) -> Path:
     """A product-shaped backend tree with the real pyproject.toml."""
     root = tmp_path / "backend"
-    root.mkdir()
+    root.mkdir(parents=True)
     shutil.copy(BACKEND / "pyproject.toml", root / "pyproject.toml")
     for rel, text in files.items():
         path = root / rel
@@ -188,3 +188,74 @@ def test_hc_agl_013_committed_baseline_is_sorted_one_entry_per_line():
     assert keys == sorted(keys)
     assert all("count" in e and e["count"] >= 1 for e in entries)
     assert len(lines) == len(entries) + 2
+
+
+def _noqa_tree(tmp_path: Path, except_line: str, header: str = "") -> Path:
+    body = f"{header}def f():\n    try:\n        return 1\n    {except_line}\n        return 2\n"
+    return _tree(tmp_path, {"modules/planted.py": body})
+
+
+def test_hc_agl_014_blanket_noqa_does_not_hide_a_new_site(tmp_path):
+    root = _noqa_tree(tmp_path, "except Exception:  # noqa")
+    result = _run(root, _empty_baseline(tmp_path))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "modules/planted.py:4:" in result.stdout and "BLE001" in result.stdout
+
+
+def test_hc_agl_015_noqa_without_reason_does_not_hide_a_new_site(tmp_path):
+    for line in ("except Exception:  # noqa: BLE001", "except Exception:  # noqa: BLE001 -"):
+        root = _noqa_tree(tmp_path / str(abs(hash(line))), line)
+        result = _run(root, _empty_baseline(tmp_path))
+        assert result.returncode == 1, line + result.stdout + result.stderr
+        assert "BLE001" in result.stdout
+
+
+def test_hc_agl_016_file_level_ruff_noqa_does_not_hide_a_new_site(tmp_path):
+    root = _noqa_tree(tmp_path, "except Exception:", header="# ruff: noqa: BLE001\n")
+    result = _run(root, _empty_baseline(tmp_path))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "modules/planted.py:5:" in result.stdout and "BLE001" in result.stdout
+
+
+def test_hc_agl_017_reasoned_noqa_passes_and_wrong_code_does_not(tmp_path):
+    ok = _noqa_tree(tmp_path / "ok", "except Exception:  # noqa: BLE001 - degrade is intended")
+    assert _run(ok, _empty_baseline(tmp_path)).returncode == 0
+    multi = _noqa_tree(tmp_path / "multi", "except Exception:  # noqa: S110, BLE001 - intended")
+    assert _run(multi, _empty_baseline(tmp_path)).returncode == 0
+    wrong = _noqa_tree(tmp_path / "wrong", "except Exception:  # noqa: S110 - intended")
+    result = _run(wrong, _empty_baseline(tmp_path))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "BLE001" in result.stdout
+
+
+def test_hc_agl_018_syntax_error_is_not_reported_twice(tmp_path):
+    root = _tree(tmp_path, {"modules/bad.py": "def (:\n"})
+    result = _run(root, _empty_baseline(tmp_path))
+    assert result.returncode == 1, result.stdout + result.stderr
+    findings = [ln for ln in result.stdout.splitlines() if ln.startswith("modules/bad.py:")]
+    assert findings, result.stdout
+    assert len(findings) == len(set(findings)), result.stdout  # no pass reports a site twice
+
+
+def test_hc_agl_019_annotation_escapes_property_and_message(tmp_path):
+    root = _tree(tmp_path, {"modules/a,b:c.py": BROAD})
+    result = _run(root, _empty_baseline(tmp_path), env={"GITHUB_ACTIONS": "true"})
+    assert result.returncode == 1
+    annotations = [ln for ln in result.stdout.splitlines() if ln.startswith("::error ")]
+    assert annotations
+    for ln in annotations:
+        assert "a%2Cb%3Ac.py" in ln
+        head = ln.split("::", 2)[1]
+        assert head.count(",") == 2  # only the property separators survive
+
+
+def test_hc_agl_020_ruff_exiting_2_makes_the_wrapper_exit_2(tmp_path):
+    fake = tmp_path / "fake_ruff.py"
+    fake.write_text(
+        f"#!{sys.executable}\nimport sys\nprint('[]')\nsys.stderr.write('boom')\nsys.exit(2)\n",
+        encoding="utf-8",
+    )
+    fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    root = _tree(tmp_path, {"modules/ok.py": "X = 1\n"})
+    result = _run(root, _empty_baseline(tmp_path), ruff=str(fake))
+    assert result.returncode == 2, result.stdout + result.stderr

@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,9 @@ DEFAULT_BASELINE = Path(__file__).resolve().parent / "baselines" / "ruff.json"
 PRODUCT_PATHS = ("api", "core", "models", "modules", "monitoring", "security", "main.py")
 AGENT_CODES = ("BLE001", "S110")
 RUFF_ENV = "AGENT_LINT_RUFF"
+# A site is exempt only when its own line names the code in a noqa comment and gives a reason:
+# "# noqa: BLE001 - <reason>". Blanket noqa, reasonless noqa and file-level "ruff: noqa" never exempt.
+_REASONED_NOQA = r"#\s*noqa:[^#]*\b{code}\b[^#]*\s-\s*\S"
 
 _COMMON_FIX = (
     'If degrading really is the product decision, write "# noqa: {code} - <reason degrading is '
@@ -125,10 +129,17 @@ def collect(ruff: str, root: Path) -> tuple[list[dict], list[dict]]:
     paths = [p for p in PRODUCT_PATHS if (root / p).exists()]
     agent: list[dict] = []
     if paths:
+        # --ignore-noqa: ruff must not honour any noqa itself; reasoned ones are filtered below.
         agent_args = [
-            "--isolated", "--target-version", "py311", "--select", ",".join(AGENT_CODES), *paths,
+            "--isolated", "--ignore-noqa", "--target-version", "py311",
+            "--select", ",".join(AGENT_CODES), *paths,
         ]
-        agent = _normalise(run_ruff(ruff, root, agent_args), root)
+        found = _normalise(run_ruff(ruff, root, agent_args), root)
+        # Syntax errors come from the project pass; here only the agent codes count.
+        agent = [
+            f for f in found
+            if f["code"] in AGENT_CODES and not re.search(_REASONED_NOQA.format(code=f["code"]), f["text"])
+        ]
     return project, agent
 
 
@@ -172,6 +183,14 @@ def apply_baseline(agent: list[dict], baseline: Counter) -> tuple[list[dict], in
     return remaining, stale
 
 
+def _escape_data(value: str) -> str:
+    return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _escape_property(value: str) -> str:
+    return _escape_data(value).replace(":", "%3A").replace(",", "%2C")
+
+
 def _annotation_path(root: Path, rel: str) -> str:
     base = Path(os.environ.get("GITHUB_WORKSPACE") or os.getcwd())
     try:
@@ -187,11 +206,11 @@ def report(findings: list[dict], root: Path, with_agent_text: bool) -> None:
         if with_agent_text and f["code"] in AGENT_TEXT:
             print(f"    {AGENT_TEXT[f['code']]}")
         if gha:
-            msg = f"{f['code']} {f['message']}".replace("%", "%25").replace("\n", "%0A")
+            text = f"{f['code']} {f['message']}"
             if with_agent_text and f["code"] in AGENT_TEXT:
-                msg += "%0A" + AGENT_TEXT[f["code"]].replace("%", "%25")
-            file = _annotation_path(root, f["path"])
-            print(f"::error file={file},line={f['line']},col={f['col']}::{msg}")
+                text += "\n" + AGENT_TEXT[f["code"]]
+            file = _escape_property(_annotation_path(root, f["path"]))
+            print(f"::error file={file},line={f['line']},col={f['col']}::{_escape_data(text)}")
 
 
 def main(argv: list[str] | None = None) -> int:
