@@ -82,8 +82,23 @@ PR_PATTERNS = (
 )
 PR_HASH = re.compile(r"(?<![\w&])#(\d+)\b")
 PR_MAX = 99_999
-MODEL_OK = re.compile(r"^[\w.\-\[\]]{1,64}$")
-NAME_OK = re.compile(r"^[A-Za-z0-9_.:\-]{1,64}$")
+MODEL_OK = re.compile(r"^claude-[a-z0-9.-]+(\[\w+\])?$")
+MCP_TOOL_OK = re.compile(r"^mcp__[A-Za-z0-9_-]{1,40}__[A-Za-z0-9_-]{1,60}$")
+# Allow-lists by known value: a value outside them is stored as "other", so no free text can ride in a label.
+KNOWN_ROLES = {
+    "general-purpose", "Explore", "Plan", "claude", "statusline-setup", "claude-code-guide", "codex:codex-rescue",
+    "web-fetch", "main", "workflow", "workflow-subagent",
+    # the five agents in .claude/agents/
+    "agentic-roadmap-researcher", "dependency-policy-auditor", "docs-consistency-scanner", "verification-engineer",
+    "windows-bootstrap-engineer",
+}
+KNOWN_TOOLS = {
+    "Bash", "bash", "Read", "Edit", "Write", "Grep", "Glob", "Agent", "SendMessage", "Skill", "ToolSearch", "TaskStop",
+    "Monitor", "WebFetch", "WebSearch", "NotebookEdit", "ScheduleWakeup", "TaskOutput", "Workflow", "SubagentHandback",
+    "StructuredOutput", "EnterWorktree", "ExitWorktree",
+    # built-ins seen in the real transcripts
+    "AskUserQuestion", "PushNotification", "ExitPlanMode", "EnterPlanMode", "ListAgents", "Artifact", "SendFeedback", "TodoWrite",
+}
 EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 PROBE_KEYS = ("file_path", "path", "pattern", "skill", "name", "scriptPath")
 
@@ -122,10 +137,12 @@ def prs_in_command(cmd):
 
 
 def clean_model(x):
-    """Model id kept only when it looks like one; anything else (even a dict) becomes "other"; None stays None."""
+    """Model id kept only when it is a price-table model or looks like claude-...; else "other"; None stays None."""
     if x is None:
         return None
-    return x if isinstance(x, str) and MODEL_OK.match(x) else "other"
+    if isinstance(x, str) and len(x) <= 64 and (MODEL_OK.match(x) or _canon(x)):
+        return x
+    return "other"
 
 
 def clean_effort(x):
@@ -134,11 +151,18 @@ def clean_effort(x):
     return x if isinstance(x, str) and x in EFFORTS else "other"
 
 
-def clean_name(x):
-    """Tool name or agent role: a short identifier, else "other"; None stays None."""
+def clean_role(x):
+    """Agent type kept only when it is a known agent type; None stays None."""
     if x is None:
         return None
-    return x if isinstance(x, str) and NAME_OK.match(x) else "other"
+    return x if isinstance(x, str) and x in KNOWN_ROLES else "other"
+
+
+def clean_tool(x):
+    """Tool name kept only when it is a known built-in tool or a well-formed MCP tool name, else "other"."""
+    if isinstance(x, str) and (x in KNOWN_TOOLS or MCP_TOOL_OK.match(x)):
+        return x
+    return "other"
 
 
 def _canon(model):
@@ -250,15 +274,16 @@ def parse_transcript(path, is_main):
             for b in content if isinstance(content, list) else []:
                 if not (isinstance(b, dict) and b.get("type") == "tool_use"):
                     continue
-                name = clean_name(b.get("name")) or "other"
+                raw_name = b.get("name")
+                name = clean_tool(raw_name)
                 inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                 cmd = inp.get("command") if isinstance(inp.get("command"), str) else None
-                if name in ("Bash", "bash"):
+                if raw_name in ("Bash", "bash"):
                     kind = bash_kind(cmd)
                     if cmd:
                         prs.update(prs_in_command(cmd))
                 else:
-                    kind = "wait" if name in NONBASH_WAIT else "work"
+                    kind = "wait" if raw_name in NONBASH_WAIT else "work"
                 # audit ingest.py: the first non-empty of these keys is the call's path
                 probe = next((str(inp[k]) for k in PROBE_KEYS if inp.get(k)), "")
                 look = bool(LOOK.search((cmd or "") + " " + probe))
@@ -418,7 +443,7 @@ def ingest(projects_dir, ledger_path, dry_run=False, with_descriptions=False):
         meta = _meta(meta_path)
         model = parsed.pop("model") or clean_model(meta.get("model"))
         effort = parsed.pop("effort") or clean_effort(meta.get("effort"))
-        role = "main" if is_main else clean_name(meta.get("agentType"))
+        role = "main" if is_main else clean_role(meta.get("agentType"))
         line = {"session_id": sid, "agent_id": aid, "role": role, "model": model, "effort": effort}
         if with_descriptions and not is_main and isinstance(meta.get("description"), str):
             line["description"] = meta["description"][:DESC_MAX]
@@ -480,9 +505,13 @@ def _buckets(r):
                  "wait_turns": r.get("wait_turns", 0), "waste": r.get("waste") or {}})]
 
 
+def _utc_day(dt):
+    return dt.astimezone(timezone.utc).date()
+
+
 def _in(d, lo, hi):
     """Whole UTC days: lo's day is excluded, hi's day is included (7 days for hi = now, lo = now - 7 d)."""
-    return lo.date() < d <= hi.date()
+    return _utc_day(lo) < d <= _utc_day(hi)
 
 
 def _select(snaps, lo, hi):

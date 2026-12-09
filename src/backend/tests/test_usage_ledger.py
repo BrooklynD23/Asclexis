@@ -310,6 +310,9 @@ def test_hc_usage_016_top_waste_patterns_ordered_by_cost(report_ledger):
         ("large_context_turns", 7, 600_000, 1.2),
         ("harness_lookup_turns", 6, 60_000, 0.14),
     ]
+    assert {p["pattern"]: p["definition"] for p in rep["waste"]}["large_context_turns"] == (
+        "turns with a prompt over 200k tokens (adapted from audit W1)"
+    )
 
 
 def test_hc_usage_017_report_text_is_deterministic(report_ledger):
@@ -389,22 +392,26 @@ def test_hc_usage_023_default_ledger_path_is_outside_the_repo():
 # ---- untrusted fields -----------------------------------------------------------------------------
 
 def test_hc_usage_024_untrusted_model_effort_tool_and_role_fall_back_to_other(tmp_path):
-    # Hostile main session: a model with a space, a dict model, a string and a dict effort, a tool named with a
-    # space and a tool named with an int. Hostile subagent: no model or effort on its lines, junk in meta.
+    # Hostile main session: a model with a space, a dict model, a bare-canary model, a string and a dict effort,
+    # a tool named with a space, with an int, and with the bare canary. Hostile subagent: no model or effort on its lines, junk in meta.
     ledger = tmp_path / "l.jsonl"
     ul.ingest(HOSTILE, ledger)
     rows = {r["agent_id"]: r for r in _read(ledger)}
     m = rows["main-33333333-cccc-4ddd-8eee-000000000003"]
     assert (m["model"], m["effort"]) == ("other", "other")
-    assert m["tool_calls"] == {"other": 2}
-    assert m["est_cost_usd"] == 0.0 and m["turns"] == 2 and m["input_tokens"] == 30
+    assert m["tool_calls"] == {"other": 3}
+    assert m["est_cost_usd"] == 0.0 and m["turns"] == 3 and m["input_tokens"] == 60
     s = rows["ah1"]
     assert (s["model"], s["effort"], s["role"]) == ("other", "other", "other")
     assert "description" not in s
 
 
-@pytest.mark.parametrize("raw, want", [("claude-opus-5-5", "claude-opus-5-5"), ("claude-opus-5-5[1m]", "claude-opus-5-5[1m]"),
-                                       ("a b", "other"), ("x" * 65, "other"), ({"a": 1}, "other"), (7, "other"), (None, None)])
+@pytest.mark.parametrize("raw, want", [
+    ("claude-opus-5-5", "claude-opus-5-5"), ("claude-opus-5-5[1m]", "claude-opus-5-5[1m]"),
+    ("claude-future-model-9.1", "claude-future-model-9.1"),
+    ("a b", "other"), ("x" * 65, "other"), ({"a": 1}, "other"), (7, "other"), (None, None),
+    ("CANARY-SECRET-7f3a", "other"), ("claude-CANARY-SECRET-7f3a", "other"), ("claude-x[a b]", "other"),
+])
 def test_hc_usage_025_model_allow_list(raw, want):
     assert ul.clean_model(raw) == want
 
@@ -412,6 +419,23 @@ def test_hc_usage_025_model_allow_list(raw, want):
 @pytest.mark.parametrize("raw, want", [("low", "low"), ("xhigh", "xhigh"), ("MAX", "other"), ({"a": 1}, "other"), (None, None)])
 def test_hc_usage_026_effort_allow_list(raw, want):
     assert ul.clean_effort(raw) == want
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("general-purpose", "general-purpose"), ("Explore", "Explore"), ("codex:codex-rescue", "codex:codex-rescue"),
+    ("windows-bootstrap-engineer", "windows-bootstrap-engineer"), ("workflow-subagent", "workflow-subagent"),
+    ("CANARY-SECRET-7f3a", "other"), ("general-purpose x", "other"), ({"a": 1}, "other"), (None, None),
+])
+def test_hc_usage_037_role_allow_list(raw, want):
+    assert ul.clean_role(raw) == want
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("Bash", "Bash"), ("SubagentHandback", "SubagentHandback"), ("mcp__claude-artifacts__get_artifact", "mcp__claude-artifacts__get_artifact"),
+    ("CANARY-SECRET-7f3a", "other"), ("mcp__x", "other"), ("mcp__" + "a" * 41 + "__b", "other"), (123, "other"), (None, "other"),
+])
+def test_hc_usage_038_tool_allow_list(raw, want):
+    assert ul.clean_tool(raw) == want
 
 
 def test_hc_usage_027_cost_of_non_string_model_is_zero_not_a_crash():
@@ -535,3 +559,20 @@ def test_hc_usage_036_lookup_probe_uses_only_the_first_non_empty_key(tmp_path):
     ledger = tmp_path / "l.jsonl"
     ul.ingest(proj, ledger)
     assert _read(ledger)[0]["waste"]["lookup"]["turns"] == 1
+
+
+def test_hc_usage_039_offset_now_is_converted_to_utc_before_taking_the_day(tmp_path):
+    # 2026-12-09T01:00+05:00 is 2026-12-08T20:00Z. UTC days: this week = 12-02..12-08, today = 12-08.
+    # 12-01 is previous-window, 12-09 (UTC) is the future. Taking the day in the offset zone would shift every edge.
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    for i, d in enumerate(["2026-12-01", "2026-12-02", "2026-12-08", "2026-12-09"]):
+        (proj / f"s{i}.jsonl").write_text(_msg(f"{d}T10:00:00Z", f"m{i}", 10 ** i))
+    ledger = tmp_path / "l.jsonl"
+    ul.ingest(proj, ledger)
+    now = "2026-12-09T01:00:00+05:00"
+    rep = ul.build_report(ledger, now)
+    assert rep["this_week"]["tokens"] == 10 + 100  # 12-02 (10) and 12-08 (100); 12-09 (1000) is the future
+    assert rep["previous_4_weeks"]["tokens"] == 1
+    assert rep["now"] == "2026-12-08T20:00:00Z"
+    assert ul.statusline(ledger, now).startswith("usage: today 100 tok $")
