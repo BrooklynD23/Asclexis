@@ -4,7 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 const WAIT_FOR_TIMEOUT_MESSAGE =
-  'page.waitForTimeout in a spec. Why banned: a fixed sleep is either too short (flaky) or too long (slow), and CI retries hide the flake. ' +
+  'page.waitForTimeout in e2e code. Why banned: a fixed sleep is either too short (flaky) or too long (slow), and CI retries hide the flake. ' +
   'Fix: wait on the thing you need: await expect(locator).toBeVisible(), page.waitForResponse(url) or expect.poll(fn). ' +
   'Timing-gate settle windows belong in e2e/support/gates.ts. Do not add an eslint-disable or a suppression.';
 
@@ -32,9 +32,11 @@ export default tseslint.config(
       '@typescript-eslint/no-empty-function': 'off',
     },
   },
-  // AGU-E2E-WAIT-BAN: no fixed sleeps in specs. e2e/support/gates.ts is not a spec, so it is not matched.
+  // AGU-E2E-WAIT-BAN: no fixed sleeps in e2e code. Timing-gate settle windows live in e2e/support/gates.ts, the only exemption.
   {
-    files: ['e2e/**/*.spec.ts'],
+    files: ['e2e/**/*.{ts,mjs}'],
+    ignores: ['e2e/support/gates.ts'],
+    linterOptions: { noInlineConfig: true },
     rules: {
       'no-restricted-syntax': [
         'error',

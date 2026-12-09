@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { ESLint } from 'eslint';
 import { spawnSync } from 'child_process';
-import { mkdtempSync, writeFileSync } from 'fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { dirname, resolve } from 'path';
@@ -55,6 +55,24 @@ describe('HC-FEG-001 e2e waitForTimeout ban', () => {
     expect(waitBanMessages(results)).toHaveLength(0);
   });
 
+  it('HC-FEG-001f: a non-spec e2e helper is covered too, so a sleep cannot hide in a new support file', async () => {
+    const results = await makeEslint().lintText(PLANTED, { filePath: 'e2e/support/sleep.ts' });
+    const hits = waitBanMessages(results);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].message).toContain('in e2e code');
+  });
+
+  it('HC-FEG-001g: an inline eslint-disable cannot switch the ban off', async () => {
+    const src = `import type { Page } from '@playwright/test';
+export async function planted(page: Page) {
+  // eslint-disable-next-line no-restricted-syntax
+  await page.waitForTimeout(500);
+}
+`;
+    const results = await makeEslint().lintText(src, { filePath: 'e2e/planted-disabled.spec.ts' });
+    expect(waitBanMessages(results)).toHaveLength(1);
+  });
+
   it('HC-FEG-001d: the real e2e folder has no unsuppressed hit and the suppressions file has no stale entry', () => {
     const { status, hits } = lintTreeWithCli([]);
     expect(hits).toEqual([]);
@@ -62,9 +80,14 @@ describe('HC-FEG-001 e2e waitForTimeout ban', () => {
   }, 120000);
 
   it('HC-FEG-001e: the rule does fire on the real e2e specs when suppressions are bypassed', () => {
-    const empty = resolve(mkdtempSync(resolve(tmpdir(), 'eslint-supp-')), 'empty.json');
-    writeFileSync(empty, '{}');
-    const { hits } = lintTreeWithCli(['--suppressions-location', empty]);
-    expect(hits.length).toBeGreaterThan(0);
+    const dir = mkdtempSync(resolve(tmpdir(), 'eslint-supp-'));
+    try {
+      const empty = resolve(dir, 'empty.json');
+      writeFileSync(empty, '{}');
+      const { hits } = lintTreeWithCli(['--suppressions-location', empty]);
+      expect(hits.length).toBeGreaterThan(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 120000);
 });
