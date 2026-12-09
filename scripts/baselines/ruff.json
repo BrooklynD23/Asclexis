@@ -62,5 +62,9 @@
 {"path": "modules/platform_notifications.py", "code": "BLE001", "line": "except Exception as e:", "count": 4},
 {"path": "modules/rag.py", "code": "BLE001", "line": "except Exception as e:", "count": 2},
 {"path": "modules/rag.py", "code": "BLE001", "line": "except Exception as exc:", "count": 1},
-{"path": "modules/verifier_agent.py", "code": "BLE001", "line": "except Exception as exc:", "count": 1}
+{"path": "modules/verifier_agent.py", "code": "BLE001", "line": "except Exception as exc:", "count": 1},
+{"path": "scripts/backup.py", "code": "BLE001", "line": "except Exception as e:", "count": 1},
+{"path": "scripts/download_models.py", "code": "BLE001", "line": "except Exception as exc:  # network, proxy, auth, rate limit", "count": 1},
+{"path": "scripts/migrate.py", "code": "BLE001", "line": "except Exception as e:", "count": 4},
+{"path": "scripts/model_manager.py", "code": "BLE001", "line": "except Exception as e:", "count": 1}
 ]}

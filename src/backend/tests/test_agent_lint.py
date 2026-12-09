@@ -203,8 +203,9 @@ def test_hc_agl_014_blanket_noqa_does_not_hide_a_new_site(tmp_path):
 
 
 def test_hc_agl_015_noqa_without_reason_does_not_hide_a_new_site(tmp_path):
-    for line in ("except Exception:  # noqa: BLE001", "except Exception:  # noqa: BLE001 -"):
-        root = _noqa_tree(tmp_path / str(abs(hash(line))), line)
+    lines = ("except Exception:  # noqa: BLE001", "except Exception:  # noqa: BLE001 -")
+    for index, line in enumerate(lines):
+        root = _noqa_tree(tmp_path / f"case{index}", line)
         result = _run(root, _empty_baseline(tmp_path))
         assert result.returncode == 1, line + result.stdout + result.stderr
         assert "BLE001" in result.stdout
@@ -259,3 +260,62 @@ def test_hc_agl_020_ruff_exiting_2_makes_the_wrapper_exit_2(tmp_path):
     root = _tree(tmp_path, {"modules/ok.py": "X = 1\n"})
     result = _run(root, _empty_baseline(tmp_path), ruff=str(fake))
     assert result.returncode == 2, result.stdout + result.stderr
+
+
+def test_hc_agl_021_new_top_level_package_and_scripts_dir_are_in_scope(tmp_path):
+    root = _tree(tmp_path, {"newpkg/x.py": BROAD, "scripts/backup.py": SILENT})
+    result = _run(root, _empty_baseline(tmp_path))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "newpkg/x.py:4:" in result.stdout
+    assert "scripts/backup.py:4:" in result.stdout
+
+
+def test_hc_agl_022_tests_and_migrations_are_out_of_scope(tmp_path):
+    root = _tree(tmp_path, {"tests/test_x.py": BROAD, "migrations/env.py": SILENT})
+    result = _run(root, _empty_baseline(tmp_path))
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_hc_agl_023_stale_baseline_entry_fails_until_lowered(tmp_path):
+    root = _tree(tmp_path, {"modules/site.py": BROAD})
+    baseline = _write_baseline(root, tmp_path)
+    (root / "modules" / "site.py").write_text("X = 1\n", encoding="utf-8")
+    result = _run(root, baseline)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "Baseline entry no longer matches: modules/site.py BLE001" in result.stdout
+    assert "count 1, found 0" in result.stdout
+    assert "scripts/baselines/ruff.json" in result.stdout
+    assert _run(root, _empty_baseline(tmp_path)).returncode == 0
+
+
+def test_hc_agl_024_baseline_count_above_found_is_stale(tmp_path):
+    root = _tree(tmp_path, {"modules/site.py": BROAD})
+    baseline = _write_baseline(root, tmp_path)
+    text = baseline.read_text(encoding="utf-8")
+    assert '"count": 1' in text
+    baseline.write_text(text.replace('"count": 1', '"count": 2'), encoding="utf-8")
+    result = _run(root, baseline)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "count 2, found 1" in result.stdout
+    baseline.write_text(text, encoding="utf-8")
+    assert _run(root, baseline).returncode == 0
+
+
+def test_hc_agl_025_noqa_code_must_be_in_the_code_list(tmp_path):
+    other = _noqa_tree(tmp_path / "other", "except Exception:  # noqa: S110 - not BLE001 - x")
+    result = _run(other, _empty_baseline(tmp_path))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "BLE001" in result.stdout
+    both = _tree(
+        tmp_path / "both",
+        {"modules/p.py": SILENT.replace("except Exception:", "except Exception:  # noqa: BLE001, S110 - x")},
+    )
+    result = _run(both, _empty_baseline(tmp_path))
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_hc_agl_026_nested_tests_dir_inside_a_product_package_is_in_scope(tmp_path):
+    root = _tree(tmp_path, {"modules/tests/x.py": BROAD})
+    result = _run(root, _empty_baseline(tmp_path))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "modules/tests/x.py:4:" in result.stdout
