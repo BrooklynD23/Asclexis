@@ -13,6 +13,8 @@
 //   - a file type is not summary.json, backend.log or *.png (HAR files and traces carry full response bodies and
 //     stay CI artifacts; the only log name is backend.log, and a log that parses as JSON or has an "entries",
 //     "response" or "content" key is treated as a capture);
+//   - a backend.log line is not a backend log line (a level word first, optionally after an ISO timestamp; no JSON,
+//     no blank lines, no free text), or summary.json breaks its fixed schema or is over 16 KB;
 //   - a file is over 300 KB, or the bundle is over 2 MB;
 //   - a PNG is not a PNG or has any chunk besides IHDR, PLTE, IDAT, IEND and tRNS;
 //   - a source file is a symlink, or a name is unsafe.
@@ -22,11 +24,11 @@
 
 import { createHash } from 'node:crypto';
 import {
-  cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+  cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, normalize, resolve } from 'node:path';
+import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { phiGate } from './phi-gate.mjs';
 
@@ -41,6 +43,18 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const PNG_CHUNKS = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS']); // every other chunk can hold text or metadata
 const LOG_NAME = 'backend.log';
 const HAR_KEYS = /"(?:entries|response|content)"\s*:/;
+const TRIM_MARKER = `[trimmed to the last ${LOG_TAIL / 1024} KB]`; // what trimLog puts first
+// A backend log line: optional ISO timestamp, then a level word (uvicorn "INFO:     ", alembic "INFO  [name] ",
+// logging.basicConfig "INFO:name:"; alembic cuts WARNING to WARNI). Same pattern as the guard.
+const LOG_PREFIX =
+  /^(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,6})?(?:Z|[+-]\d{2}:?\d{2})?[ \t]+)?(?:DEBUG|INFO|WARN(?:ING|I)?|ERROR|CRIT(?:ICAL|I)?)(?::|[ \t])/;
+const JSON_PAIR = /"\s*:/;
+export const SUMMARY_CAP = 16 * 1024;
+const SUMMARY_KEYS = ['row_id', 'mode', 'git_sha', 'results', 'counts'];
+const RESULT_KEYS = ['name', 'status', 'duration_ms'];
+const COUNT_KEYS = ['passed', 'failed', 'skipped', 'total'];
+const RESULT_STATUS = ['pass', 'fail', 'skipped'];
+const RESULT_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.:/()-]{0,119}$/;
 
 function pngProblem(data) {
   if (data.length < 8 || !data.subarray(0, 8).equals(PNG_SIGNATURE)) return 'is not a PNG (signature missing)';
@@ -71,6 +85,51 @@ function logProblem(text) {
     : null;
 }
 
+function logLineProblem(text) {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  if (lines[lines.length - 1] === '') lines.pop();
+  for (let i = 0; i < lines.length; i++) {
+    if (i === 0 && lines[i] === TRIM_MARKER) continue;
+    if (!LOG_PREFIX.test(lines[i]) || JSON_PAIR.test(lines[i])) {
+      return (
+        `line ${i + 1} is not a backend log line (it must start with a level word such as INFO, optionally after an ` +
+        'ISO timestamp, and hold no JSON). Blank lines, JSON, tracebacks and free text are refused because they can ' +
+        'carry values the scan cannot name. Keep backend log lines only.'
+      );
+    }
+  }
+  return null;
+}
+
+/** Fixed schema for summary.json; returns the first problem or null. Mirrors the guard. */
+function summaryProblem(data) {
+  if (data.length > SUMMARY_CAP) return `is ${data.length} bytes, over the ${SUMMARY_CAP}-byte summary cap. Keep results and counts only.`;
+  const text = data.toString('utf8');
+  if (HAR_KEYS.test(text)) return 'looks like a request/response capture (it has an "entries", "response" or "content" key). A HAR stays a CI artifact.';
+  const doc = JSON.parse(text); // throws on invalid JSON
+  const schema = 'Fixed schema: row_id, mode, git_sha, results[{name,status,duration_ms}], counts.';
+  if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) return 'must be a JSON object.';
+  for (const key of Object.keys(doc)) if (!SUMMARY_KEYS.includes(key)) return `has unknown top-level key '${key}'. ${schema}`;
+  for (const key of SUMMARY_KEYS) if (!(key in doc)) return `is missing top-level key '${key}'. ${schema}`;
+  if (!/^[A-Z0-9][A-Z0-9-]{0,63}$/.test(String(doc.row_id))) return 'row_id must be a row id such as AGU-VERIFY-BUNDLE.';
+  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(String(doc.mode))) return 'mode must be a short lowercase word.';
+  if (!/^[0-9a-f]{7,40}$/.test(String(doc.git_sha))) return 'git_sha must be 7 to 40 lowercase hex characters.';
+  if (!Array.isArray(doc.results)) return 'results must be a list.';
+  for (const [i, row] of doc.results.entries()) {
+    if (row === null || typeof row !== 'object' || Array.isArray(row)) return `results[${i}] must be an object.`;
+    for (const key of Object.keys(row)) if (!RESULT_KEYS.includes(key)) return `results[${i}] has unknown key '${key}'. Allowed: name, status, duration_ms.`;
+    if (typeof row.name !== 'string' || !RESULT_NAME.test(row.name)) return `results[${i}].name must be 1 to 120 plain characters (letters, digits, space and _ . : / ( ) -).`;
+    if (!RESULT_STATUS.includes(row.status)) return `results[${i}].status must be one of ${RESULT_STATUS.join(', ')}.`;
+    if (typeof row.duration_ms !== 'number' || !(row.duration_ms >= 0)) return `results[${i}].duration_ms must be a non-negative number.`;
+  }
+  if (doc.counts === null || typeof doc.counts !== 'object' || Array.isArray(doc.counts)) return 'counts must be an object.';
+  for (const [key, value] of Object.entries(doc.counts)) {
+    if (!COUNT_KEYS.includes(key)) return `counts has unknown key '${key}'. Allowed: ${COUNT_KEYS.join(', ')}.`;
+    if (!Number.isInteger(value) || value < 0) return `counts.${key} must be a non-negative integer.`;
+  }
+  return null;
+}
+
 /** Keep the last LOG_TAIL bytes of a log, cut at a line start, with a one-line marker when trimmed. */
 export function trimLog(buffer) {
   if (buffer.length <= LOG_TAIL) return buffer;
@@ -91,6 +150,20 @@ function safeName(as) {
 
 function allowedTypes(as) {
   return as === 'summary.json' || as === LOG_NAME || extname(as) === '.png';
+}
+
+// Test hook, never an argument: the patient-data gate walks this repository. A test run (VITEST set) may point it
+// at a temp tree through HC_EVB_TEST_GATE_ROOT, and only at a folder strictly inside the OS temp folder.
+function gateRoot() {
+  const hook = process.env.HC_EVB_TEST_GATE_ROOT;
+  if (!hook || !process.env.VITEST) return REPO_ROOT;
+  try {
+    const real = realpathSync(resolve(hook));
+    const tmp = realpathSync(tmpdir());
+    return real.startsWith(tmp + sep) ? real : REPO_ROOT;
+  } catch {
+    return REPO_ROOT;
+  }
 }
 
 function runGuard(stagedBundle) {
@@ -115,13 +188,12 @@ function runGuard(stagedBundle) {
 
 /**
  * @param {{rowId: string, sha: string, mode: string, syntheticProfiles: string[],
- *   files: {src: string, as: string}[], outDir: string, repoRoot?: string}} args
- *   repoRoot is the tree the patient-data gate walks (default: this repository). There is no gate-result
- *   argument: the gate is always run here.
+ *   files: {src: string, as: string}[], outDir: string}} args
+ *   There is no gate-result argument and no root argument: the gate is always run here, on this repository.
  * @returns {object} the manifest that was written
  */
-export function writeBundle({ rowId, sha, mode, syntheticProfiles, files, outDir, repoRoot = REPO_ROOT }) {
-  const gate = phiGate(repoRoot);
+export function writeBundle({ rowId, sha, mode, syntheticProfiles, files, outDir }) {
+  const gate = phiGate(gateRoot());
   if (!gate.pass) {
     throw new Error(
       `bundle: refused, the patient-data gate did not pass (${[...gate.hits, gate.error].filter(Boolean).join(', ')}). ` +
@@ -141,6 +213,9 @@ export function writeBundle({ rowId, sha, mode, syntheticProfiles, files, outDir
   }
   if (!/^[0-9a-f]{7,40}$/.test(sha)) throw new Error(`bundle: sha '${sha}' is not 7 to 40 lowercase hex characters.`);
 
+  if (!Array.isArray(files) || files.length === 0) {
+    throw new Error('bundle: refused, no files: a bundle needs at least a summary.json (and usually backend.log and screenshots).');
+  }
   const prepared = [];
   const seen = new Set();
   for (const { src, as } of files) {
@@ -159,12 +234,17 @@ export function writeBundle({ rowId, sha, mode, syntheticProfiles, files, outDir
       data = trimLog(data);
       const problem = logProblem(data.toString('utf8'));
       if (problem) throw new Error(`bundle: '${as}' ${problem}`);
+      const lineProblem = logLineProblem(data.toString('utf8'));
+      if (lineProblem) throw new Error(`bundle: '${as}' ${lineProblem}`);
     }
     if (extname(as) === '.png') {
       const problem = pngProblem(data);
       if (problem) throw new Error(`bundle: '${as}' ${problem}.`);
     }
-    if (as === 'summary.json') JSON.parse(data.toString('utf8')); // throws on invalid JSON
+    if (as === 'summary.json') {
+      const problem = summaryProblem(data);
+      if (problem) throw new Error(`bundle: '${as}' ${problem}`);
+    }
     if (data.length > FILE_CAP) {
       throw new Error(
         `bundle: '${as}' is ${data.length} bytes, over the ${FILE_CAP}-byte per-file cap. Downscale or trim at ` +
@@ -173,6 +253,8 @@ export function writeBundle({ rowId, sha, mode, syntheticProfiles, files, outDir
     }
     prepared.push({ as, data });
   }
+
+  if (!seen.has('summary.json')) throw new Error('bundle: refused, summary.json is required in every bundle.');
 
   const manifest = {
     row_id: rowId,

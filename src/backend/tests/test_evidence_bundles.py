@@ -45,6 +45,20 @@ MANIFEST_KEYS = {"row_id", "git_sha", "mode", "phi_gate", "synthetic_profiles", 
 LOG_NAME = "backend.log"  # the one log name a bundle may hold
 # A HAR (or any request/response capture) pasted into a log carries bodies; these keys give it away.
 HAR_KEYS = re.compile(r'"(?:entries|response|content)"\s*:')
+TRIM_MARKER = "[trimmed to the last 64 KB]"  # what the writer puts first when it cut the log
+# A backend log line starts with an optional ISO timestamp, then a level word (uvicorn "INFO:     ", alembic
+# "INFO  [name] ", logging.basicConfig "INFO:name:"; alembic cuts WARNING to WARNI). No other shape is accepted.
+LOG_PREFIX = re.compile(
+    r"^(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,6})?(?:Z|[+-]\d{2}:?\d{2})?[ \t]+)?"
+    r"(?:DEBUG|INFO|WARN(?:ING|I)?|ERROR|CRIT(?:ICAL|I)?)(?::|[ \t])"
+)
+JSON_PAIR = re.compile(r'"\s*:')
+SUMMARY_CAP = 16 * 1024
+SUMMARY_KEYS = ("row_id", "mode", "git_sha", "results", "counts")
+RESULT_KEYS = ("name", "status", "duration_ms")
+COUNT_KEYS = ("passed", "failed", "skipped", "total")
+RESULT_STATUS = {"pass", "fail", "skipped"}
+RESULT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.:/()\-]{0,119}")
 PNG_CHUNKS = {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS"}  # every other chunk can hold text or metadata
 
 
@@ -156,6 +170,85 @@ def _symlink_problem(label: str) -> str:
         f"{label}: symlinks are not allowed under the evidence folder (a link can point at a file outside the "
         "bundle and carry it in). Copy the file into the bundle instead."
     )
+
+
+def _log_line_problems(label: str, text: str) -> list[str]:
+    lines = text.replace("\r\n", "\n").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    problems = []
+    for number, line in enumerate(lines, start=1):
+        if number == 1 and line == TRIM_MARKER:
+            continue
+        if not LOG_PREFIX.match(line) or JSON_PAIR.search(line):
+            problems.append(
+                f"{label}: line {number} is not a backend log line (it must start with a level word such as INFO, "
+                'optionally after an ISO timestamp, and hold no JSON). Blank lines, JSON, tracebacks and free '
+                "text are refused because they can carry values the scan cannot name. Keep backend log lines only."
+            )
+            break  # one is enough; the line number says where to look
+    return problems
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _summary_problems(label: str, data: bytes) -> list[str]:
+    problems = []
+    if len(data) > SUMMARY_CAP:
+        problems.append(f"{label}: {len(data)} bytes is over the {SUMMARY_CAP}-byte summary cap. Keep results and counts only.")
+    text = data.decode("utf-8", errors="replace")
+    if HAR_KEYS.search(text):
+        problems.append(
+            f"{label}: looks like a request/response capture (it has an \"entries\", \"response\" or \"content\" "
+            "key). A HAR carries full response bodies and stays a CI artifact."
+        )
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        return problems + [f"{label}: not valid JSON."]
+    if not isinstance(doc, dict):
+        return problems + [f"{label}: summary.json must be a JSON object."]
+    schema = "Fixed schema: row_id, mode, git_sha, results[{name,status,duration_ms}], counts."
+    for key in doc:
+        if key not in SUMMARY_KEYS:
+            problems.append(f"{label}: unknown top-level key '{key}'. {schema} Do not add free-form fields.")
+    for key in SUMMARY_KEYS:
+        if key not in doc:
+            problems.append(f"{label}: missing top-level key '{key}'. {schema}")
+    if not re.fullmatch(r"[A-Z0-9][A-Z0-9-]{0,63}", str(doc.get("row_id", ""))):
+        problems.append(f"{label}: row_id must be a row id such as AGU-VERIFY-BUNDLE.")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", str(doc.get("mode", ""))):
+        problems.append(f"{label}: mode must be a short lowercase word.")
+    if not re.fullmatch(r"[0-9a-f]{7,40}", str(doc.get("git_sha", ""))):
+        problems.append(f"{label}: git_sha must be 7 to 40 lowercase hex characters.")
+    results = doc.get("results")
+    if "results" in doc and not isinstance(results, list):
+        problems.append(f"{label}: results must be a list.")
+    for i, row in enumerate(results if isinstance(results, list) else []):
+        if not isinstance(row, dict):
+            problems.append(f"{label}: results[{i}] must be an object.")
+            continue
+        for key in row:
+            if key not in RESULT_KEYS:
+                problems.append(f"{label}: results[{i}] has unknown key '{key}'. Allowed: name, status, duration_ms.")
+        if not isinstance(row.get("name"), str) or not RESULT_NAME.fullmatch(row["name"]):
+            problems.append(f"{label}: results[{i}].name must be 1 to 120 plain characters (letters, digits, space and _ . : / ( ) -).")
+        if row.get("status") not in RESULT_STATUS:
+            problems.append(f"{label}: results[{i}].status must be one of {sorted(RESULT_STATUS)}.")
+        duration = row.get("duration_ms")
+        if not (_is_int(duration) or isinstance(duration, float)) or isinstance(duration, bool) or duration < 0:
+            problems.append(f"{label}: results[{i}].duration_ms must be a non-negative number.")
+    counts = doc.get("counts")
+    if "counts" in doc and not isinstance(counts, dict):
+        problems.append(f"{label}: counts must be an object.")
+    for key, value in (counts if isinstance(counts, dict) else {}).items():
+        if key not in COUNT_KEYS:
+            problems.append(f"{label}: counts has unknown key '{key}'. Allowed: {', '.join(COUNT_KEYS)}.")
+        elif not _is_int(value) or value < 0:
+            problems.append(f"{label}: counts.{key} must be a non-negative integer.")
+    return problems
 
 
 def _har_problem(label: str, text: str) -> str | None:
@@ -298,9 +391,13 @@ def check_bundle(bundle: Path, root: Path, allowlist: dict[str, list[str]]) -> l
             )
         elif rel in TEXT_NAMES or path.suffix == ".log":
             if path.suffix == ".log":
-                har = _har_problem(label, path.read_bytes().decode("utf-8", errors="replace"))
+                log_text = path.read_bytes().decode("utf-8", errors="replace")
+                har = _har_problem(label, log_text)
                 if har:
                     problems.append(har)
+                problems.extend(_log_line_problems(label, log_text))
+            elif rel == "summary.json":
+                problems.extend(_summary_problems(label, path.read_bytes()))
             problems.extend(_scan_text_file(path, label, allowlist["values"]))
     for rel in sorted(set(listed) - set(on_disk)):
         problems.append(f"{rel_bundle}/{rel}: listed in manifest.json but missing on disk.")
@@ -659,6 +756,79 @@ def test_hc_evb_019_cli_check_runs_the_same_guard_from_any_folder(tmp_path: Path
     empty.mkdir()
     assert _run_cli("--check", str(empty), cwd=tmp_path).returncode == 1  # no manifest: not a pass
     assert _run_cli(cwd=tmp_path).returncode == 2  # usage error is not a pass either
+
+
+def test_hc_evb_020_backend_log_lines_must_look_like_log_lines(tmp_path: Path) -> None:
+    text = _joined(check_root(FIX / "bad" / "log_json_line"))
+    assert "backend.log: line 2 is not a backend log line" in text
+
+    good_copy = _good_copy(tmp_path)
+    bundle = _only_bundle(good_copy)
+    log = bundle / LOG_NAME
+    for body in (
+        'INFO GET /api/profile 200\n{"full_name": "x"}\n',  # a JSON line
+        '[{"a": 1}]\n',  # starts with [
+        'INFO GET /api/profile 200\n\nINFO after a blank line\n',  # blank lines are not log lines
+        "no level word at the start\n",
+        'INFO name={"k": 1}\n',  # a JSON pair inside a line
+        "  File \"x.py\", line 3, in f\n",  # a traceback line: refused, tracebacks carry values
+    ):
+        log.write_text(body, encoding="utf-8")
+        _rewrite_manifest(bundle)
+        assert "is not a backend log line" in _joined(check_root(good_copy)), body
+
+    # the real shapes: uvicorn, alembic's generic formatter, logging.basicConfig, ISO timestamp, the trim marker
+    log.write_text(
+        "[trimmed to the last 64 KB]\n"
+        'INFO:     127.0.0.1:50000 - "GET /api/v1/profiles/ HTTP/1.1" 200 OK\n'
+        "INFO  [alembic.runtime.migration] Context impl SQLiteImpl.\n"
+        "WARNI [alembic.runtime.migration] Will assume non-transactional DDL.\n"
+        "INFO:core.auth:session started\n"
+        "2026-12-08T10:00:00.123Z ERROR job failed\n"
+        "2026-12-08 10:00:00,123 WARNING slow request\n",
+        encoding="utf-8",
+    )
+    _rewrite_manifest(bundle)
+    assert check_root(good_copy) == []
+    # the marker is only for the first line
+    log.write_text("INFO a\n[trimmed to the last 64 KB]\n", encoding="utf-8")
+    _rewrite_manifest(bundle)
+    assert "line 2 is not a backend log line" in _joined(check_root(good_copy))
+
+
+def test_hc_evb_021_har_saved_as_summary_json_fails() -> None:
+    text = _joined(check_root(FIX / "bad" / "har_as_summary"))
+    assert "summary.json: unknown top-level key" in text
+    assert "summary.json: looks like a request/response capture" in text
+
+
+def test_hc_evb_022_summary_json_follows_the_fixed_schema(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
+    bundle = _only_bundle(good_copy)
+    summary = bundle / "summary.json"
+    good = json.loads(summary.read_text(encoding="utf-8"))
+
+    def attempt(mutate) -> str:
+        doc = json.loads(json.dumps(good))
+        mutate(doc)
+        summary.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        _rewrite_manifest(bundle)
+        return _joined(check_root(good_copy))
+
+    assert "unknown top-level key 'note'" in attempt(lambda d: d.update(note="x"))
+    assert "missing top-level key 'counts'" in attempt(lambda d: d.pop("counts"))
+    assert "results[0] has unknown key 'body'" in attempt(lambda d: d["results"][0].update(body="x"))
+    assert "results[0].status" in attempt(lambda d: d["results"][0].update(status="Patient: x"))
+    assert "results[0].duration_ms" in attempt(lambda d: d["results"][0].update(duration_ms="12"))
+    assert "results[0].name" in attempt(lambda d: d["results"][0].update(name='x": {"y'))
+    assert "counts has unknown key 'ssn'" in attempt(lambda d: d["counts"].update(ssn=1))
+    assert "counts.passed" in attempt(lambda d: d["counts"].update(passed="1"))
+    assert "git_sha" in attempt(lambda d: d.update(git_sha="HEAD"))
+    assert "unknown top-level key" not in attempt(lambda d: None)
+
+    summary.write_text(json.dumps({**good, "results": [{"name": "a", "status": "pass", "duration_ms": 1}] * 400}), encoding="utf-8")
+    _rewrite_manifest(bundle)
+    assert "over the 16384-byte summary cap" in _joined(check_root(good_copy))
 
 
 if __name__ == "__main__":

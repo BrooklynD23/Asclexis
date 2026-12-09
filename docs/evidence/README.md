@@ -11,8 +11,8 @@ A folder under `docs/evidence/` that holds a `manifest.json`. Anything else in t
 | File | What it is |
 |------|-----------|
 | `manifest.json` | `row_id`, `git_sha`, `mode`, `phi_gate` (`pass` and `hits`), `synthetic_profiles`, and every other file's `path`, `size` and `sha256` |
-| `summary.json` | The run's result as JSON |
-| `backend.log` | The backend log, trimmed to its last 64 KB. The only log name allowed; a log that parses as JSON or has an `"entries"`, `"response"` or `"content"` key is refused as a request capture |
+| `summary.json` | The run's result as JSON, fixed schema, at most 16 KB: `row_id`, `mode`, `git_sha`, `results` (a list of `{name, status, duration_ms}`) and `counts` (`passed`, `failed`, `skipped`, `total`). Unknown keys are refused, and so is any `"entries"`, `"response"` or `"content"` key (a HAR saved under this name) |
+| `backend.log` | The backend log, trimmed to its last 64 KB. The only log name allowed. Every line must start with a level word (INFO, WARNING, ERROR, ...), optionally after an ISO timestamp, as uvicorn, alembic and `logging` write them; a line that starts with `{` or `[`, holds `":`, is blank or is free text (a traceback) is refused. A log that parses as JSON or has an `"entries"`, `"response"` or `"content"` key is refused as a request capture |
 | `*.png` | Screenshots. Only the chunks IHDR, PLTE, IDAT, IEND and tRNS are allowed, so no text, EXIF or colour-profile chunk can ride along |
 
 Nothing else is allowed. HAR files and Playwright traces carry full response bodies, so they stay CI artifacts and are never committed. Symlinks are refused anywhere under this folder.
@@ -22,7 +22,7 @@ Nothing else is allowed. HAR files and Playwright traces carry full response bod
 The repository is public, so a bad bundle is public the moment it is pushed. The checks therefore run **before** anything is written under `docs/evidence/`, not only in CI afterwards.
 
 1. The verify CLI refuses to run (exit 2, with the reason) unless the worktree passes the patient-data gate: no `data` or `src/backend/data` folder, and no `*.db`, `*.db-wal`, `*.db-shm` or `.env` anywhere outside `.git` and the synthetic SQLCipher fixtures (`node_modules` is walked). It is the same gate, with the same patterns, as the one the agent harness uses before dispatching subagents (`src/frontend/scripts/verify/phi-gate.mjs`; run `node scripts/verify/phi-gate.mjs` from `src/frontend`). The backend under test therefore starts on an empty data folder and holds only the profiles the run creates from the synthetic fixtures (the synthetic lab PDF and the e2e seed values).
-2. The CLI calls `writeBundle` in `src/frontend/scripts/verify/bundle.mjs`. `writeBundle` takes no gate result from its caller: it runs the gate itself and refuses on a failure. It also refuses a profile name that is not a synthetic profile, a disallowed type, a plain PNG violation, a symlinked source or a cap breach. It trims the log, hashes every file and stages the bundle in a temp folder.
+2. The CLI calls `writeBundle` in `src/frontend/scripts/verify/bundle.mjs`. `writeBundle` takes no gate result from its caller: it runs the gate itself and refuses on a failure. It also refuses a profile name that is not a synthetic profile, a disallowed type, a summary or log that breaks its shape, a PNG with a disallowed chunk, a symlinked source, an empty file list or a cap breach. The gate runs on this repository: there is no argument to point it elsewhere. It trims the log, hashes every file and stages the bundle in a temp folder.
 3. `writeBundle` then runs the same guard CI runs (`python3 src/backend/tests/test_evidence_bundles.py --check <staged-bundle>`; set `HC_PYTHON` to pick the interpreter) on the staged copy. Only a bundle the guard passes is copied to the output folder. A refused bundle is deleted, never moved. If python or the redaction module cannot load, the writer refuses (fail closed).
 4. Nobody edits a bundle by hand. A changed file fails its hash; regenerate the bundle instead.
 
@@ -45,7 +45,7 @@ No PNG compressor is installed, so the writer does not resize: shrink screenshot
 - a file is outside any bundle (no manifest), or the manifest is not valid;
 - `phi_gate.pass` is not true, or `phi_gate.hits` is not empty, or the gate result is missing;
 - a file is not listed, is listed but missing, or its size or SHA-256 differs;
-- a file type is outside the table above, a log is not named `backend.log` or looks like a capture, a PNG has a chunk outside the allowed five, or a path in the manifest is unsafe;
+- a file type is outside the table above, a log is not named `backend.log`, looks like a capture or has a line that is not a log line, `summary.json` breaks its schema or cap, a PNG has a chunk outside the allowed five, or a path in the manifest is unsafe;
 - anything under this folder is a symlink (file or folder);
 - a size cap is exceeded;
 - a manifest lists a profile that is not a synthetic profile;
@@ -64,4 +64,5 @@ The guarantee is **provenance plus a scan before the write plus a scan in CI**: 
 - **ISO-style dates are missed**, for example `DOB 1961-03-14` (verified: no finding, with or without a colon). The DOB rule wants a day-first or month-first numeric date.
 - **Names with an apostrophe** (O'Brien) are a known gap in the redaction detectors.
 - **Data outside the worktree** is out of the gate's reach (see above).
+- **A bundle assembled and committed by hand, without the writer, is first checked by CI after the push**, and this repository is public. A pre-commit hook is out of this row's scope.
 - A `.log` file is ignored by `.gitignore`. Add a bundle's `backend.log` with `git add -f`, or the bundle commits without it and fails its own manifest check.

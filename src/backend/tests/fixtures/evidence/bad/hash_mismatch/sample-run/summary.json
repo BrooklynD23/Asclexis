@@ -1,10 +1,23 @@
 {
-  "flow": "upload-verify",
-  "observations": 3,
-  "note": "Patient: Test Patient, Collection Date: 01/15/2024 (SYNTHETIC TEST REPORT - NOT REAL DATA)",
-  "medication": "Demo Testamine",
-  "checks": {
-    "passed": 5,
-    "failed": 0
+  "row_id": "AGU-VERIFY-BUNDLE",
+  "mode": "fixture",
+  "git_sha": "ef8245be",
+  "results": [
+    {
+      "name": "upload-verify",
+      "status": "pass",
+      "duration_ms": 1200
+    },
+    {
+      "name": "export-visit-prep",
+      "status": "pass",
+      "duration_ms": 1201
+    }
+  ],
+  "counts": {
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0,
+    "total": 3
   }
 }
