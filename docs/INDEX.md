@@ -136,6 +136,22 @@ How to run google-research/harness2 as a dev-only tool inside an isolated sandbo
 
 Links to: `docs/research/2026-10-20-rrsi-harness2/01-harness2.md`
 
+## `docs/agentic/l0-ledger-template.md`
+
+**L0 ledger (template)**
+
+Copy this file to ~/hc-quiet-logs/state/ledger.md and fill it in. Rules are in l0-ledger.md. Use full 40-hex SHAs and links, not copies of text. Delete lines for PRs that are merged or closed.
+
+Links to: `docs/agentic/l0-ledger.md`
+
+## `docs/agentic/l0-ledger.md`
+
+**L0 ledger and automatic rollover**
+
+L0 is the main Claude Code session. A long context costs money on every turn and can end without warning. So L0 keeps a small ledger file, and starts a fresh context from it before the old one gets…
+
+Links to: `docs/agentic/l0-ledger-template.md`, `docs/agentic/orchestration.md`, `docs/agentic/recurring-failures.md`, `docs/capstone-report/owner-decisions-2026-09-27.md`
+
 ## `docs/agentic/mcp-tools.md`
 
 **MCP and Tooling Plan**
@@ -150,7 +166,7 @@ Links to: `docs/agentic/evals.md`, `docs/agentic/harness.md`
 
 **Model policy.** Implementation runs on the `sonnet` alias; reviews and orchestration run on `opus`. The owner set this on 2026-09-28 for this program, and it overrides the user-level "Opus for…
 
-Links to: `AGENT.md`, `CLAUDE.md`, `audit/2026-09-25/README.md`, `audit/2026-09-25/handoff-2026-09-28-execution-orchestrator.md`, `audit/2026-09-25/handoff-2026-10-02-wave3.md`, `audit/2026-09-25/swarm-2026-09-27/ledger.md`, `docs/capstone-report/implementation-program.md`, `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/reviews/2026-09-27-swarm/W04-r1-prompt.md`
+Links to: `AGENT.md`, `CLAUDE.md`, `audit/2026-09-25/README.md`, `audit/2026-09-25/handoff-2026-09-28-execution-orchestrator.md`, `audit/2026-09-25/handoff-2026-10-02-wave3.md`, `audit/2026-09-25/swarm-2026-09-27/ledger.md`, `docs/agentic/l0-ledger-template.md`, `docs/agentic/l0-ledger.md`, `docs/capstone-report/implementation-program.md`, `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/reviews/2026-09-27-swarm/W04-r1-prompt.md`
 
 ## `docs/agentic/progress.md`
 
