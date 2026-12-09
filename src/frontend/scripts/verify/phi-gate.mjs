@@ -4,10 +4,14 @@
 //
 //   node scripts/verify/phi-gate.mjs [root]      (default: the repository root)
 //
-// FAILS (exit 1, one hit per line) when anything under root, outside .git, node_modules and the synthetic
-// SQLCipher fixtures, is: a `data` folder at the root, a `src/backend/data` folder, or any file or folder named
+// FAILS (exit 1, one hit per line) when anything under root, outside .git and the synthetic SQLCipher
+// fixtures, is: a `data` folder at the root, a `src/backend/data` folder, or any file or folder named
 // *.db, *.db-wal, *.db-shm or .env. It also fails if the walk itself fails (an unreadable folder), like
 // `find` failing in the shell version. Symlinks are listed if they match a name but never followed.
+//
+// Parity is deliberate (owner-set): the patterns match the shell gate exactly. Data kept OUTSIDE the worktree
+// (a data path from the environment, a database under another name) is not this gate's job: the verify CLI sets
+// the backend data folder to a fresh temp folder and refuses an inherited data-path variable.
 //
 // Fix for a failure: start from a fresh source-only worktree (`git worktree add --detach <dir> HEAD`). Do not
 // delete the hits from a checkout that held real data and carry on, and do not add an exception here.
@@ -16,7 +20,8 @@ import { readdirSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const PRUNED = new Set(['.git', 'node_modules']);
+// Only .git is skipped (plus the fixtures below): node_modules is walked, exactly as the shell gate in the harness does.
+const PRUNED = new Set(['.git']);
 // Synthetic fixtures the gate leaves alone (posix, relative to root).
 const FIXTURE_PREFIXES = ['src/backend/tests/fixtures/sqlcipher'];
 const DATA_DIRS = new Set(['data', 'src/backend/data']);

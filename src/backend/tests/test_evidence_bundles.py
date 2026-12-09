@@ -6,7 +6,7 @@ root, so the same code scans the real folder (HC-EVB-001) and the fixtures under
 
 What the guard can see: the manifest, the file list, hashes, sizes, types, the patient-data gate result, the
 profile names, and any person-shaped value in a text file (manifest, summary, log), found by strict redaction
-(modules.redaction.RedactionEngine, public API, read-only) after the synthetic allowlist is masked out.
+(RedactionEngine from modules/redaction.py, its public class, read-only) after the synthetic allowlist is masked out.
 What it cannot see: the pixels of a screenshot, and a bare name with no label ("Patient:", "Name:", ...) in a log,
 because strict redaction only finds labelled names. For screenshots the guarantee is the patient-data gate in the
 manifest plus the profile-name check; the fixtures only prove those fields are checked, not that they are true.
@@ -22,12 +22,11 @@ import os
 import re
 import shutil
 import struct
+import subprocess
+import sys
 import zlib
+from functools import lru_cache
 from pathlib import Path
-
-import pytest
-
-from modules.redaction import RedactionEngine
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EVIDENCE_ROOT = REPO_ROOT / "docs" / "evidence"
@@ -40,11 +39,32 @@ TEXT_NAMES = {"manifest.json", "summary.json"}
 FIXED_NAMES = {"manifest.json", "summary.json"}
 ALLOWED_SUFFIXES = {".log", ".png"}
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-PNG_TEXT_CHUNKS = {b"tEXt", b"zTXt", b"iTXt", b"eXIf"}  # free text and camera metadata: not for evidence
 MASK = "SYNTHETICVALUE"
 MANIFEST_KEYS = {"row_id", "git_sha", "mode", "phi_gate", "synthetic_profiles", "files"}
 
-_ENGINE = RedactionEngine(policy_level="strict")
+LOG_NAME = "backend.log"  # the one log name a bundle may hold
+# A HAR (or any request/response capture) pasted into a log carries bodies; these keys give it away.
+HAR_KEYS = re.compile(r'"(?:entries|response|content)"\s*:')
+PNG_CHUNKS = {b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS"}  # every other chunk can hold text or metadata
+
+
+@lru_cache(maxsize=1)
+def _engine():
+    """Strict redaction through RedactionEngine, the module's public class, read-only.
+
+    The module is loaded from its file, not as `modules.redaction`: the `modules` package imports the whole
+    backend (fastapi and more), and the writer must run this guard with a bare python3. redaction.py itself
+    imports only the standard library, so this works anywhere and never touches the engine's rules.
+    """
+    import importlib.util
+
+    name = "_evidence_guard_redaction"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / "modules" / "redaction.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module  # dataclasses look their module up here
+        spec.loader.exec_module(module)
+    return sys.modules[name].RedactionEngine(policy_level="strict")
 
 
 # --------------------------------------------------------------------------------------
@@ -71,7 +91,7 @@ def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
         masked = line
         for value in ordered:
             masked = masked.replace(value, MASK)
-        result = _ENGINE.redact(masked)
+        result = _engine().redact(masked)
         if result.redacted_count:
             rules = sorted({entry.rule_name for entry in result.metadata})
             findings.append(f"line {number}: {', '.join(rules)}")
@@ -120,12 +140,38 @@ def _png_problem(data: bytes) -> str | None:
     pos = len(PNG_SIGNATURE)
     while pos + 8 <= len(data):
         length, kind = struct.unpack(">I4s", data[pos : pos + 8])
-        if kind in PNG_TEXT_CHUNKS:
-            return f"PNG carries a {kind.decode()} metadata chunk"
+        if kind not in PNG_CHUNKS:
+            return (
+                f"PNG carries a {kind.decode('latin1')} chunk (only IHDR, PLTE, IDAT, IEND and tRNS are allowed: "
+                "other chunks can hold text or metadata)"
+            )
         pos += 12 + length
         if kind == b"IEND":
             return None if pos == len(data) else "bytes after the PNG end"
     return "PNG is truncated (no IEND chunk)"
+
+
+def _symlink_problem(label: str) -> str:
+    return (
+        f"{label}: symlinks are not allowed under the evidence folder (a link can point at a file outside the "
+        "bundle and carry it in). Copy the file into the bundle instead."
+    )
+
+
+def _har_problem(label: str, text: str) -> str | None:
+    looks_like_json = False
+    try:
+        json.loads(text)
+        looks_like_json = True
+    except ValueError:
+        pass
+    if looks_like_json or HAR_KEYS.search(text):
+        return (
+            f"{label}: looks like a request/response capture (it parses as JSON, or has an \"entries\", "
+            "\"response\" or \"content\" key). A HAR carries full response bodies and stays a CI artifact; "
+            "keep backend log lines only."
+        )
+    return None
 
 
 def _bundle_dirs(root: Path) -> list[Path]:
@@ -184,12 +230,17 @@ def check_bundle(bundle: Path, root: Path, allowlist: dict[str, list[str]]) -> l
     manifest_path = bundle / "manifest.json"
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return [f"{rel_bundle}: no manifest.json, so this is not a bundle. Evidence is written only by writeBundle."]
     except (ValueError, UnicodeDecodeError):
         return [f"{rel_bundle}/manifest.json: not valid JSON."]
     problems = _check_manifest_shape(manifest, rel_bundle, allowlist)
 
     on_disk: dict[str, Path] = {}
-    for dirpath, _dirs, filenames in os.walk(bundle, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(bundle, followlinks=False):
+        for name in dirnames:
+            if (Path(dirpath) / name).is_symlink():
+                problems.append(_symlink_problem(f"{rel_bundle}/{(Path(dirpath) / name).relative_to(bundle).as_posix()}"))
         for name in filenames:
             path = Path(dirpath) / name
             on_disk[path.relative_to(bundle).as_posix()] = path
@@ -206,7 +257,7 @@ def check_bundle(bundle: Path, root: Path, allowlist: dict[str, list[str]]) -> l
     for rel, path in sorted(on_disk.items()):
         label = f"{rel_bundle}/{rel}"
         if path.is_symlink():
-            problems.append(f"{label}: symlinks are not allowed in a bundle.")
+            problems.append(_symlink_problem(label))
             continue
         size = path.stat().st_size
         total += size
@@ -240,7 +291,16 @@ def check_bundle(bundle: Path, root: Path, allowlist: dict[str, list[str]]) -> l
             png = _png_problem(path.read_bytes())
             if png:
                 problems.append(f"{label}: {png}.")
+        elif path.suffix == ".log" and rel != LOG_NAME:
+            problems.append(
+                f"{label}: a log must be named {LOG_NAME} at the bundle root. Other log names can hold a capture "
+                "under a harmless-looking name."
+            )
         elif rel in TEXT_NAMES or path.suffix == ".log":
+            if path.suffix == ".log":
+                har = _har_problem(label, path.read_bytes().decode("utf-8", errors="replace"))
+                if har:
+                    problems.append(har)
             problems.extend(_scan_text_file(path, label, allowlist["values"]))
     for rel in sorted(set(listed) - set(on_disk)):
         problems.append(f"{rel_bundle}/{rel}: listed in manifest.json but missing on disk.")
@@ -259,9 +319,15 @@ def check_root(root: Path, allowlist: dict[str, list[str]] | None = None) -> lis
     allowlist = allowlist or load_allowlist()
     bundles = _bundle_dirs(root)
     problems: list[str] = []
-    for dirpath, _dirs, filenames in os.walk(root, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for name in dirnames:
+            if (Path(dirpath) / name).is_symlink():
+                problems.append(_symlink_problem((Path(dirpath) / name).relative_to(root).as_posix()))
         for name in filenames:
             path = Path(dirpath) / name
+            if path.is_symlink():
+                problems.append(_symlink_problem(path.relative_to(root).as_posix()))
+                continue
             if path.parent == root and name == "README.md":
                 continue
             if _owner(path, bundles) is None:
@@ -271,7 +337,33 @@ def check_root(root: Path, allowlist: dict[str, list[str]] | None = None) -> lis
                 )
     for bundle in bundles:
         problems.extend(check_bundle(bundle, root, allowlist))
-    return problems
+    return list(dict.fromkeys(problems))  # a symlink inside a bundle is reported by both passes
+
+
+def check_bundle_dir(bundle: Path) -> list[str]:
+    """One bundle on its own: what writeBundle runs on a staged bundle before it lands in the evidence folder."""
+    if bundle.is_symlink():
+        return [_symlink_problem(bundle.name)]
+    return check_bundle(bundle, bundle.parent, load_allowlist())
+
+
+def main(argv: list[str]) -> int:
+    """`python tests/test_evidence_bundles.py --check <bundle-dir>`: exit 0 pass, 1 problems, 2 cannot run (fail closed)."""
+    if len(argv) != 2 or argv[0] != "--check":
+        print("usage: test_evidence_bundles.py --check <bundle-dir>", file=sys.stderr)
+        return 2
+    try:
+        _engine()
+    except Exception as exc:  # any failure to load the detector must fail closed
+        print(f"evidence guard: cannot run, strict redaction did not load ({type(exc).__name__}).", file=sys.stderr)
+        return 2
+    problems = check_bundle_dir(Path(argv[1]))
+    for problem in problems:
+        print(problem)
+    if problems:
+        return 1
+    print("evidence guard: pass")
+    return 0
 
 
 # --------------------------------------------------------------------------------------
@@ -313,10 +405,9 @@ def _rewrite_manifest(bundle: Path, mutate=None) -> None:
     (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
-@pytest.fixture
-def good_copy(tmp_path: Path) -> Path:
+def _good_copy(base: Path) -> Path:
     """A throwaway copy of the good fixture bundle; returns the evidence root holding it."""
-    root = tmp_path / "evidence"
+    root = base / "evidence"
     shutil.copytree(FIX / "good", root)
     assert check_root(root) == []
     return root
@@ -379,7 +470,8 @@ def test_hc_evb_007_har_file_fails() -> None:
     assert "file type '.har' is not allowed in a committed bundle" in text
 
 
-def test_hc_evb_008_oversize_png_fails(good_copy: Path) -> None:
+def test_hc_evb_008_oversize_png_fails(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
     bundle = _only_bundle(good_copy)
     big = _png(FILE_CAP + 50_000)
     assert len(big) > FILE_CAP
@@ -389,7 +481,8 @@ def test_hc_evb_008_oversize_png_fails(good_copy: Path) -> None:
     assert "screenshots/big.png" in text and "per-file cap" in text
 
 
-def test_hc_evb_009_bundle_cap_fails_when_each_file_is_under_the_file_cap(good_copy: Path) -> None:
+def test_hc_evb_009_bundle_cap_fails_when_each_file_is_under_the_file_cap(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
     bundle = _only_bundle(good_copy)
     for i in range(8):
         (bundle / "screenshots" / f"s{i}.png").write_bytes(_png(FILE_CAP - 20_000))
@@ -399,7 +492,8 @@ def test_hc_evb_009_bundle_cap_fails_when_each_file_is_under_the_file_cap(good_c
     assert "per-file cap" not in text
 
 
-def test_hc_evb_010_gate_not_passed_fails(good_copy: Path) -> None:
+def test_hc_evb_010_gate_not_passed_fails(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
     bundle = _only_bundle(good_copy)
 
     def fail_gate(manifest: dict) -> None:
@@ -415,7 +509,8 @@ def test_hc_evb_010_gate_not_passed_fails(good_copy: Path) -> None:
     assert "phi_gate.pass is not true" in _joined(check_root(good_copy))
 
 
-def test_hc_evb_011_unlisted_file_missing_manifest_and_unlisted_profile_fail(good_copy: Path, tmp_path: Path) -> None:
+def test_hc_evb_011_unlisted_file_missing_manifest_and_unlisted_profile_fail(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path / "g")
     bundle = _only_bundle(good_copy)
     (bundle / "extra.log").write_text("hello\n", encoding="utf-8")
     assert "extra.log: file is not listed in manifest.json" in _joined(check_root(good_copy))
@@ -436,7 +531,8 @@ def test_hc_evb_011_unlisted_file_missing_manifest_and_unlisted_profile_fail(goo
     assert "README.md" not in problems
 
 
-def test_hc_evb_012_png_that_is_not_a_clean_png_fails(good_copy: Path) -> None:
+def test_hc_evb_012_png_that_is_not_a_clean_png_fails(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
     bundle = _only_bundle(good_copy)
     png = bundle / "screenshots" / "inbox.png"
     original = png.read_bytes()
@@ -450,10 +546,11 @@ def test_hc_evb_012_png_that_is_not_a_clean_png_fails(good_copy: Path) -> None:
     text_chunk = struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     png.write_bytes(original[:-12] + text_chunk + original[-12:])
     _rewrite_manifest(bundle)
-    assert "tEXt metadata chunk" in _joined(check_root(good_copy))
+    assert "PNG carries a tEXt chunk (only IHDR, PLTE, IDAT, IEND and tRNS are allowed" in _joined(check_root(good_copy))
 
 
-def test_hc_evb_013_unsafe_manifest_path_and_symlink_fail(good_copy: Path) -> None:
+def test_hc_evb_013_unsafe_manifest_path_and_symlink_fail(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
     bundle = _only_bundle(good_copy)
 
     def traverse(manifest: dict) -> None:
@@ -467,10 +564,102 @@ def test_hc_evb_013_unsafe_manifest_path_and_symlink_fail(good_copy: Path) -> No
     assert "symlinks are not allowed" in _joined(check_root(good_copy))
 
 
-def test_hc_evb_014_person_shaped_value_in_a_log_fails(good_copy: Path) -> None:
+def test_hc_evb_014_person_shaped_value_in_a_log_fails(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
     bundle = _only_bundle(good_copy)
     with (bundle / "backend.log").open("a", encoding="utf-8") as log:
         log.write("INFO Patient: Zebediah Quockerwodger\n")
     _rewrite_manifest(bundle)
     text = _joined(check_root(good_copy))
     assert "backend.log: person-shaped value outside the synthetic allowlist (line 5: name_context)" in text
+
+
+def test_hc_evb_015_log_must_be_named_backend_log(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
+    bundle = _only_bundle(good_copy)
+    (bundle / "capture.log").write_text("INFO fine\n", encoding="utf-8")
+    _rewrite_manifest(bundle)
+    text = _joined(check_root(good_copy))
+    assert "capture.log: a log must be named backend.log" in text
+
+
+def test_hc_evb_016_har_hidden_in_backend_log_fails(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
+    bundle = _only_bundle(good_copy)
+    log = bundle / LOG_NAME
+    for body in (
+        '{"log": {"version": "1.2", "entries": []}}\n',  # a whole HAR parses as JSON
+        'INFO captured {"request": {}, "response": {"status": 200}}\n',
+        'INFO body {"content": "x"}\n',
+        'INFO {"entries" : []}\n',
+    ):
+        log.write_text(body, encoding="utf-8")
+        _rewrite_manifest(bundle)
+        text = _joined(check_root(good_copy))
+        assert "backend.log: looks like a request/response capture" in text, body
+
+
+def test_hc_evb_017_png_with_any_chunk_outside_the_allowlist_fails(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
+    bundle = _only_bundle(good_copy)
+    png = bundle / "screenshots" / "inbox.png"
+    original = png.read_bytes()
+    for kind in (b"pHYs", b"gAMA", b"sRGB", b"iCCP", b"tIME", b"prVt"):
+        data = b"\x00" * 9
+        extra = struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        png.write_bytes(original[:-12] + extra + original[-12:])
+        _rewrite_manifest(bundle)
+        assert f"PNG carries a {kind.decode()} chunk" in _joined(check_root(good_copy)), kind
+    # the chunks Playwright-style screenshots need still pass
+    png.write_bytes(original)
+    _rewrite_manifest(bundle)
+    assert check_root(good_copy) == []
+
+
+def test_hc_evb_018_symlinked_folder_or_file_anywhere_fails(tmp_path: Path) -> None:
+    good_copy = _good_copy(tmp_path)
+    bundle = _only_bundle(good_copy)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "x.log").write_text("x\n", encoding="utf-8")
+
+    (bundle / "linked_dir").symlink_to(outside, target_is_directory=True)
+    text = _joined(check_root(good_copy))
+    assert "linked_dir: symlinks are not allowed" in text
+    assert "x.log" not in text, "the guard must not follow a symlinked folder"
+    (bundle / "linked_dir").unlink()
+
+    (good_copy / "escape").symlink_to(outside, target_is_directory=True)
+    assert "escape: symlinks are not allowed" in _joined(check_root(good_copy))
+    (good_copy / "escape").unlink()
+
+    (good_copy / "loose.png").symlink_to(bundle / "screenshots" / "inbox.png")
+    assert "loose.png: symlinks are not allowed" in _joined(check_root(good_copy))
+
+
+def _run_cli(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), *args], cwd=cwd, capture_output=True, text=True, timeout=120
+    )
+
+
+def test_hc_evb_019_cli_check_runs_the_same_guard_from_any_folder(tmp_path: Path) -> None:
+    good = _run_cli("--check", str(FIX / "good" / "sample-run"), cwd=tmp_path)
+    assert (good.returncode, good.stdout) == (0, "evidence guard: pass\n"), good.stderr
+
+    bad = _run_cli("--check", str(FIX / "bad" / "non_synthetic_name" / "sample-run"), cwd=tmp_path)
+    assert bad.returncode == 1
+    assert "person-shaped value outside the synthetic allowlist" in bad.stdout
+    assert "Zebediah" not in bad.stdout + bad.stderr
+
+    har = _run_cli("--check", str(FIX / "bad" / "har_file" / "sample-run"), cwd=tmp_path)
+    assert har.returncode == 1 and "'.har' is not allowed" in har.stdout
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert _run_cli("--check", str(empty), cwd=tmp_path).returncode == 1  # no manifest: not a pass
+    assert _run_cli(cwd=tmp_path).returncode == 2  # usage error is not a pass either
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
