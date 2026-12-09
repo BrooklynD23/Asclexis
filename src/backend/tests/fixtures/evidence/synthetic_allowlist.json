@@ -1,0 +1,12 @@
+{
+  "comment": "The only person-shaped or date-shaped values a committed evidence bundle may contain. Every entry is a value the e2e seeding or the synthetic lab PDF already puts in a test vault; nothing here is from a real patient. Add an entry only with the file that seeds it, and never to make the guard test pass. kind=profile_name entries are also the only names a manifest may list under synthetic_profiles.",
+  "values": [
+    {"value": "Playwright E2E Profile", "kind": "profile_name", "source": "src/frontend/e2e/support/auth.ts, E2E_PROFILE_NAME default (also created by global-setup.ts)"},
+    {"value": "Test Profile", "kind": "profile_name", "source": "src/frontend/e2e/auth.spec.ts line 80, the Profile Name field fill"},
+    {"value": "Test Patient", "kind": "text", "source": "src/frontend/e2e/fixtures/synthetic-lab.pdf, line 'Patient: Test Patient' (content stream, deflated)"},
+    {"value": "SYNTHETIC TEST REPORT - NOT REAL DATA", "kind": "text", "source": "src/frontend/e2e/fixtures/synthetic-lab.pdf, first line"},
+    {"value": "01/15/2024", "kind": "text", "source": "src/frontend/e2e/fixtures/synthetic-lab.pdf, line 'Collection Date: 01/15/2024'"},
+    {"value": "Demo Testamine", "kind": "text", "source": "src/frontend/e2e/demo-path-real.spec.ts, medName in the medications test"},
+    {"value": "Demo Exportamine", "kind": "text", "source": "src/frontend/e2e/demo-path-real.spec.ts, medName in the export test"}
+  ]
+}

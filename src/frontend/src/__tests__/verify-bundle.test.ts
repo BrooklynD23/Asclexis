@@ -1,0 +1,223 @@
+// AGU-VERIFY-BUNDLE (HC-EVB-101..109): the evidence-bundle writer and the patient-data gate can refuse.
+//
+// scripts/verify/*.mjs are plain .mjs files and tsconfig has no allowJs, so they are loaded by path at run time
+// (same reason as ui-budget.test.ts). Every bad input is generated here in a temp folder, none is committed.
+// The Python guard (src/backend/tests/test_evidence_bundles.py) re-reads what writeBundle wrote, so the two
+// sides agree on the caps and types; this file proves the writer's refusals.
+
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { deflateSync } from 'node:zlib';
+
+interface Manifest {
+  row_id: string;
+  git_sha: string;
+  mode: string;
+  phi_gate: { pass: boolean; hits: string[] };
+  synthetic_profiles: string[];
+  files: { path: string; size: number; sha256: string }[];
+}
+interface BundleModule {
+  writeBundle: (args: {
+    rowId: string;
+    sha: string;
+    mode: string;
+    gateResult: { pass: boolean; hits: string[] };
+    syntheticProfiles: string[];
+    files: { src: string; as: string }[];
+    outDir: string;
+  }) => Manifest;
+  trimLog: (b: Buffer) => Buffer;
+  FILE_CAP: number;
+  BUNDLE_CAP: number;
+  LOG_TAIL: number;
+}
+interface GateModule {
+  phiGate: (root: string) => { pass: boolean; hits: string[]; error?: string };
+}
+
+const SCRIPTS = resolve(__dirname, '../../scripts/verify');
+const load = async <T,>(name: string): Promise<T> => (await import(/* @vite-ignore */ join(SCRIPTS, name))) as T;
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function crc32(buf: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of buf) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function chunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** A PNG with correct chunk structure; `bytes` > 0 pads the image data with noise to about that size. */
+function png(bytes = 0, extra: Buffer[] = []): Buffer {
+  const width = bytes ? 63 : 2;
+  const height = bytes ? Math.ceil(bytes / (1 + width * 4)) : 2;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  let raw = Buffer.alloc(0);
+  for (let y = 0; y < height; y++) {
+    const noise = bytes ? Buffer.from(Array.from({ length: width * 4 }, () => Math.floor(Math.random() * 256))) : Buffer.alloc(width * 4, 200);
+    raw = Buffer.concat([raw, Buffer.from([0]), noise]);
+  }
+  // Noisy images skip zlib: the file is only used for its size and for the writer's byte-level checks.
+  const idat = bytes ? chunk('IDAT', raw) : chunk('IDAT', deflateSync(raw));
+  return Buffer.concat([SIGNATURE, chunk('IHDR', ihdr), ...extra, idat, chunk('IEND', Buffer.alloc(0))]);
+}
+
+let work: string;
+beforeEach(() => {
+  work = mkdtempSync(join(tmpdir(), 'evb-'));
+});
+afterEach(() => {
+  rmSync(work, { recursive: true, force: true });
+});
+
+const GOOD_GATE = { pass: true, hits: [] as string[] };
+function write(name: string, data: Buffer | string): string {
+  const p = join(work, name);
+  mkdirSync(join(p, '..'), { recursive: true });
+  writeFileSync(p, data);
+  return p;
+}
+function args(files: { src: string; as: string }[], over: Record<string, unknown> = {}) {
+  return {
+    rowId: 'AGU-VERIFY-BUNDLE',
+    sha: 'ef8245be',
+    mode: 'test',
+    gateResult: GOOD_GATE,
+    syntheticProfiles: ['Playwright E2E Profile'],
+    files,
+    outDir: join(work, 'out', 'run'),
+    ...over,
+  };
+}
+
+describe('AGU-VERIFY-BUNDLE writeBundle', () => {
+  it('HC-EVB-101: writes allowed files and a manifest whose sizes and hashes are true', async () => {
+    const { writeBundle } = await load<BundleModule>('bundle.mjs');
+    const manifest = writeBundle(
+      args([
+        { src: write('s.json', '{"ok":true}\n'), as: 'summary.json' },
+        { src: write('b.log', 'INFO started\n'), as: 'backend.log' },
+        { src: write('i.png', png()), as: 'screenshots/inbox.png' },
+      ])
+    );
+    expect(manifest.phi_gate).toEqual({ pass: true, hits: [] });
+    expect(manifest.synthetic_profiles).toEqual(['Playwright E2E Profile']);
+    expect(manifest.files.map((f) => f.path)).toEqual(['backend.log', 'screenshots/inbox.png', 'summary.json']);
+    const onDisk = JSON.parse(readFileSync(join(work, 'out/run/manifest.json'), 'utf8')) as Manifest;
+    expect(onDisk).toEqual(manifest);
+    for (const f of onDisk.files) {
+      const data = readFileSync(join(work, 'out/run', f.path));
+      expect(data.length).toBe(f.size);
+      expect(createHash('sha256').update(data).digest('hex')).toBe(f.sha256);
+    }
+  });
+
+  it('HC-EVB-102: refuses when the gate did not pass, and writes nothing', async () => {
+    const { writeBundle } = await load<BundleModule>('bundle.mjs');
+    const files = [{ src: write('s.json', '{}'), as: 'summary.json' }];
+    expect(() => writeBundle(args(files, { gateResult: { pass: false, hits: ['src/backend/data'] } }))).toThrow(/gate did not pass/);
+    expect(() => writeBundle(args(files, { gateResult: { pass: true, hits: ['x.db'] } }))).toThrow(/gate did not pass/);
+    expect(() => writeBundle(args(files, { gateResult: undefined }))).toThrow(/gate did not pass/);
+    expect(existsSync(join(work, 'out'))).toBe(false);
+  });
+
+  it('HC-EVB-103: refuses HAR files, traces and any other type', async () => {
+    const { writeBundle } = await load<BundleModule>('bundle.mjs');
+    for (const as of ['run.har', 'trace.zip', 'notes.txt', 'data.json', 'sub/summary.json', 'shot.jpg']) {
+      expect(() => writeBundle(args([{ src: write('f', 'x'), as }])), as).toThrow(/not allowed in a committed bundle/);
+    }
+    expect(() => writeBundle(args([{ src: write('m', '{}'), as: 'manifest.json' }]))).toThrow(/written by writeBundle/);
+  });
+
+  it('HC-EVB-104: refuses a PNG over the per-file cap, and a bundle over the bundle cap', async () => {
+    const { writeBundle, FILE_CAP, BUNDLE_CAP } = await load<BundleModule>('bundle.mjs');
+    // Pinned: the Python guard holds the same numbers, and raising either is a weakening.
+    expect([FILE_CAP, BUNDLE_CAP]).toEqual([300 * 1024, 2 * 1024 * 1024]);
+    const big = png(FILE_CAP + 20_000);
+    expect(big.length).toBeGreaterThan(FILE_CAP);
+    expect(() => writeBundle(args([{ src: write('big.png', big), as: 'big.png' }]))).toThrow(/per-file cap/);
+
+    const nearCap = png(FILE_CAP - 20_000);
+    expect(nearCap.length).toBeLessThan(FILE_CAP);
+    const count = Math.ceil(BUNDLE_CAP / nearCap.length) + 1;
+    const files = Array.from({ length: count }, (_, i) => ({ src: write(`p${i}.png`, nearCap), as: `p${i}.png` }));
+    expect(() => writeBundle(args(files))).toThrow(/bundle cap/);
+    expect(existsSync(join(work, 'out'))).toBe(false);
+  });
+
+  it('HC-EVB-105: refuses a PNG that is not a plain PNG (text chunk, wrong signature)', async () => {
+    const { writeBundle } = await load<BundleModule>('bundle.mjs');
+    const withText = png(0, [chunk('tEXt', Buffer.from('Comment\0Patient: somebody'))]);
+    expect(() => writeBundle(args([{ src: write('t.png', withText), as: 't.png' }]))).toThrow(/tEXt metadata chunk/);
+    expect(() => writeBundle(args([{ src: write('n.png', 'not a png'), as: 'n.png' }]))).toThrow(/not a PNG/);
+  });
+
+  it('HC-EVB-106: trims a log to its last 64 KB at a line start', async () => {
+    const { writeBundle, trimLog, LOG_TAIL } = await load<BundleModule>('bundle.mjs');
+    const lines = Array.from({ length: 6000 }, (_, i) => `INFO line ${String(i).padStart(5, '0')} padding padding\n`).join('');
+    const out = trimLog(Buffer.from(lines)).toString('utf8');
+    expect(out.startsWith('[trimmed to the last 64 KB]\n')).toBe(true);
+    expect(out.length).toBeLessThanOrEqual(LOG_TAIL + 40);
+    expect(out.endsWith('line 05999 padding padding\n')).toBe(true);
+    expect(out.split('\n')[1]).toMatch(/^INFO line \d{5} padding padding$/);
+    const manifest = writeBundle(args([{ src: write('big.log', lines), as: 'backend.log' }]));
+    expect(manifest.files[0].size).toBeLessThan(lines.length);
+  });
+
+  it('HC-EVB-107: refuses unsafe names, duplicate names, invalid JSON, bad sha and an existing folder', async () => {
+    const { writeBundle } = await load<BundleModule>('bundle.mjs');
+    const ok = write('s.json', '{}');
+    for (const as of ['../x.log', '/abs.log', 'a\\b.log', 'a/../b.log']) {
+      expect(() => writeBundle(args([{ src: ok, as }])), as).toThrow(/unsafe file name/);
+    }
+    expect(() => writeBundle(args([{ src: ok, as: 'summary.json' }, { src: ok, as: 'summary.json' }]))).toThrow(/listed twice/);
+    expect(() => writeBundle(args([{ src: write('bad.json', '{nope'), as: 'summary.json' }]))).toThrow();
+    expect(() => writeBundle(args([{ src: ok, as: 'summary.json' }], { sha: 'HEAD' }))).toThrow(/sha/);
+    expect(() => writeBundle(args([{ src: ok, as: 'summary.json' }], { syntheticProfiles: [] }))).toThrow(/syntheticProfiles/);
+    writeBundle(args([{ src: ok, as: 'summary.json' }]));
+    expect(() => writeBundle(args([{ src: ok, as: 'summary.json' }]))).toThrow(/already exists/);
+    expect(readdirSync(join(work, 'out'))).toEqual(['run']); // no staging folder left behind
+  });
+});
+
+describe('AGU-VERIFY-BUNDLE phiGate', () => {
+  it('HC-EVB-108: passes a clean tree and ignores .git, node_modules and the SQLCipher fixtures', async () => {
+    const { phiGate } = await load<GateModule>('phi-gate.mjs');
+    write('src/app.ts', 'x');
+    write('.git/objects/a.db', 'x');
+    write('node_modules/pkg/data/x.db', 'x');
+    write('src/backend/tests/fixtures/sqlcipher/vault.db', 'x');
+    expect(phiGate(work)).toEqual({ pass: true, hits: [] });
+  });
+
+  it('HC-EVB-109: fails on a data folder, src/backend/data, *.db, *.db-wal, *.db-shm and .env', async () => {
+    const { phiGate } = await load<GateModule>('phi-gate.mjs');
+    write('data/keep', 'x');
+    write('src/backend/data/keep', 'x');
+    write('a.db', 'x');
+    write('deep/er/b.db-wal', 'x');
+    write('deep/c.db-shm', 'x');
+    write('src/.env', 'x');
+    const result = phiGate(work);
+    expect(result.pass).toBe(false);
+    expect(result.hits).toEqual(['a.db', 'data', 'deep/c.db-shm', 'deep/er/b.db-wal', 'src/.env', 'src/backend/data']);
+  });
+});

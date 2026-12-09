@@ -1,0 +1,10 @@
+{
+  "flow": "upload-verify",
+  "observations": 3,
+  "note": "Patient: Test Patient, Collection Date: 01/15/2024 (SYNTHETIC TEST REPORT - NOT REAL DATA)",
+  "medication": "Demo Testamine",
+  "checks": {
+    "passed": 5,
+    "failed": 0
+  }
+}
