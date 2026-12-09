@@ -11,14 +11,17 @@
  * vitest can test it without Playwright (src/__tests__/flaky-annotate.test.ts).
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
-import type { FullResult, Reporter, TestCase } from '@playwright/test/reporter';
+import type { FullConfig, FullResult, Reporter, TestCase } from '@playwright/test/reporter';
 
 /** The slice of Playwright's TestCase this reporter reads. */
 export interface FlakyTestLike {
   title: string;
   location: { file: string; line: number };
   titlePath(): string[];
+  /** Playwright's verdict over all attempts; 'flaky' means failed, then passed. */
+  outcome(): 'skipped' | 'expected' | 'unexpected' | 'flaky';
   results: ReadonlyArray<{ status: string; retry: number }>;
   parent: { project(): { name: string } | undefined };
 }
@@ -48,10 +51,15 @@ export function escapeProperty(value: string): string {
   return escapeData(value).replace(/:/g, '%3A').replace(/,/g, '%2C');
 }
 
-/** The entry for a test whose final attempt passed after at least one retry, else null. */
+/**
+ * The entry for a test Playwright judges flaky, else null. outcome() decides:
+ * serial mode retries the whole group, so passed-then-passed and
+ * skipped-then-passed are not flakes. The retry count only feeds the message.
+ */
 export function collectFlaky(test: FlakyTestLike, repoRoot = ''): FlakyEntry | null {
+  if (test.outcome() !== 'flaky') return null;
   const last = test.results[test.results.length - 1];
-  if (!last || last.status !== 'passed' || last.retry <= 0) return null;
+  if (!last) return null;
   // titlePath() is ['', project, file, ...describes, title]; drop the first three.
   const title = test.titlePath().slice(3).join(' > ') || test.title;
   const file = repoRoot ? path.relative(repoRoot, test.location.file) : test.location.file;
@@ -86,19 +94,44 @@ export function flakyLines(tests: readonly FlakyTestLike[], options: FlakyOption
   return lines;
 }
 
+/** Nearest ancestor of `start` holding a .git entry (a directory, or a file in a worktree). */
+export function findRepoRoot(start: string): string {
+  let dir = path.resolve(start);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, '.git'))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return path.resolve(start);
+    dir = parent;
+  }
+}
+
 export default class FlakyAnnotateReporter implements Reporter {
   private readonly tests = new Map<string, TestCase>();
+  private repoRoot = '';
+
+  /** Returning false keeps Playwright's default dot (CI) / line (local) reporter in place. */
+  printsToStdio(): boolean {
+    return false;
+  }
+
+  onBegin(config: FullConfig): void {
+    // GITHUB_WORKSPACE is the repo root in Actions; locally walk up from config.rootDir.
+    this.repoRoot = process.env.GITHUB_WORKSPACE || findRepoRoot(config.rootDir);
+  }
 
   onTestEnd(test: TestCase): void {
     this.tests.set(test.id, test);
   }
 
-  onEnd(_result: FullResult): void {
-    // Playwright runs from src/frontend; GITHUB_WORKSPACE is the repo root in Actions.
-    const repoRoot = process.env.GITHUB_WORKSPACE || path.resolve(process.cwd(), '../..');
-    const ci = Boolean(process.env.CI || process.env.GITHUB_ACTIONS);
-    for (const line of flakyLines([...this.tests.values()], { repoRoot, ci })) {
-      console.log(line);
+  onEnd(_result?: FullResult): void {
+    // A note about flakes must never fail or alter the run.
+    try {
+      const ci = Boolean(process.env.CI || process.env.GITHUB_ACTIONS);
+      for (const line of flakyLines([...this.tests.values()], { repoRoot: this.repoRoot, ci })) {
+        console.log(line);
+      }
+    } catch (error) {
+      console.log(`[flaky-annotate] could not annotate flaky tests: ${String(error)}`);
     }
   }
 }
