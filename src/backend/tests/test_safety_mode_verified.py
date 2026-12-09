@@ -6,8 +6,14 @@ Plan: docs/plans/2026-10-24-safety-mode-build-plan.md (SAFETY-MODE-VERIFIED).
 
 HTTP tests go through tests/support/routes.py::route_client with a real
 in-memory master DB (audit rows) and a real in-memory profile DB. The setting is
-switched on through PATCH /assistant/safety-mode. Stubs sit below rag.query:
-retrieval and generation only, so the real RAGModule runs its own checks.
+switched on through PATCH /assistant/safety-mode; the strict-safety gate itself is
+never patched. Stubs sit below rag.query: retrieval (`retrieve_context`),
+generation (`_generate_with_runner`) and `_run_verification_pipeline`, a
+MagicMock returning fixed "all claims verified" VerificationMetadata. The real
+RAGModule.validate_response runs, but claim extraction, the verifier and the
+faithfulness scorer do NOT. These tests are about which observations the routes
+refuse or leave out, not about verification. Real-pipeline cases are in
+tests/test_safe_real_verification.py.
 """
 
 from __future__ import annotations
@@ -86,7 +92,8 @@ ANSWER = "REPORT FACTS:\nYour LDL result is listed as 120 mg/dL [cite:1]."
 
 @pytest.fixture(autouse=True)
 def _stub_rag(monkeypatch):
-    """Both factories return one real RAGModule with retrieval and generation stubbed.
+    """Both factories return one RAGModule with retrieval, generation and
+    `_run_verification_pipeline` stubbed (see the module docstring).
     Thresholds are not under test here (SAFETY-MODE-STRICT owns them)."""
     rag = _rag_stub()
     monkeypatch.setattr(I, "get_rag_module", lambda: rag)

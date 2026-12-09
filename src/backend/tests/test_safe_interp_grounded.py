@@ -6,9 +6,16 @@ Plan: docs/plans/2026-10-04-SAFE-INTERP-grounded.md
 Owner decision SAFE-INTERP-GROUNDED (2026-10-04).
 
 All tests go through HTTP via tests/support/routes.py::route_client with a
-real in-memory master DB (audit rows) and a real in-memory profile DB; for
-the grounded route only RAG retrieval and generation are stubbed, so the
-real RAGModule.validate_response runs.
+real in-memory master DB (audit rows) and a real in-memory profile DB. For
+the grounded route the real RAGModule.validate_response runs (citation and
+prohibited-pattern checks), but three things are replaced: retrieval
+(`retrieve_context`), generation (`_generate_with_runner`) and
+`_run_verification_pipeline`, a MagicMock returning fixed VerificationMetadata,
+so claim extraction, the verifier and the faithfulness scorer do NOT run here.
+The strict-safety gate is not patched: these profile DBs have no settings row,
+so it reads OFF. The one exception is HC-FSC-004 near the end, which runs the
+real `_run_verification_pipeline`. The same outcomes as the stubbed tests, with
+the real verification pipeline, are in tests/test_safe_real_verification.py.
 """
 
 from __future__ import annotations
