@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 
 /**
  * A one-shot timer that cleans up after itself. `schedule()` starts it (a pending one is restarted), `cancel()` stops
@@ -11,7 +11,8 @@ export function useTimeout(callback: () => void, ms: number): { schedule: () => 
   const msRef = useRef(ms);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
+  // Layout effect, so a schedule() called from a child's layout effect already sees this render's callback and delay.
+  useLayoutEffect(() => {
     callbackRef.current = callback;
     msRef.current = ms;
   });

@@ -1,11 +1,15 @@
 /**
  * AGU-FE-TIMER-HOOKS: the three hooks that replace raw setTimeout in components.
  *
- *   HC-TMH-001..006  useTimeout     fires once at ms, restarts on schedule, cancel, stable pair, latest callback, unmount
- *   HC-TMH-010..014  useIdlePrewarm requestIdleCallback when present (timeout 2000), setTimeout 300 when absent, once, unmount
- *   HC-TMH-020..024  useFlag        raise sets, resets after ms, repeated raise restarts, stable raise, unmount
+ *   HC-TMH-001..009  useTimeout     fires once at ms, restarts on schedule, cancel, stable pair, latest callback, unmount,
+ *                                   StrictMode, zero delay, schedule from a layout effect
+ *   HC-TMH-010..017  useIdlePrewarm requestIdleCallback when present (timeout 2000), setTimeout 300 when absent, once, unmount,
+ *                                   StrictMode
+ *   HC-TMH-020..026  useFlag        raise sets, resets after ms, repeated raise restarts, stable raise, unmount, StrictMode,
+ *                                   raise from a layout effect
  */
 import { act, cleanup, renderHook } from '@testing-library/react';
+import { StrictMode, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useFlag } from '@/hooks/useFlag';
@@ -110,6 +114,50 @@ describe('useTimeout', () => {
     });
     expect(callback).toHaveBeenCalledTimes(1);
   });
+
+  it('HC-TMH-007 under StrictMode no timer is left after unmount', () => {
+    const callback = vi.fn();
+    const { result, unmount } = renderHook(() => useTimeout(callback, 500), { wrapper: StrictMode });
+    act(() => result.current.schedule());
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it('HC-TMH-008 a zero delay fires right after a rerender and runs the latest callback', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { result, rerender } = renderHook(({ cb }) => useTimeout(cb, 0), { initialProps: { cb: first } });
+    rerender({ cb: second });
+    act(() => result.current.schedule());
+    act(() => {
+      vi.advanceTimersByTime(0);
+    });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('HC-TMH-009 schedule called from a layout effect uses the ms of the same render', () => {
+    const callback = vi.fn();
+    const { rerender } = renderHook(
+      ({ ms, tick }) => {
+        const { schedule } = useTimeout(callback, ms);
+        useLayoutEffect(() => {
+          if (tick > 0) schedule();
+        }, [tick, schedule]);
+      },
+      { initialProps: { ms: 500, tick: 0 } },
+    );
+    rerender({ ms: 0, tick: 1 });
+    act(() => {
+      vi.advanceTimersByTime(0);
+    });
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('useIdlePrewarm', () => {
@@ -146,12 +194,36 @@ describe('useIdlePrewarm', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  it('HC-TMH-012 runs once per mount, not on re-render', () => {
+  it('HC-TMH-012 runs once per mount, not on re-render, and only the first fn runs', () => {
+    vi.stubGlobal('requestIdleCallback', undefined);
+    const setTimeoutSpy = vi.spyOn(window, 'setTimeout');
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = renderHook(({ cb }) => useIdlePrewarm(cb), { initialProps: { cb: first } });
+    rerender({ cb: second });
+    rerender({ cb: first });
+    expect(setTimeoutSpy).toHaveBeenCalledTimes(1);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+  });
+
+  it('HC-TMH-016 asks requestIdleCallback exactly once across re-renders', () => {
+    const request = vi.fn((...args: [() => void, IdleRequestOptions?]) => args.length);
+    vi.stubGlobal('requestIdleCallback', request);
+    vi.stubGlobal('cancelIdleCallback', vi.fn());
+    const { rerender } = renderHook(({ cb }) => useIdlePrewarm(cb), { initialProps: { cb: vi.fn() } });
+    rerender({ cb: vi.fn() });
+    rerender({ cb: vi.fn() });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it('HC-TMH-017 under StrictMode the idle fn still runs once', () => {
     vi.stubGlobal('requestIdleCallback', undefined);
     const fn = vi.fn();
-    const { rerender } = renderHook(({ cb }) => useIdlePrewarm(cb), { initialProps: { cb: fn } });
-    rerender({ cb: vi.fn() });
-    rerender({ cb: fn });
+    renderHook(() => useIdlePrewarm(fn), { wrapper: StrictMode });
     act(() => {
       vi.advanceTimersByTime(5000);
     });
@@ -260,5 +332,31 @@ describe('useFlag', () => {
       vi.advanceTimersByTime(100);
     });
     expect(result.current[0]).toBe(false);
+  });
+
+  it('HC-TMH-025 under StrictMode no timer is left after unmount', () => {
+    const { result, unmount } = renderHook(() => useFlag(2000), { wrapper: StrictMode });
+    act(() => result.current[1]());
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('HC-TMH-026 raise called from a layout effect uses the ms of the same render', () => {
+    const { result, rerender } = renderHook(
+      ({ ms, tick }) => {
+        const [flag, raise] = useFlag(ms);
+        useLayoutEffect(() => {
+          if (tick > 0) raise();
+        }, [tick, raise]);
+        return flag;
+      },
+      { initialProps: { ms: 500, tick: 0 } },
+    );
+    rerender({ ms: 0, tick: 1 });
+    act(() => {
+      vi.advanceTimersByTime(0);
+    });
+    expect(result.current).toBe(false);
   });
 });

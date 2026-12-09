@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * A boolean that is false until `raise()` is called, then true for `ms`, then false again (the "Copied" label). A second
@@ -9,7 +9,8 @@ export function useFlag(ms: number): [boolean, () => void] {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const msRef = useRef(ms);
 
-  useEffect(() => {
+  // Layout effect, so a raise() called from a layout effect already sees this render's delay.
+  useLayoutEffect(() => {
     msRef.current = ms;
   });
 
