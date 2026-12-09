@@ -12,10 +12,10 @@ Conventions:
 
 ## Cross-cutting invariants (every flow)
 
-- Patient data lives in per-profile SQLCipher vaults through `ProfileDbSession`; never query it through the master `get_db()` (`src/backend/core/auth.py`, `src/backend/core/profile_database.py`).
-- Local-first: no network calls in product code paths. All LLM calls go through the `ModelRunner` facade (one named exception: the opt-in cloud runner, see Settings).
+- Patient data lives in per-profile SQLCipher vaults through `ProfileDbSession`; never query it through the master `get_db()`. `ProfileDbSession` is defined in `src/backend/core/auth.py`, `get_db()` in `src/backend/core/database.py`, and the vault lifecycle is in `src/backend/core/profile_database.py`.
+- Local-first: no network calls in product code paths. All LLM calls go through the `ModelRunner` facade. One named exception: the opt-in cloud runner in `src/backend/core/external_runner.py` (owner decision D12, see Settings), which licenses no other runner. `src/backend/modules/model_selector.py` still has a dormant `load_model` that imports `llama_cpp`; CLAUDE.md section 3 says B-5 removes it (D7) and that it licenses nothing.
 - Audit logging on every route that touches documents, observations or profile data (`src/backend/core/audit.py`).
-- Redaction before anything leaves (`src/backend/modules/redaction.py`). Exempt by owner decision D3: `GET /export/csv`, `GET /export/json` and backups.
+- Redaction before anything leaves (`src/backend/modules/redaction.py`). Owner decision D3 (CLAUDE.md, Hard invariants): only `GET /export/csv` and `GET /export/json` are exempt; no other export is exempt. The doctor summary goes to a third party and must be redacted at `strict`. The opt-in external runner applies `strict` on every call (D12); break-glass is the only bypass, and only with an audit record and a UI warning. Backups are a separate case: deliberately unredacted because a redacted backup cannot be restored (AGENT.md flow 4, see Backup to restore).
 - No medical advice: educational, grounded, cited (`src/backend/modules/interpret_safety.py`, `src/backend/modules/faithfulness.py`).
 - Test route behaviour through HTTP (`src/backend/tests/support/routes.py`), not by calling handlers as functions.
 
@@ -83,7 +83,7 @@ Conventions:
   - `src/backend/api/backup.py`: create, list, verify, download, restore, prune, and `GET`/`PUT` `/backup/schedule`.
   - Engine `src/backend/scripts/backup.py`; scheduler `src/backend/modules/backup_scheduler.py`, started from the lifespan in `src/backend/main.py`.
 - Invariants:
-  - Backups are deliberately unredacted: a redacted backup cannot be restored. With `GET /export/csv` and `GET /export/json` they are the only unredacted export-shaped paths (D3).
+  - Backups are deliberately unredacted: a redacted backup cannot be restored. Per AGENT.md flow 4, together with `GET /export/csv` and `GET /export/json` (D3) they are the only unredacted export-shaped paths.
   - Files live under `backups/{profile_id}/`; restore is profile-scoped: the vault and sealed keys come back verbatim and only this profile's master row is re-applied.
   - A closed vault is recorded as `skipped_locked`, not as success.
   - Backup routes write audit rows.
@@ -106,7 +106,7 @@ Conventions:
   - Per-profile database lifecycle: `src/backend/core/profile_database.py`.
 - Invariants (where they live: `src/backend/api/profiles.py`, `src/backend/core/security.py`):
   - Create issues a one-time recovery code that seals a second copy of the same DEK (`SEC-RECOV-001`); the code is shown once.
-  - `DELETE /profiles/{id}` is an ordered crypto-erase: sealed keys first (the commit point), then the vault sweep, then the backup sweep, then one master transaction that purges audit rows and writes an anonymized tombstone.
+  - `DELETE /profiles/{id}` (PROF-DEL-001) is an ordered crypto-erase. It re-authenticates with the password first (a session token alone is not enough; rate limited, wrong password gives 401 "Incorrect password"), then deletes the sealed key files (the commit point), sweeps the vault directory, sweeps `backups/{profile_id}/` and the profile's RL dataset exports (`rl_exports/profile_{id}/`), then purges the profile's audit rows, deletes the master row and writes one anonymized tombstone. Read the handler docstring in `src/backend/api/profiles.py` for the full order.
   - Deleting one profile must leave every other profile's vault, keys and backups untouched.
   - Auth endpoints are rate limited.
 - Tests:
@@ -126,7 +126,7 @@ Conventions:
 - Invariants:
   - Ollama is localhost-only; `OLLAMA_BASE_URL` must stay local.
   - The external cloud runner is opt-in and off by default; every call applies `strict` redaction. Break-glass is the only bypass, with an audit record and a UI warning (D12).
-  - Feature code must not import `llama_cpp` or call Ollama directly; use `ModelRunner`.
+  - Feature code must not import `llama_cpp` or call Ollama directly; use `ModelRunner` (the `model_selector.py` dormant import is a known leftover, see the cross-cutting section).
   - Provider switch and hardware detection must not block the event loop.
 - Tests:
   - e2e: `src/frontend/e2e/ui-settings.spec.ts`, `src/frontend/e2e/settings-smoke.spec.ts`.
