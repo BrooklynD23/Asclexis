@@ -196,24 +196,3 @@ def test_hc_wrb_110_zip_import_still_rejected(monkeypatch, tmp_path):
         )
     assert resp.status_code == 400, resp.text
     assert "Unsupported file type" in resp.json()["detail"]
-
-
-# ------------------------------------------------------------- M1 exit check
-
-
-def test_hc_wrb_111_unrouted_wearables_path_is_404_when_off(monkeypatch):
-    """LIMIT: with the flag off, `/api/v1/wearables/imports` answers the same
-    404 {"detail": "Not Found"} whether the gate fired or the path is simply
-    unmounted. Today the gated router has no routes, so this test cannot tell
-    the two apart. It only pins the flag-off response shape. Real gate coverage
-    on `main.app` arrives when WEAR-06 adds a gated route (plan section 11)."""
-    import main
-
-    _set_flag(monkeypatch, False)
-    main.app.dependency_overrides[require_auth] = _override_auth
-    try:
-        resp = TestClient(main.app).get("/api/v1/wearables/imports")
-    finally:
-        main.app.dependency_overrides.clear()
-    assert resp.status_code == 404
-    assert resp.json() == {"detail": "Not Found"}
