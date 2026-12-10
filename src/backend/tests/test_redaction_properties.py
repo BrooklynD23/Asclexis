@@ -26,41 +26,13 @@ import time
 from pathlib import Path
 
 import pytest
-from hypothesis import find, given, settings
+from hypothesis import example, find, given, settings
 from hypothesis import strategies as st
 from hypothesis.errors import NoSuchExample
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from modules.redaction import _RULES, RedactionEngine, RedactionResult
-
-# ---------------------------------------------------------------------------
-# KNOWN GAPS (escalated to owner 2026-12-08, not covered by these properties)
-#
-# Found by the safety review of AGU-PROP-REDACT on main. modules/redaction.py
-# is ask-first and was not edited, and no property above was weakened or
-# marked expected-to-fail. The generators do not include these shapes: a fix
-# needs an owner-approved row for the module. Exact strict-level behaviour:
-#
-#   1. Street word starting with Dr/Mr/Ms leaks part of an address:
-#        "lives at 4521 Oak Drexel Ave"
-#        -> "lives at 4521 Oak [NAME-REDACTED]"
-#      (name_context reads "Dr" inside "Drexel" as a title and takes
-#      "exel Ave" as a name, so the address rule never sees the street.)
-#      Minimal form a 5000-example non-derandomized run of HC-RPP-001 found:
-#        "1000 Mraa St\n" -> "1000 [NAME-REDACTED]\n" (house number left).
-#   2. Labelled name with an apostrophe passes unchanged:
-#        "Patient: Kate O'Brien"
-#        -> "Patient: Kate O'Brien"
-#   3. SSN without dashes is not matched:
-#        "SSN 123456789"
-#        -> "SSN 123456789"
-#   4. name_context eats a lab line across a newline:
-#        "Name: Jane Doe\nHemoglobin 13.5 g/dL (12.0-16.0)"
-#        -> "[NAME-REDACTED] 13.5 g/dL (12.0-16.0)"
-#      ("Patient: Jane Doe\n..." gives the same output.) The analyte name
-#      Hemoglobin is lost; the value and unit survive.
-# ---------------------------------------------------------------------------
 
 PROP_SETTINGS = dict(derandomize=True, database=None, max_examples=200, deadline=None)
 
@@ -233,7 +205,23 @@ def _check_no_seed_survives(redact, doc) -> None:
             assert piece not in out, (kind, piece, text, out)
 
 
+def _pinned(text, kind, secrets):
+    """A _phi_document-shaped tuple for a fixed input (rest = text minus secrets)."""
+    rest = text
+    for secret in sorted(secrets, key=len, reverse=True):
+        rest = rest.replace(secret, " ")
+    return text, kind, secrets, rest
+
+
+# The four strict-redaction gaps closed by REDACT-STRICT-GAPS (#709), pinned so
+# the derandomized seed can never mask them again. Gap 2 (apostrophe name) and
+# gap 3 (undashed SSN) are outside the generators, so only these examples cover
+# them. Gap 1 is inside the _street/_cap_word domain. Gap 4 is HC-RPP-003c.
 @settings(**PROP_SETTINGS)
+@example(doc=_pinned("lives at 4521 Oak Drexel Ave", "address", ("4521 Oak Drexel Ave", "4521 Oak")))
+@example(doc=_pinned("1000 Mraa St\n", "address", ("1000 Mraa St", "1000 Mraa")))
+@example(doc=_pinned("Patient: Kate O'Brien", "name", ("Kate", "O'Brien")))
+@example(doc=_pinned("SSN 123456789", "ssn", ("123456789",)))
 @given(doc=_phi_document())
 def test_hc_rpp_001_seeded_identifier_absent_after_strict(doc):
     _check_no_seed_survives(lambda t: _strict().redact(t).text, doc)
@@ -318,6 +306,30 @@ def test_hc_rpp_003b_single_lab_line_value_and_unit_tokens_kept(line):
     out = _strict().redact(line).text
     for tok in re.findall(r"\d+(?:\.\d+)?|[A-Za-z%/^0-9]+/[A-Za-z0-9]+|%", line):
         assert tok in out, (line, out)
+
+
+_NAME_LABELS = ["Name:", "Name", "Patient:", "Patient Name:", "Mr.", "Ms.", "Dr."]
+
+
+def _check_name_does_not_eat_next_line(redact, label, first, last, line) -> None:
+    out = redact(f"{label} {first} {last}\n{line}")
+    assert line in out, (label, first, last, line, out)
+    name_out = out.replace(line, "", 1)  # an analyte can share letters with a name
+    assert first not in name_out and last not in name_out, (label, first, last, out)
+
+
+@settings(**PROP_SETTINGS)
+@example(label="Name:", first="Jane", last="Doe", line="Hemoglobin 13.5 g/dL (12.0-16.0)")
+@example(label="Patient:", first="Jane", last="Doe", line="Hemoglobin 13.5 g/dL (12.0-16.0)")
+@given(
+    label=st.sampled_from(_NAME_LABELS),
+    first=_cap_word,
+    last=_cap_word,
+    line=_lab_line,
+)
+def test_hc_rpp_003c_labelled_name_does_not_eat_following_lab_line(label, first, last, line):
+    """A redacted name label+name must not swallow the lab line on the next line."""
+    _check_name_does_not_eat_next_line(lambda t: _strict().redact(t).text, label, first, last, line)
 
 
 # ---------------------------------------------------------------------------
