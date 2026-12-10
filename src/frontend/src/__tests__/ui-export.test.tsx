@@ -438,7 +438,7 @@ describe('HC-UIEXP-001: Full Preview opens a Sheet with the summary', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Full summary preview' });
     expect(within(dialog).getByText('Health Summary Report')).toBeInTheDocument();
     expect(within(dialog).getByText('All time')).toBeInTheDocument();
-    expect(within(dialog).getByText(/1 abnormal/)).toBeInTheDocument();
+    expect(within(dialog).getByText("1 outside the report's range")).toBeInTheDocument();
     expect(within(dialog).getByText('Hemoglobin A1c: 6.5% (H)')).toBeInTheDocument();
     expect(within(dialog).getByText('Glucose: 95.0 mg/dL (normal)')).toBeInTheDocument();
     expect(within(dialog).getByText(/This is not medical advice/)).toBeInTheDocument();

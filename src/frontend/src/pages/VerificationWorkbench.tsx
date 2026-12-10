@@ -277,16 +277,9 @@ const ObservationRow = memo(function ObservationRow({
               // The sheet toasts for itself and keeps focus, so this holds the row and nothing else.
               onVerified={(saved) => onVerified(observation, saved, index, filterKey)}
               trigger={
-                <button
-                  type="button"
-                  className={cn(
-                    'inline-flex h-11 items-center rounded-sm px-1 text-sm font-medium text-accent',
-                    'underline underline-offset-4 hover:text-accent-hover transition-colors',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2'
-                  )}
-                >
+                <Button type="button" variant="link" className="h-11 rounded-sm px-1">
                   Show source
-                </button>
+                </Button>
               }
             />
           </span>
@@ -863,7 +856,7 @@ export function VerificationWorkbench() {
         <div className="space-y-6">
           <div>
             <h1 className="font-display text-2xl font-semibold text-ink tracking-tight">
-              Verification Workbench
+              Review values
             </h1>
             <p className="text-ink-secondary mt-1">
               {selectedDocument?.source
@@ -907,7 +900,7 @@ export function VerificationWorkbench() {
         <div className="space-y-6">
           <div>
             <h1 className="font-display text-2xl font-semibold text-ink tracking-tight">
-              Verification Workbench
+              Review values
             </h1>
             <p className="text-ink-secondary mt-1">
               Review and correct extracted values from your documents
@@ -956,7 +949,7 @@ export function VerificationWorkbench() {
       <div className="space-y-6">
         <div>
           <h1 className="font-display text-2xl font-semibold text-ink tracking-tight">
-            Verification Workbench
+            Review values
           </h1>
           <p className="text-ink-secondary mt-1">
             Review and correct extracted values from your documents
@@ -973,7 +966,7 @@ export function VerificationWorkbench() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold text-ink tracking-tight">
-            Verification Workbench
+            Review values
           </h1>
           <p className="text-ink-secondary mt-1">
             Review and correct extracted values from your documents

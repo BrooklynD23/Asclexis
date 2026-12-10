@@ -49,7 +49,7 @@ test.describe('RAG Assistant Feature', () => {
     await openAuthenticatedPage(page, request, '/explain');
 
     // Wait for the page to load
-    await expect(page.getByText(/explain assistant|ask about your results/i)).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible({
       timeout: 10000,
     });
 
@@ -75,7 +75,7 @@ test.describe('RAG Assistant Feature', () => {
     await openAuthenticatedPage(page, request, '/explain');
 
     // Wait for the page to load
-    await expect(page.getByText(/explain assistant|ask about your results/i)).toBeVisible({
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible({
       timeout: 10000,
     });
 
@@ -99,7 +99,7 @@ test.describe('RAG Assistant Feature', () => {
     await openAuthenticatedPage(page, request, '/explain');
 
     // Wait for page load
-    await expect(page.getByText(/explain assistant/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible({ timeout: 10000 });
 
     // Find a suggested question
     const suggestedQuestion = page.getByRole('button', {
@@ -118,7 +118,7 @@ test.describe('RAG Assistant Feature', () => {
     await openAuthenticatedPage(page, request, '/explain');
 
     // Wait for page load
-    await expect(page.getByText(/explain assistant/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible({ timeout: 10000 });
 
     // Should show the important disclaimer
     await expect(page.getByText(/does not provide medical advice/i)).toBeVisible();
@@ -145,7 +145,7 @@ test.describe('RAG Assistant Feature', () => {
     await seedAuthenticatedSession(page, request);
     await page.goto('/explain');
 
-    await expect(page.getByText(/explain assistant/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible({ timeout: 10000 });
 
     const categoryFilter = page.getByRole('combobox', { name: 'Document Category' });
     await expect(categoryFilter).toBeVisible();
@@ -210,7 +210,7 @@ test.describe('Assistant UI Components', () => {
   test('Shows loading state while sending message', async ({ page, request }) => {
     await openAuthenticatedPage(page, request, '/explain');
 
-    await expect(page.getByText(/explain assistant/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible({ timeout: 10000 });
 
     // Type a message
     const input = page.getByPlaceholder(/ask about your results/i);
@@ -226,7 +226,7 @@ test.describe('Assistant UI Components', () => {
   test('Displays user message after sending', async ({ page, request }) => {
     await openAuthenticatedPage(page, request, '/explain');
 
-    await expect(page.getByText(/explain assistant/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible({ timeout: 10000 });
 
     const testQuestion = 'What is my glucose reading?';
 
@@ -242,7 +242,7 @@ test.describe('Assistant UI Components', () => {
   test('Input clears after sending message', async ({ page, request }) => {
     await openAuthenticatedPage(page, request, '/explain');
 
-    await expect(page.getByText(/explain assistant/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible({ timeout: 10000 });
 
     const input = page.getByPlaceholder(/ask about your results/i);
     await input.fill('Test question');
@@ -255,7 +255,7 @@ test.describe('Assistant UI Components', () => {
   test('Empty input disables send button', async ({ page, request }) => {
     await openAuthenticatedPage(page, request, '/explain');
 
-    await expect(page.getByText(/explain assistant/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible({ timeout: 10000 });
 
     // Find send button (last button with svg icon)
     const sendButton = page.getByRole('button', { name: 'Send question' });

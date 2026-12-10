@@ -56,7 +56,7 @@ const QUESTIONS_NOTE_ID = 'export-questions-note';
 
 const visitPrepSectionDefaults = [
   { id: 'medications', label: 'Current medications', included: true },
-  { id: 'labs', label: 'Recent abnormal verified labs', included: true },
+  { id: 'labs', label: "Recent verified labs outside the report's range", included: true },
   { id: 'visits', label: 'Recent visits & diagnoses', included: true },
   { id: 'tasks', label: 'Open follow-up items', included: true },
   { id: 'questions', label: 'Questions for your provider', included: true },
@@ -116,12 +116,12 @@ function SummaryBody({
           {summary.abnormal_count > 0 ? (
             <>
               <span className="text-status-attention font-medium">
-                {summary.abnormal_count} abnormal
-              </span>{' '}
-              value{summary.abnormal_count !== 1 ? 's' : ''} found.
+                {summary.abnormal_count} outside the report&apos;s range
+              </span>
+              .
             </>
           ) : (
-            'All values within reference ranges.'
+            "No values were flagged as outside the report's range."
           )}
         </p>
       </section>
@@ -387,7 +387,7 @@ export function ExportPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-semibold text-ink tracking-tight">
-            Export Summary
+            Doctor summary
           </h1>
           <p className="text-ink-secondary mt-1">
             Generate a clinician-ready summary of your results
@@ -550,7 +550,7 @@ export function ExportPage() {
             <CardContent className="p-6 space-y-4">
               <p className="text-sm text-ink-secondary">
                 One packet for your next appointment: your reason for the
-                visit, current medications, recent abnormal verified labs,
+                visit, current medications, recent verified labs outside the report&apos;s range,
                 open follow-up items, and questions for your provider.
                 Unverified data is excluded, and personal identifiers are
                 redacted before download.
@@ -838,14 +838,14 @@ export function ExportPage() {
             </CardHeader>
             <CardContent className="space-y-2">
               {(['text', 'html', 'pdf'] as ExportFormat[]).map((fmt) => (
-                <button
+                <Button
                   key={fmt}
+                  variant="ghost"
                   onClick={() => setExportFormat(fmt)}
                   className={cn(
-                    'w-full flex items-center justify-between px-3 py-3 rounded-xl',
-                    'transition-colors duration-200',
+                    'w-full justify-between px-3 py-3',
                     exportFormat === fmt
-                      ? 'bg-accent-subtle'
+                      ? 'bg-accent-subtle hover:bg-accent-subtle'
                       : 'bg-surface-muted hover:bg-surface-sunken'
                   )}
                 >
@@ -869,7 +869,7 @@ export function ExportPage() {
                       <div className="w-2 h-2 rounded-full bg-[var(--on-accent)]" />
                     )}
                   </div>
-                </button>
+                </Button>
               ))}
             </CardContent>
           </Card>
@@ -922,8 +922,8 @@ export function ExportPage() {
                     </p>
                     <p className="text-xs text-ink-secondary leading-relaxed">
                       {lowConfidenceCount} observation{lowConfidenceCount !== 1 ? 's have' : ' has'} lower
-                      extraction confidence (&lt; 80%). Review these in the
-                      Verification Workbench before sharing with your clinician.
+                      extraction confidence (&lt; 80%). Review these on the
+                      Review values page before sharing with your clinician.
                     </p>
                   </div>
                 </div>
