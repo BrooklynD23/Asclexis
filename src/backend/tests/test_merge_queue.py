@@ -11,6 +11,7 @@ HC-MQ-006  fail closed: gh error, unparsable output, missing field and unknown c
 HC-MQ-007  the script never names the queue file path literally
 HC-MQ-040  file list comes from the pulls files API (paginated); renames are classified by both names
 HC-MQ-043  a merge is recorded only after gh confirms state MERGED at the pinned head
+HC-MQ-050  Codex second review (eight inputs that merged and must refuse), see the last section
 HC-MQ-045  gate files, ask-first files, row ask-first and owner-merge cells, WIN-WAIVE boundaries
 """
 
@@ -464,8 +465,8 @@ def test_hc_mq_015b_only_an_exact_first_line_passes(tmp_path, body):
     assert r.merge_calls() == [] and "verdict-not-approve" in codes(recs[-1]), body
 
 
-def test_hc_mq_015b2_trailing_whitespace_and_crlf_are_fine(tmp_path):
-    rc, recs, r = run(tmp_path, ok_runner(comment=comment(body=f"VERDICT: APPROVE {SHA}  \r\nbody")))
+def test_hc_mq_015b2_first_line_with_a_trailing_lf_only_is_fine(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(comment=comment(body=f"VERDICT: APPROVE {SHA}\nbody")))
     assert rc == 0 and len(r.merge_calls()) == 1
 
 
@@ -560,9 +561,10 @@ def test_hc_mq_017c_wrong_base(tmp_path, base):
 
 # ---- BATCH ---------------------------------------------------------------------------------------
 
-def test_hc_mq_018_batch_md_only_with_verdict_merges(tmp_path):
+def test_hc_mq_018_batch_md_only_with_verdict_is_human_merge(tmp_path):
+    """L0 ruling: every BATCH PR is an owner-answer batch and the owner merges it."""
     rc, recs, r = run(tmp_path, ok_runner(pr("pr_batch_md.json")))
-    assert rc == 0 and r.merge_calls() == [["gh", "pr", "merge", str(PR), "--merge", "--match-head-commit", SHA]]
+    assert rc != 0 and r.merge_calls() == [] and "batch-human" in codes(recs[-1])
 
 
 def test_hc_mq_018a_batch_md_only_without_verdict_is_refused(tmp_path):
@@ -575,7 +577,7 @@ def test_hc_mq_018b_batch_with_non_md_file_refused_even_with_a_verdict(tmp_path)
     d = pr("pr_batch_md.json")
     d["files"].append({"filename": "scripts/helper.py", "status": "added", "additions": 3, "deletions": 0})
     rc, recs, r = run(tmp_path, ok_runner(d))
-    assert r.merge_calls() == [] and "no-queue-row" in codes(recs[-1])
+    assert r.merge_calls() == [] and "batch-human" in codes(recs[-1])
 
 
 OWNER_FILE = "docs/capstone-report/owner-decisions-2026-09-27.md"
@@ -591,11 +593,11 @@ def test_hc_mq_018e_batch_touching_owner_decisions_is_refused(tmp_path, capsys):
     assert "OWNER-ROWS-HUMAN" in capsys.readouterr().out
 
 
-def test_hc_mq_018f_batch_touching_only_queue_md_still_merges(tmp_path):
+def test_hc_mq_018f_batch_touching_only_queue_md_is_human_merge(tmp_path):
     d = pr("pr_batch_md.json")
     d["files"] = [{"filename": "docs/plans/2026-10-15-build-program/queue.md", "status": "modified", "additions": 1, "deletions": 0}]
     rc, recs, r = run(tmp_path, ok_runner(d))
-    assert rc == 0 and len(r.merge_calls()) == 1
+    assert r.merge_calls() == [] and "batch-human" in codes(recs[-1])
 
 
 def test_hc_mq_018g_row_pr_touching_owner_decisions_is_refused(tmp_path):
@@ -1138,7 +1140,7 @@ def test_hc_mq_041c_rename_of_md_file_to_non_md_is_not_md_only(tmp_path):
     d = with_api_files([api_file("docs/x.md", "renamed", prev="docs/y.md"),
                         api_file("docs/z.md", "renamed", prev="scripts/z.py")], title="docs: BATCH-1299Z answers")
     rc, recs, r = run(tmp_path, ok_runner(d))
-    assert r.merge_calls() == [] and "no-queue-row" in codes(recs[-1])
+    assert r.merge_calls() == [] and "batch-human" in codes(recs[-1])
 
 
 @pytest.mark.parametrize("status", ["added", "modified", "removed", "changed"])
@@ -1247,16 +1249,12 @@ def test_hc_mq_043e_unconfirmed_entry_is_not_retried_in_the_loop(tmp_path):
         ".claude/skills/tdd/SKILL.md",
         ".claude/agents/nested/x.md",
         ".claude/agents/x.json",
+        ".claude/agents/row-builder.md",
     ],
 )
 def test_hc_mq_045_more_gate_files(tmp_path, path):
     rc, recs, r = run(tmp_path, ok_runner(with_files(files=[path])))
     assert r.merge_calls() == [] and "gate-change" in codes(recs[-1])
-
-
-def test_hc_mq_045b_agent_definition_markdown_is_not_a_gate_file(tmp_path):
-    rc, recs, r = run(tmp_path, ok_runner(with_files(files=[".claude/agents/row-builder.md"])))
-    assert "gate-change" not in codes(recs[-1])
 
 
 @pytest.mark.parametrize("path", ["src/backend/core/vault_conversion.py", "src/backend/api/profiles.py"])
@@ -1315,3 +1313,100 @@ def test_hc_mq_025_script_does_not_name_the_queue_file_path():
 def test_hc_mq_026_reuses_the_queue_drift_parser():
     text = SCRIPT_PATH.read_text(encoding="utf-8")
     assert re.search(r"from queue_drift import parse", text)
+
+
+# ---- HC-MQ-050: Codex second review, eight fail-closed findings ----------------------------------
+
+def test_hc_mq_050_row_flipped_by_an_earlier_merge_is_re_read(tmp_path):
+    """Finding 1: the queue is re-read from origin/main after every merge, before the next decision."""
+    flipped = (FIX / "queue_table.txt").read_text(encoding="utf-8").replace(
+        "| ROW-READY-ONE | E | HARNESS | none | none | none | `scripts/x.py` | 2 | claude | **READY** (BATCH-1) |",
+        "| ROW-READY-ONE | E | HARNESS | none | none | none | `scripts/x.py` | 2 | claude | **in flight** (#102) |")
+    assert "in flight** (#102)" in flipped
+
+    class Flips(FakeRunner):
+        def __call__(self, argv):
+            out = super().__call__(argv)
+            if argv[:3] == ["gh", "pr", "merge"] and argv[3] == "101":
+                self.queue_text = flipped  # what origin/main shows once PR #101 has landed
+            return out
+
+    runner = Flips(prs={101: pr(title="feat: ROW-READY-TWO"), 102: pr(title="feat: ROW-READY-ONE")},
+                   comments={4001: fx("comment_approve.json"),
+                             4002: comment(issue_url="https://api.github.com/repos/acme/asclexis/issues/102")})
+    entries = [entry(), entry(102, SHA, "https://github.com/acme/asclexis/pull/102#issuecomment-4002")]
+    rc, recs, r = run(tmp_path, runner, entries, "--once")
+    assert [c[3] for c in r.merge_calls()] == ["101"]
+    assert recs[-1]["pr"] == 102 and "row-not-ready" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("header", ["| id | status |", "| id | owner gates | gates | status |", "| id | owner gates | status |",
+                                    "| id | ask-first | status |"])
+def test_hc_mq_051_missing_safety_columns_refuse(tmp_path, header):
+    """Finding 2: a queue table without ask-first or owner gates must not default to safe."""
+    cols = header.count("|") - 1
+    q = f"## T\n\n{header}\n|{'---|' * cols}\n| ROW-BARE |" + " x |" * (cols - 2) + " **READY** |\n"
+    rc, recs, r = run(tmp_path, ok_runner(pr(title="feat: ROW-BARE"), queue_text=q))
+    assert r.merge_calls() == [] and "row-incomplete" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("title", ["docs: BATCH-DOES-NOT-EXIST answers", "docs: ROW-READY-ONE BATCH-1209A"])
+def test_hc_mq_052_every_batch_pr_is_human_merge(tmp_path, title):
+    """Finding 3: BATCH PRs are owner-answer batches; no queue row or verdict makes them agent-mergeable."""
+    d = with_files(files=["docs/x.md"], title=title)
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert r.merge_calls() == [] and "batch-human" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("path", [".claude/agents/row-builder.md", ".claude/agents/x.md", ".claude/CLAUDE.md"])
+def test_hc_mq_053_every_claude_dir_change_is_human_merge(tmp_path, path):
+    """Finding 4: no exemption for .claude/agents/*.md."""
+    rc, recs, r = run(tmp_path, ok_runner(with_files(files=[path])))
+    assert r.merge_calls() == [] and "gate-change" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("old,new", [("src/backend/modules/big.py", "src/backend/tests/test_big.py"),
+                                     ("src/backend/tests/test_big.py", "src/backend/modules/big.py")])
+def test_hc_mq_054_rename_between_test_and_non_test_counts_as_non_test(tmp_path, old, new):
+    """Finding 5: a rename must not hide 801 deleted lines behind a tests/ destination."""
+    d = with_api_files([api_file(new, "renamed", prev=old, add=0, dele=801)])
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert r.merge_calls() == [] and "giant" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("gates", ["WIN-CHECK-WEEKLY", "win-check-weekly", "owner runs WIN-TEST-BUNDLE first", "WIN-WAIVE-7777"])
+def test_hc_mq_055_win_id_without_a_matching_waiver_refuses(tmp_path, gates):
+    """Finding 6: the Windows gate is keyed on WIN- ids too, not only the word 'windows'."""
+    q = (FIX / "queue_table.txt").read_text(encoding="utf-8").replace(
+        "| ROW-WIN-FAKE |", f"| ROW-WIN-ID | E | HARNESS | none | {gates} | none | `s` | 1 | claude | **READY** |\n| ROW-WIN-FAKE |")
+    rc, recs, r = run(tmp_path, ok_runner(pr(title="feat: ROW-WIN-ID"), queue_text=q))
+    assert r.merge_calls() == [] and "windows-gate" in codes(recs[-1])
+
+
+def test_hc_mq_055b_win_id_with_a_real_waiver_merges(tmp_path):
+    q = (FIX / "queue_table.txt").read_text(encoding="utf-8").replace(
+        "| ROW-WIN-FAKE |", "| ROW-WIN-ID | E | HARNESS | none | WIN-CHECK-WEEKLY; WIN-WAIVE-9001 | none | `s` | 1 | claude | **READY** |\n| ROW-WIN-FAKE |")
+    rc, recs, r = run(tmp_path, ok_runner(pr(title="feat: ROW-WIN-ID"), queue_text=q))
+    assert rc == 0 and len(r.merge_calls()) == 1
+
+
+@pytest.mark.parametrize("tail", [" ", "  ", "\t", "\r", "\r\nbody", "\u00a0", "\u2028body", "\x0cbody"])
+def test_hc_mq_056_verdict_first_line_must_be_exact(tmp_path, tail):
+    """Finding 7: no trailing whitespace of any kind, and a trailing CR is refused."""
+    rc, recs, r = run(tmp_path, ok_runner(comment=comment(body=f"VERDICT: APPROVE {SHA}{tail}")))
+    assert r.merge_calls() == [] and "verdict-not-approve" in codes(recs[-1]), repr(tail)
+
+
+@pytest.mark.parametrize("stamp", ["yesterday", "", "2026-12-09", "not-a-date", 1765274400, True, ["2026-12-09T10:00:00Z"]])
+def test_hc_mq_057_malformed_equal_timestamps_are_not_unedited(tmp_path, stamp):
+    """Finding 8a: equal but unparseable created_at/updated_at must not count as 'never edited'."""
+    rc, recs, r = run(tmp_path, ok_runner(comment=comment(created_at=stamp, updated_at=stamp)))
+    assert r.merge_calls() == [] and "verdict-edited" in codes(recs[-1]), repr(stamp)
+
+
+@pytest.mark.parametrize("add,dele", [(1000, -1000), (-5, 5), (-1, 0), (0, -1), (801, True), (1.5, 0), ("3", 0)])
+def test_hc_mq_058_malformed_line_counts_refuse(tmp_path, add, dele):
+    """Finding 8b: negative or non-int additions/deletions must not cancel out or slip under the giant bound."""
+    d = with_api_files([api_file("src/backend/modules/x.py", add=add, dele=dele)])
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])

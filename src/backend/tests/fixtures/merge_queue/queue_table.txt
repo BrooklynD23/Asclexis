@@ -23,10 +23,10 @@
 
 ## Second table with a plain gates column
 
-| id | gates | status |
-|---|---|---|
-| ROW-GATES-COL | Windows run by the owner | **READY** |
-| ROW-GATES-COL-OK | Windows run; WIN-WAIVE-9001 | **READY** |
+| id | owner gates | gates | ask-first | status |
+|---|---|---|---|---|
+| ROW-GATES-COL | none | Windows run by the owner | none | **READY** |
+| ROW-GATES-COL-OK | none | Windows run; WIN-WAIVE-9001 | none | **READY** |
 
 ## Duplicate id
 
