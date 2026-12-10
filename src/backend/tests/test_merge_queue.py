@@ -595,7 +595,7 @@ def test_hc_mq_018e_batch_touching_owner_decisions_is_refused(tmp_path, capsys):
 
 def test_hc_mq_018f_batch_touching_only_queue_md_is_human_merge(tmp_path):
     d = pr("pr_batch_md.json")
-    d["files"] = [{"filename": "docs/plans/2026-10-15-build-program/queue.md", "status": "modified", "additions": 1, "deletions": 0}]
+    d["files"] = [{"filename": QUEUE_PATH, "status": "modified", "additions": 1, "deletions": 0}]
     rc, recs, r = run(tmp_path, ok_runner(d))
     assert r.merge_calls() == [] and "batch-human" in codes(recs[-1])
 
