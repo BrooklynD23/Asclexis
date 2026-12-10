@@ -12,7 +12,7 @@ export function Skeleton({
   return (
     <div
       className={cn(
-        'animate-pulse bg-black/5 dark:bg-white/5',
+        'animate-pulse bg-tint/5',
         variant === 'text' && 'h-4 w-full rounded-sm',
         variant === 'circular' && 'h-10 w-10 rounded-full',
         variant === 'rectangular' && 'rounded-xl',
@@ -30,7 +30,7 @@ export function ListSkeleton({ count = 3 }: { count?: number }) {
       {Array.from({ length: count }).map((_, i) => (
         <div
           key={i}
-          className="h-20 w-full rounded-xl border border-black/6 bg-surface-muted animate-pulse"
+          className="h-20 w-full rounded-xl border border-tint/6 bg-surface-muted animate-pulse"
         />
       ))}
     </div>

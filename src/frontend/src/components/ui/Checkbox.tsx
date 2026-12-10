@@ -15,7 +15,7 @@ const Checkbox = forwardRef<
   <CheckboxPrimitive.Root
     ref={ref}
     className={cn(
-      'flex h-6 w-6 shrink-0 items-center justify-center rounded-md border bg-white',
+      'flex h-6 w-6 shrink-0 items-center justify-center rounded-md border bg-surface-elevated',
       'border-[var(--line-strong)]',
       'data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=checked]:text-[var(--on-accent)]',
       'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:border-accent',

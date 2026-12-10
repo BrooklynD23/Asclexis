@@ -6,7 +6,13 @@ Owner decision SAFE-CHAT (2026-10-04).
 
 HC-SAFECHAT-001/002/004 drive POST /assistant/chat over HTTP through
 tests/support/routes.py::route_client with a real in-memory profile DB and the
-real RAGModule.validate_response; only retrieval and generation are stubbed.
+real RAGModule.validate_response (citation and prohibited-pattern checks).
+Three things are replaced: retrieval (`retrieve_context`), generation
+(`_generate_with_runner`) and `_run_verification_pipeline`, a MagicMock that
+returns fixed VerificationMetadata, so claim extraction, the verifier and the
+faithfulness scorer do NOT run here. The strict-safety gate is not patched: the
+profile DB has no settings row, so it reads OFF. The same outcomes with the
+real verification pipeline are in tests/test_safe_real_verification.py.
 """
 
 from __future__ import annotations

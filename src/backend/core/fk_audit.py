@@ -22,6 +22,7 @@ class FkCheck:
     scope: str = "profile"  # "master" | "profile"
     enforced: bool = True  # False = logical relation, no DB constraint
     where: Optional[str] = None  # extra child-side predicate (polymorphic)
+    child_key: str = "id"  # column that names an orphan row (a composite-key table has no id)
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,9 @@ PROFILE_CHECKS: list[FkCheck] = [
     FkCheck("P16", "care_plan_task", "source_document_id", "documents"),
     FkCheck("P17", "care_plan_task", "source_entity_id", "document_entity"),
     FkCheck("P18", "earned_badge", "badge_id", "badge_definition"),
+    FkCheck("P19", "wearable_daily_metrics", "import_id", "wearable_imports"),
+    FkCheck("P20", "wearable_metric_reviews", "import_id", "wearable_imports",
+            child_key="import_id"),
 ]
 
 # No DB constraint exists for these; a hit is a data smell, never a migration target.
@@ -78,10 +82,10 @@ def orphan_sql(c: FkCheck) -> str:
     """SELECT of orphan child ids. Identifiers come from the constant tables above."""
     extra = f" AND c.{c.where}" if c.where else ""
     return (
-        f"SELECT c.id FROM {c.child_table} c "
+        f"SELECT c.{c.child_key} FROM {c.child_table} c "
         f"LEFT JOIN {c.parent_table} p ON c.{c.child_column} = p.{c.parent_column} "
         f"WHERE c.{c.child_column} IS NOT NULL AND p.{c.parent_column} IS NULL{extra} "
-        f"ORDER BY c.id"
+        f"ORDER BY c.{c.child_key}"
     )
 
 

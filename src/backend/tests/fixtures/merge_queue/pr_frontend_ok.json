@@ -1,0 +1,96 @@
+{
+  "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "mergeStateStatus": "CLEAN",
+  "isDraft": false,
+  "title": "feat(ui): ROW-READY-ONE panel",
+  "additions": 60,
+  "deletions": 5,
+  "files": [
+    {
+      "filename": "src/frontend/src/pages/Panel.tsx",
+      "status": "modified",
+      "additions": 60,
+      "deletions": 5
+    }
+  ],
+  "statusCheckRollup": [
+    {
+      "__typename": "CheckRun",
+      "name": "Change Scope",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Documentation Lint",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Backend Tests",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SKIPPED"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Frontend Tests",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Security Scan",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Agent Eval Gate",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "E2E Shard 1/4",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "E2E Shard 2/4",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "E2E Shard 3/4",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "E2E Shard 4/4",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "E2E Smoke Tests",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    }
+  ],
+  "baseRefName": "main"
+}

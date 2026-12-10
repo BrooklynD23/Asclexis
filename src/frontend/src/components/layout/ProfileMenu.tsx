@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { User } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Popover } from '@/components/ui/Popover';
 import { useLockProfile } from '@/services/profiles';
@@ -72,14 +73,15 @@ export function ProfileMenu() {
         >
           About
         </Link>
-        <button
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => void lockNow()}
           disabled={!profileId || lock.isPending}
-          className="flex min-h-target w-full items-center rounded-lg px-3 text-left text-sm font-medium text-ink hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full justify-start rounded-lg px-3 py-0 text-left text-ink hover:bg-surface-muted"
         >
           Lock now
-        </button>
+        </Button>
       </div>
     </Popover>
   );

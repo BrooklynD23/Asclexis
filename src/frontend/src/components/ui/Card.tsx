@@ -7,7 +7,7 @@ import { cn } from '@/utils/cn';
 const cardVariants = cva('rounded-2xl bg-surface-elevated', {
   variants: {
     variant: {
-      plain: 'border border-black/4',
+      plain: 'border border-tint/4',
       interactive: [
         'shadow-card transition-[translate] duration-[var(--dur-hover)] ease-[var(--ease-out)]',
         'hover:-translate-y-0.5 hover:shadow-elevated motion-reduce:hover:translate-y-0',

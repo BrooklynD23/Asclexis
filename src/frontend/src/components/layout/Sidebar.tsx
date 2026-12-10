@@ -91,7 +91,7 @@ export function Sidebar() {
                       aria-current={active ? 'page' : undefined}
                       className={cn(
                         ITEM,
-                        active ? 'text-accent' : 'text-ink-secondary hover:bg-black/3 hover:text-ink'
+                        active ? 'text-accent' : 'text-ink-secondary hover:bg-tint/3 hover:text-ink'
                       )}
                     >
                       <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />

@@ -39,7 +39,7 @@ test.describe('UI routes verification', () => {
   }) => {
     await openAuthenticatedPage(page, request, '/explain');
 
-    await expect(page.getByText(/explain assistant/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Ask' })).toBeVisible({ timeout: 15_000 });
 
     // Let the most-recent-session restore (ExplainAssistant, ASSIST-HIST-001)
     // finish first, so `before` is not taken ahead of restored turns.

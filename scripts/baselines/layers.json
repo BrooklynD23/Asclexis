@@ -1,0 +1,347 @@
+{
+  "description": "Today's backend layering violations (see tests/test_layer_boundaries.py). The allowlist only shrinks: never add an entry, fix the import instead.",
+  "entries": [
+    {
+      "importer": "api.backup",
+      "imported": "api.export",
+      "name": "purge_profile_exports",
+      "kind": "api"
+    },
+    {
+      "importer": "api.care_tasks",
+      "imported": "api.documents",
+      "name": "validate_uuid",
+      "kind": "api"
+    },
+    {
+      "importer": "api.care_tasks",
+      "imported": "api.documents",
+      "name": "verify_document_access",
+      "kind": "api"
+    },
+    {
+      "importer": "api.documents",
+      "imported": "api.observations",
+      "name": "_NORMAL_FLAGS",
+      "kind": "api"
+    },
+    {
+      "importer": "api.documents",
+      "imported": "api.observations",
+      "name": "observation_range_status",
+      "kind": "api"
+    },
+    {
+      "importer": "api.documents",
+      "imported": "api.observations",
+      "name": "status_is_abnormal",
+      "kind": "api"
+    },
+    {
+      "importer": "api.export",
+      "imported": "api.documents",
+      "name": "purge_page_images",
+      "kind": "api"
+    },
+    {
+      "importer": "api.interpretations",
+      "imported": "api.assistant",
+      "name": "get_rag_module",
+      "kind": "api"
+    },
+    {
+      "importer": "api.interpretations",
+      "imported": "api.assistant",
+      "name": "get_strict_rag_module",
+      "kind": "api"
+    },
+    {
+      "importer": "api.interpretations",
+      "imported": "api.assistant",
+      "name": "is_strict_safety_mode",
+      "kind": "api"
+    },
+    {
+      "importer": "api.interpretations",
+      "imported": "api.observations",
+      "name": "PANEL_DEFINITIONS",
+      "kind": "api"
+    },
+    {
+      "importer": "api.med_reconcile",
+      "imported": "api.documents",
+      "name": "validate_uuid",
+      "kind": "api"
+    },
+    {
+      "importer": "api.med_reconcile",
+      "imported": "api.documents",
+      "name": "verify_document_access",
+      "kind": "api"
+    },
+    {
+      "importer": "api.pinboards",
+      "imported": "api.documents",
+      "name": "validate_uuid",
+      "kind": "api"
+    },
+    {
+      "importer": "api.pinboards",
+      "imported": "api.documents",
+      "name": "verify_document_access",
+      "kind": "api"
+    },
+    {
+      "importer": "api.pinboards",
+      "imported": "api.export",
+      "name": "_compute_trends",
+      "kind": "api"
+    },
+    {
+      "importer": "api.pinboards",
+      "imported": "api.export",
+      "name": "_packet_store",
+      "kind": "api"
+    },
+    {
+      "importer": "api.pinboards",
+      "imported": "api.export",
+      "name": "_save_artifact",
+      "kind": "api"
+    },
+    {
+      "importer": "api.pinboards",
+      "imported": "api.export",
+      "name": "_session_exp",
+      "kind": "api"
+    },
+    {
+      "importer": "api.profiles",
+      "imported": "api.export",
+      "name": "purge_profile_exports",
+      "kind": "api"
+    },
+    {
+      "importer": "api.profiles",
+      "imported": "api.feedback",
+      "name": "_DEFAULT_EXPORT_DIR",
+      "kind": "api"
+    },
+    {
+      "importer": "core.auth",
+      "imported": "modules.notification_scheduler",
+      "name": "get_notification_scheduler",
+      "kind": "layer"
+    },
+    {
+      "importer": "core.auth",
+      "imported": "modules.notification_scheduler",
+      "name": "profile_session_factory",
+      "kind": "layer"
+    },
+    {
+      "importer": "core.config",
+      "imported": "modules.extract",
+      "name": "rapidocr_ready",
+      "kind": "layer"
+    },
+    {
+      "importer": "core.config",
+      "imported": "modules.redaction",
+      "name": "VALID_POLICY_LEVELS",
+      "kind": "layer"
+    },
+    {
+      "importer": "core.document_crypto",
+      "imported": "modules.ingest",
+      "name": "IngestModule",
+      "kind": "layer"
+    },
+    {
+      "importer": "core.external_runner",
+      "imported": "modules.redaction",
+      "name": "RedactionEngine",
+      "kind": "layer"
+    },
+    {
+      "importer": "core.external_runner",
+      "imported": "modules.redaction",
+      "name": "VALID_POLICY_LEVELS",
+      "kind": "layer"
+    },
+    {
+      "importer": "core.llm.llama_cpp_provider",
+      "imported": "modules.model_integrity",
+      "name": "manifest_key_for_file",
+      "kind": "layer"
+    },
+    {
+      "importer": "core.llm.llama_cpp_provider",
+      "imported": "modules.model_integrity",
+      "name": "verify_and_log",
+      "kind": "layer"
+    },
+    {
+      "importer": "core.model_runner",
+      "imported": "modules.model_selector",
+      "name": "get_model_selector",
+      "kind": "layer"
+    },
+    {
+      "importer": "modules.agent.nodes.draft",
+      "imported": "api.observations",
+      "name": "observation_range_status",
+      "kind": "layer"
+    },
+    {
+      "importer": "modules.interpret",
+      "imported": "api.observations",
+      "name": "PANEL_DEFINITIONS",
+      "kind": "layer"
+    },
+    {
+      "importer": "modules.interpret",
+      "imported": "api.observations",
+      "name": "observation_range_status",
+      "kind": "layer"
+    },
+    {
+      "importer": "modules.interpret",
+      "imported": "api.observations",
+      "name": "status_is_abnormal",
+      "kind": "layer"
+    },
+    {
+      "importer": "modules.rag",
+      "imported": "api.observations",
+      "name": "observation_range_status",
+      "kind": "layer"
+    },
+    {
+      "importer": "api.assistant",
+      "imported": "modules.agent.nodes.plan",
+      "name": "_detect_care_task_intent",
+      "kind": "private"
+    },
+    {
+      "importer": "api.assistant",
+      "imported": "modules.agent.nodes.plan",
+      "name": "_detect_med_change_intent",
+      "kind": "private"
+    },
+    {
+      "importer": "api.assistant",
+      "imported": "modules.rag",
+      "name": "_parse_filter_date",
+      "kind": "private"
+    },
+    {
+      "importer": "api.documents",
+      "imported": "api.observations",
+      "name": "_NORMAL_FLAGS",
+      "kind": "private"
+    },
+    {
+      "importer": "api.documents",
+      "imported": "modules.extract",
+      "name": "_PDFIUM_LOCK",
+      "kind": "private"
+    },
+    {
+      "importer": "api.model_settings",
+      "imported": "core.llm.ollama_provider",
+      "name": "_assert_localhost",
+      "kind": "private"
+    },
+    {
+      "importer": "api.pinboards",
+      "imported": "api.export",
+      "name": "_compute_trends",
+      "kind": "private"
+    },
+    {
+      "importer": "api.pinboards",
+      "imported": "api.export",
+      "name": "_packet_store",
+      "kind": "private"
+    },
+    {
+      "importer": "api.pinboards",
+      "imported": "api.export",
+      "name": "_save_artifact",
+      "kind": "private"
+    },
+    {
+      "importer": "api.pinboards",
+      "imported": "api.export",
+      "name": "_session_exp",
+      "kind": "private"
+    },
+    {
+      "importer": "api.profiles",
+      "imported": "api.feedback",
+      "name": "_DEFAULT_EXPORT_DIR",
+      "kind": "private"
+    },
+    {
+      "importer": "core.vault_conversion",
+      "imported": "core.migrations",
+      "name": "_snapshot_paths",
+      "kind": "private"
+    },
+    {
+      "importer": "core.vault_conversion",
+      "imported": "core.migrations",
+      "name": "_with_sidecars",
+      "kind": "private"
+    },
+    {
+      "importer": "modules.adherence_patterns",
+      "imported": "modules.streak_engine",
+      "name": "_dose_dates",
+      "kind": "private"
+    },
+    {
+      "importer": "modules.agent.graph",
+      "imported": "modules.agent.nodes.draft",
+      "name": "_observation_rows_from_log",
+      "kind": "private"
+    },
+    {
+      "importer": "modules.agent.graph",
+      "imported": "modules.agent.nodes.draft",
+      "name": "_observation_sentence",
+      "kind": "private"
+    },
+    {
+      "importer": "modules.agent.graph",
+      "imported": "modules.agent.nodes.draft",
+      "name": "_trend_sentences",
+      "kind": "private"
+    },
+    {
+      "importer": "modules.agent.nodes.draft",
+      "imported": "modules.agent.nodes.plan",
+      "name": "_detect_analyte",
+      "kind": "private"
+    },
+    {
+      "importer": "modules.environment_diagnostics",
+      "imported": "core.config",
+      "name": "_rapidocr_installed",
+      "kind": "private"
+    },
+    {
+      "importer": "modules.agent.eval.scorer",
+      "imported": "tests.agent.eval_harness",
+      "name": "build_vault",
+      "kind": "tests"
+    },
+    {
+      "importer": "modules.agent.eval.scorer",
+      "imported": "tests.agent.eval_harness",
+      "name": "run_golden_case",
+      "kind": "tests"
+    }
+  ]
+}

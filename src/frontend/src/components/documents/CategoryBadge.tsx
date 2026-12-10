@@ -5,11 +5,11 @@
 import { cn } from '@/utils/cn';
 
 const CATEGORY_STYLES: Record<string, { bg: string; text: string; label: string }> = {
-  imaging: { bg: 'bg-blue-50', text: 'text-blue-700', label: 'Imaging' },
-  pathology: { bg: 'bg-purple-50', text: 'text-purple-700', label: 'Pathology' },
-  visit_notes: { bg: 'bg-green-50', text: 'text-green-700', label: 'Visit Notes' },
-  lab: { bg: 'bg-amber-50', text: 'text-amber-700', label: 'Lab' },
-  unknown: { bg: 'bg-gray-50', text: 'text-gray-500', label: 'Uncategorized' },
+  imaging: { bg: 'bg-status-info-subtle', text: 'text-status-info', label: 'Imaging' },
+  pathology: { bg: 'bg-accent-subtle', text: 'text-accent', label: 'Pathology' },
+  visit_notes: { bg: 'bg-status-verified-subtle', text: 'text-status-verified', label: 'Visit Notes' },
+  lab: { bg: 'bg-status-caution-subtle', text: 'text-status-caution', label: 'Lab' },
+  unknown: { bg: 'bg-surface-muted', text: 'text-ink-tertiary', label: 'Uncategorized' },
 };
 
 interface CategoryBadgeProps {
@@ -32,7 +32,7 @@ export function CategoryBadge({ category, confidence, className }: CategoryBadge
     >
       {style.label}
       {confidence !== undefined && confidence < 0.8 && (
-        <span className="text-[10px] opacity-60" title={`${Math.round(confidence * 100)}% confidence`}>
+        <span className="text-xs opacity-60" title={`${Math.round(confidence * 100)}% confidence`}>
           ?
         </span>
       )}

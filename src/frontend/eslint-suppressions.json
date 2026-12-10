@@ -1,0 +1,72 @@
+{
+  "e2e/document-import.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "e2e/medication-detail.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "e2e/recovery-code.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "e2e/settings-smoke.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "e2e/ui-ask.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "e2e/ui-documents.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "e2e/ui-gates.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "e2e/ui-records.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "e2e/ui-results.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "e2e/ui-review.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "e2e/ui-security.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "e2e/ui-settings.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "e2e/ui-shell.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 4
+    }
+  },
+  "e2e/ui-toast.spec.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  }
+}
