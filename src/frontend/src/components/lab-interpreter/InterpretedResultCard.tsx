@@ -93,10 +93,11 @@ const severityVariant: Record<string, 'verified' | 'caution' | 'attention' | 'in
 };
 
 // The badge prints the raw severity value, except where the value reads as a verdict: "abnormal" becomes the
-// report's own reference range (UI-MICRO copy rule; the backend value and the badge colour are unchanged).
+// StatusChip wording for a value outside the report's range (UI-MICRO copy rule, owner 2026-12-10; the backend value
+// and the badge colour are unchanged). The strings match STATES in ui/StatusChip.tsx, which does not export them.
 const severityLabel: Record<string, string> = {
-  abnormal_low: 'Low, outside the reference range (per report)',
-  abnormal_high: 'High, outside the reference range (per report)',
+  abnormal_low: "Below the report's range",
+  abnormal_high: "Above the report's range",
 };
 
 export function InterpretedResultCard({

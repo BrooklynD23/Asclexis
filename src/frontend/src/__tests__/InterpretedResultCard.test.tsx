@@ -120,12 +120,12 @@ describe('InterpretedResultCard', () => {
   });
 
   // The backend sends only these seven severity values (models/interpretation.py, interpret.py _classify_severity).
-  // The badge prints the raw value, except abnormal_* (UI-MICRO copy rule: "outside the reference range (per report)");
+  // The badge prints the raw value, except abnormal_* (UI-MICRO copy rule: the StatusChip wording, owner 2026-12-10);
   // its colour class is pinned here (BADGE-STYLE-MAP).
   const badgeText = (level: string) =>
     ({
-      abnormal_low: 'Low, outside the reference range (per report)',
-      abnormal_high: 'High, outside the reference range (per report)',
+      abnormal_low: "Below the report's range",
+      abnormal_high: "Above the report's range",
     })[level] ?? level;
   const severityBadgeCases: Array<[string, string, string]> = [
     ['HC-BSM-001', 'normal', 'bg-status-verified-subtle'],

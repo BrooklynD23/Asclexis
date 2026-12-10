@@ -35,7 +35,7 @@ describe('UI-MICRO components sweep', () => {
     expect(src).not.toMatch(/text-\[(9|10)px\]/);
   });
 
-  it('HC-UIMIC-C-002: an abnormal_high result prints "outside the reference range (per report)", not the raw value', () => {
+  it('HC-UIMIC-C-002: an abnormal_high result prints "Above the report's range", not the raw value', () => {
     const interpretation: InterpretationResponse = {
       id: 'interp-1',
       observation_id: 'obs-1',
@@ -54,7 +54,7 @@ describe('UI-MICRO components sweep', () => {
     };
     const { container } = render(<InterpretedResultCard interpretation={interpretation} />);
     expect(container.textContent).not.toMatch(/abnormal/i);
-    expect(container.textContent).toMatch(/outside the reference range \(per report\)/i);
+    expect(container.textContent).toContain("Above the report's range");
   });
 
   it('HC-UIMIC-C-004: a min-h or min-w class passed after min-h-target / min-w-target replaces it (the tab bar stays 56 px)', () => {
