@@ -136,6 +136,8 @@ class Settings(BaseSettings):
     # Reserved for future AI-assisted lab JSON extraction (no pipeline wiring yet)
     ai_assisted_lab_extraction: bool = False
     allow_legacy_plaintext_documents: bool = False
+    # WEAR-01: wearables module. Off means every /wearables route except GET /status is 404.
+    wearables_enabled: bool = False
     
     # Logging
     log_level: str = "INFO"
