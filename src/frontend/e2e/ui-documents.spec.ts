@@ -665,7 +665,7 @@ test.describe('HC-UIDOC end to end', () => {
     await setup(page);
     await openInbox(page);
     const row = rowByName(page, LONG_NAME);
-    const labels = ['Abnormal lab', 'Medication started', 'Follow-up needed', 'Low confidence', 'Needs verification'];
+    const labels = ["Outside the report's range", 'Medication started', 'Follow-up needed', 'Low confidence', 'Needs verification'];
     const shown = await row.locator('span').evaluateAll(
       (nodes, names) =>
         nodes.filter((n) => n.children.length === 0 && names.includes((n.textContent ?? '').replace(/ ×\d+$/, '').trim()))
@@ -1928,7 +1928,7 @@ test.describe('Gate G10 and HC-UIDOC-006 on /inbox', () => {
     console.log(`HC-UIDOC-012 rows visible ${ok} ms after goto with the summary answering, ${failing} ms with it failing (${docs.summaryRequests} summary requests)`);
     expect(docs.summaryRequests, 'one request and one retry').toBe(2);
     await expect(page.locator(ROW)).toHaveCount(3);
-    await expect(page.getByText('Abnormal lab')).toHaveCount(0);
+    await expect(page.getByText("Outside the report's range")).toHaveCount(0);
   });
 
   test('HC-UIDOC-011: when the list refresh after an import fails, the patient still sees the import result', async ({ page }) => {
