@@ -389,7 +389,7 @@ describe('ExportPage', () => {
       // After generation, should show findings
       await waitFor(() => {
         // The summary response should be displayed
-        expect(screen.getByText(/1.*abnormal/i)).toBeInTheDocument();
+        expect(screen.getByText(/1 value outside the reference range \(per report\)/i)).toBeInTheDocument();
       }, { timeout: 3000 });
     });
   });

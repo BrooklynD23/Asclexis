@@ -166,22 +166,15 @@ function AskCitation({
           <ObservationSourceTrace
             observation={observation}
             trigger={
-              <button
-                type="button"
-                className="inline-flex min-h-target items-center text-sm font-medium text-accent underline underline-offset-4"
-              >
+              <Button type="button" variant="link" className="px-0 py-0">
                 Open source
-              </button>
+              </Button>
             }
           />
         ) : !observation && target ? (
-          <button
-            type="button"
-            onClick={() => navigate(target)}
-            className="inline-flex min-h-target items-center text-sm font-medium text-accent underline underline-offset-4"
-          >
+          <Button type="button" variant="link" onClick={() => navigate(target)} className="px-0 py-0">
             Show this result in the source document
-          </button>
+          </Button>
         ) : null}
       </SourceBlock>
     );
@@ -211,20 +204,24 @@ function AskCitation({
 
   if (target) {
     return (
-      <button
+      <Button
         type="button"
+        variant="ghost"
         data-t0=""
         onClick={() => navigate(target)}
         title="Show this result in the source document"
         className={cn(
-          'inline-flex min-h-target max-w-full items-center gap-1 rounded-lg px-2 text-left text-xs transition-colors [overflow-wrap:anywhere]',
-          'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1',
-          tone
+          'h-auto max-w-full gap-1 rounded-lg px-2 py-0 text-left text-xs font-normal [overflow-wrap:anywhere]',
+          tone,
+          // ghost's hover would swap the tone for ink; keep the tone's own colours on hover.
+          citation.source === 'Your Results'
+            ? 'hover:bg-accent-subtle hover:text-accent'
+            : 'hover:bg-surface-muted hover:text-ink-secondary'
         )}
       >
         <FileText className="w-3 h-3 shrink-0" aria-hidden="true" />[{index + 1}] {label}
         <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-      </button>
+      </Button>
     );
   }
 
@@ -530,6 +527,12 @@ export function ExplainAssistant() {
     if (tier) return `Tier: ${tier}`;
     return 'Local model';
   }, [modelSettings, externalApi, providerInfo, providerInfoPending]);
+  // Once an answer came back without a model (501, or knowledge base only) the chip says so, not "Local model".
+  // An external API in use is a model, so its own summary stays.
+  const modelChipText =
+    modelUnavailable && !externalApi?.use_external_api
+      ? 'Template answers, no model installed'
+      : activeModelSummary;
 
   // Keep the newest message in view by scrolling the list itself. scrollIntoView on a sentinel also scrolls every
   // ancestor, which moved the whole page on each send (and on load). Set before paint and without easing, so a
@@ -805,9 +808,10 @@ export function ExplainAssistant() {
                 <div className="mt-2 space-y-2">
                   <div className="flex flex-wrap gap-1">
                     {FEEDBACK_TAGS.map((tag) => (
-                      <button
+                      <Button
                         key={tag}
                         type="button"
+                        variant="ghost"
                         aria-pressed={fs.selectedTags.includes(tag)}
                         onClick={() => {
                           const tags = fs.selectedTags.includes(tag)
@@ -816,14 +820,14 @@ export function ExplainAssistant() {
                           updateFeedbackState(message.id, { selectedTags: tags });
                         }}
                         className={cn(
-                          'text-xs px-3 py-1.5 rounded-full border transition-colors',
+                          'rounded-full border px-3 py-1.5 text-xs font-normal',
                           fs.selectedTags.includes(tag)
-                            ? 'bg-accent text-[var(--on-accent)] border-accent'
-                            : 'bg-surface-elevated text-ink-secondary border-border hover:border-accent hover:text-accent'
+                            ? 'bg-accent text-[var(--on-accent)] border-accent hover:bg-accent hover:text-[var(--on-accent)]'
+                            : 'bg-surface-elevated text-ink-secondary border-border hover:bg-surface-elevated hover:border-accent hover:text-accent'
                         )}
                       >
                         {tag.replace(/_/g, ' ')}
-                      </button>
+                      </Button>
                     ))}
                   </div>
 
@@ -886,7 +890,7 @@ export function ExplainAssistant() {
               <div className="w-8 h-8 rounded-lg bg-accent-subtle flex items-center justify-center">
                 <Sparkles className="w-4 h-4 text-accent" />
               </div>
-              <h1 className="font-display text-xl font-semibold tracking-tight text-ink">Explain Assistant</h1>
+              <h1 className="font-display text-xl font-semibold tracking-tight text-ink">Ask</h1>
             </div>
             <div className="flex min-h-target min-w-0 items-center gap-2">
               {messages.length > 0 && (
@@ -901,12 +905,12 @@ export function ExplainAssistant() {
                   New
                 </Button>
               )}
-              <Badge variant="info" className="gap-1.5 max-w-[min(20rem,55vw)]" title={activeModelSummary}>
+              <Badge variant="info" className="gap-1.5 max-w-[min(20rem,55vw)]" title={modelChipText}>
                 <FileText className="w-3 h-3 shrink-0" />
                 {modelSettingsLoading ? (
                   <span className="inline-block h-3.5 w-28 bg-white/50 animate-pulse rounded-sm" aria-hidden />
                 ) : (
-                  <span className="truncate">{activeModelSummary}</span>
+                  <span className="truncate">{modelChipText}</span>
                 )}
               </Badge>
             </div>
@@ -1024,20 +1028,16 @@ export function ExplainAssistant() {
                 Ask about your records
               </span>
               {RECORD_QUERY_CHIPS.map((question) => (
-                <button
+                <Button
                   key={question}
                   type="button"
+                  variant="ghost"
                   onClick={() => handleSend(question)}
                   disabled={sendMessage.isPending}
-                  className={cn(
-                    'shrink-0 px-3 py-1.5 rounded-full text-xs',
-                    'bg-surface-muted hover:bg-accent-subtle hover:text-accent',
-                    'transition-colors duration-200',
-                    'disabled:opacity-50 disabled:cursor-not-allowed'
-                  )}
+                  className="shrink-0 rounded-full bg-surface-muted px-3 py-1.5 text-xs font-normal hover:bg-accent-subtle hover:text-accent"
                 >
                   {question}
-                </button>
+                </Button>
               ))}
             </div>
             <div className="flex gap-3">
@@ -1146,8 +1146,9 @@ export function ExplainAssistant() {
               <div className="max-h-32 overflow-y-auto rounded-xl bg-surface-muted p-2 space-y-1">
                 {analyteList && analyteList.length > 0 ? (
                   analyteList.slice(0, 20).map((analyte: string) => (
-                    <button
+                    <Button
                       key={analyte}
+                      variant="ghost"
                       onClick={() =>
                         setSelectedAnalytes((prev) =>
                           prev.includes(analyte)
@@ -1156,14 +1157,14 @@ export function ExplainAssistant() {
                         )
                       }
                       className={cn(
-                        'w-full text-left px-2 py-1.5 rounded-lg text-xs transition-colors',
+                        'w-full justify-start rounded-lg px-2 py-1.5 text-left text-xs',
                         selectedAnalytes.includes(analyte)
-                          ? 'bg-accent-subtle text-accent font-medium'
-                          : 'text-ink-secondary hover:bg-white'
+                          ? 'bg-accent-subtle text-accent hover:bg-accent-subtle hover:text-accent'
+                          : 'font-normal text-ink-secondary hover:bg-white'
                       )}
                     >
                       {analyte}
-                    </button>
+                    </Button>
                   ))
                 ) : (
                   <p className="text-xs text-ink-tertiary text-center py-2">
@@ -1219,19 +1220,15 @@ export function ExplainAssistant() {
           </CardHeader>
           <CardContent className="space-y-2">
             {suggestedQuestions.map((question, i) => (
-              <button
+              <Button
                 key={i}
+                variant="ghost"
                 onClick={() => setInput(question)}
                 disabled={sendMessage.isPending}
-                className={cn(
-                  'w-full text-left px-3 py-2.5 rounded-xl text-sm',
-                  'bg-surface-muted hover:bg-accent-subtle hover:text-accent',
-                  'transition-colors duration-200',
-                  'disabled:opacity-50 disabled:cursor-not-allowed'
-                )}
+                className="w-full justify-start rounded-xl bg-surface-muted px-3 py-2.5 text-left font-normal hover:bg-accent-subtle hover:text-accent"
               >
                 {question}
-              </button>
+              </Button>
             ))}
           </CardContent>
         </Card>

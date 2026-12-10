@@ -419,6 +419,20 @@ describe('ExplainAssistant', () => {
       expect(screen.getByText('No AI model configured')).toBeInTheDocument();
     });
 
+    it('HC-UIMIC-PAGES-004: the page h1 is the nav name "Ask"', () => {
+      renderWithProviders(<ExplainAssistant />);
+      expect(screen.getByRole('heading', { level: 1, name: 'Ask' })).toBeInTheDocument();
+      expect(screen.queryByText('Explain Assistant')).not.toBeInTheDocument();
+    });
+
+    it('HC-UIMIC-PAGES-005: after a 501 the model chip says "Template answers, no model installed"', async () => {
+      vi.mocked(api.apiPost).mockRejectedValueOnce(
+        new api.ApiError(501, 'Not Implemented', 'No LLM provider configured')
+      );
+      await ask();
+      expect(await screen.findByText('Template answers, no model installed')).toBeInTheDocument();
+    });
+
     it('HC-FEE-003: the question input and icon-only send button have accessible names', () => {
       renderWithProviders(<ExplainAssistant />);
       expect(screen.getByRole('textbox', { name: 'Your question' })).toBeInTheDocument();

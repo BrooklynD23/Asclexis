@@ -174,7 +174,7 @@ async function openExport(page: Page, options: { summaryDelayMs?: number; questi
   await seedMockSession(page);
   const guard = consoleAndNetworkGuard(page, { mock });
   await page.goto('/export');
-  await expect(page.getByRole('heading', { name: 'Export Summary', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Doctor summary', level: 1 })).toBeVisible();
   await settle(page);
   return { mock, guard };
 }
@@ -374,13 +374,13 @@ test.describe('QUIET-BOX UI-PG-EXPORT timing gates', () => {
       await mockExportApi(page, { summaryDelayMs: 700 });
       await seedMockSession(page);
       await page.goto('/export');
-      await expect(page.getByRole('heading', { name: 'Export Summary', level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Doctor summary', level: 1 })).toBeVisible();
       await settle(page);
 
       // G2: layout shift over the load and the page's interactions, in the theme under test.
       const cls = await measureCls(page, async () => {
         await page.goto('/export');
-        await expect(page.getByRole('heading', { name: 'Export Summary', level: 1 })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Doctor summary', level: 1 })).toBeVisible();
         await settle(page);
         await applyTheme(page, theme);
         await page.getByRole('checkbox', { name: 'Questions for Clinician' }).click();
@@ -446,7 +446,7 @@ test.describe('QUIET-BOX UI-PG-EXPORT timing gates', () => {
         lazyRoute: true,
       });
       testInfo.annotations.push({ type: 'gate-g10', description: `navigation ${theme}: ${JSON.stringify(navReport)}` });
-      await expect(page.getByRole('heading', { name: 'Export Summary', level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Doctor summary', level: 1 })).toBeVisible();
       await settle(page);
 
       // Generate Summary: the preview values appear and must not animate.
