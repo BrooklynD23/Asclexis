@@ -1,0 +1,67 @@
+{
+  "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "mergeStateStatus": "CLEAN",
+  "isDraft": false,
+  "title": "feat(harness): ROW-READY-ONE do the thing",
+  "additions": 120,
+  "deletions": 10,
+  "files": [
+    {
+      "filename": "src/backend/modules/example.py",
+      "status": "modified",
+      "additions": 100,
+      "deletions": 10
+    },
+    {
+      "filename": "src/backend/tests/test_example.py",
+      "status": "modified",
+      "additions": 20,
+      "deletions": 0
+    }
+  ],
+  "statusCheckRollup": [
+    {
+      "__typename": "CheckRun",
+      "name": "Change Scope",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Documentation Lint",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Backend Tests",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Frontend Tests",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SKIPPED"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Security Scan",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "Agent Eval Gate",
+      "workflowName": "CI",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    }
+  ],
+  "baseRefName": "main"
+}
