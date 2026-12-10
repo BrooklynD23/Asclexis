@@ -1,4 +1,4 @@
-"""HC-AGENTS-001..008 — the five checked-in Claude Code subagent definitions.
+"""HC-AGENTS-001..011 — the checked-in Claude Code subagent definitions.
 (HC-AGENTS-008, the drift gate, is in the suite by owner sign-off OG-3.)
 
 Owner decisions D1 / D1-scope (docs/capstone-report/owner-decisions-2026-09-27.md):
@@ -10,11 +10,20 @@ These tests pin the *declaration*. Claude Code enforces the `tools` allowlist
 at runtime. It does not enforce `write_scope`: unknown frontmatter keys are
 ignored. That bound holds through the agent's instructions and the
 orchestrator's `git status --porcelain --untracked-files=all` review (docs/agentic/harness.md).
+
+Owner answer AGENT-ROSTER-12 (2026-12-09, same record) amends D1: the roster
+may grow to the twelve agents of the agent-architecture proposal, and
+frontmatter may carry an `effort` key. Queue row ORCH-AGENTS-BUILD adds the six
+build-side agents (HC-AGENTS-009..011); ORCH-AGENTS-REVIEW adds the other six
+and moves their names from REVIEW_AGENTS_NOT_BUILT into the pinned set. The
+build-side agents have Bash, which nothing sandboxes: for them these tests pin
+the declaration and the rules the body states, not a runtime bound.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import re
 import shutil
 import subprocess
 import sys
@@ -33,7 +42,32 @@ SCANNERS = (
     "verification-engineer",
 )
 IMPLEMENTER = "windows-bootstrap-engineer"
-ALL_AGENTS = SCANNERS + (IMPLEMENTER,)
+D1_AGENTS = SCANNERS + (IMPLEMENTER,)
+
+# AGENT-ROSTER-12, build side (ORCH-AGENTS-BUILD): name -> (tools, model, effort).
+# Routing is CLAUDE.md "Hard invariants": Sonnet implements at high; Haiku at
+# medium runs tests only and never edits; Haiku at xhigh explores.
+BUILD_AGENTS = {
+    "row-builder": (["Bash", "Read", "Edit", "Write", "Grep", "Glob"], "sonnet", "high"),
+    "pr-fixer": (["Bash", "Read", "Edit", "Grep", "Glob"], "sonnet", "high"),
+    "licence-gate-fixer": (["Bash", "Read", "Edit", "Grep", "Glob"], "sonnet", "high"),
+    "test-runner": (["Bash", "Read"], "haiku", "medium"),
+    "repo-explorer": (["Bash", "Read", "Grep", "Glob"], "haiku", "xhigh"),
+    "docs-clerk": (["Bash", "Read", "Edit", "Grep", "Glob"], "sonnet", "high"),
+}
+# Build-side agents that never change a file: no Edit or Write in their tools.
+BUILD_NO_EDIT = ("test-runner", "repo-explorer")
+# AGENT-ROSTER-12, review side: licensed by the owner, not on disk until
+# ORCH-AGENTS-REVIEW. HC-AGENTS-003 fails if one appears without its pins.
+REVIEW_AGENTS_NOT_BUILT = (
+    "reviewer-safety",
+    "reviewer-code",
+    "reviewer-ui",
+    "pm-lane",
+    "pr-sweeper",
+    "flake-diagnostician",
+)
+ALL_AGENTS = D1_AGENTS + tuple(BUILD_AGENTS)
 
 
 def _git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -88,7 +122,9 @@ IMPLEMENTER_TOOLS = {"Read", "Grep", "Glob", "Edit"}
 # write operations). MultiEdit is listed defensively for older clients.
 WRITE_CAPABLE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "Bash", "PowerShell"}
 IMPLEMENTER_WRITE_SCOPE = ["dev.ps1", "dev.bat"]
-ALLOWED_KEYS = {"name", "description", "tools", "model", "write_scope"}
+ALLOWED_KEYS = {"name", "description", "tools", "model", "write_scope", "effort"}
+MODELS = {"haiku", "sonnet", "opus"}
+EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 SCANNER_MODEL = "haiku"
 IMPLEMENTER_MODEL = "sonnet"
 SCANNER_LIMIT_LINE = "You cannot edit files, run commands, or access the network."
@@ -103,6 +139,18 @@ ASK_FIRST_PATHS = (
 )
 ASK_FIRST_LABEL = "ASK-FIRST: owner approval required before any edit."
 ASK_FIRST_NO_PATCH = "Never propose a patch to them."
+# Build-side body rules (HC-AGENTS-010).
+BASH_LIMIT_LINE = (
+    "Nothing sandboxes Bash: it can write files and reach the network, so every "
+    "bound below holds only because you keep it and the orchestrator checks it."
+)
+BUILD_ASK_FIRST_RULE = "Never edit them."
+NO_EDIT_LINE = "You do not edit, commit or push."
+BUILD_SHARED_LINES = (
+    "Lead with the result. Name every deviation and every check you skipped.",
+    "A message with no tool call ends your run. Wait only with one foreground call of at most 270 s.",
+    "You never merge, never run `gh pr ready`, and never ask the owner.",
+)
 
 
 def _split_frontmatter(path: Path) -> tuple[dict, str]:
@@ -134,9 +182,15 @@ def _tools(meta: dict) -> list[str]:
     return [str(item).strip() for item in items if str(item).strip()]
 
 
-def test_hc_agents_003_exactly_the_five_named_agents_are_tracked() -> None:
-    """HC-AGENTS-003. No extra file (a sixth agent, a README, an editor
-    backup) and every file is in git's index — the drift check only sees disk."""
+def test_hc_agents_003_exactly_the_roster_agents_are_tracked() -> None:
+    """HC-AGENTS-003. Exactly D1's five plus the AGENT-ROSTER-12 agents built
+    so far, by name. No extra file (an unlisted agent, a README, an editor
+    backup) and every file is in git's index — the drift check only sees disk.
+    The owner's roster is twelve: six built here, six named and not built."""
+    roster_12 = tuple(BUILD_AGENTS) + REVIEW_AGENTS_NOT_BUILT
+    assert len(set(roster_12)) == 12
+    assert not set(roster_12) & set(D1_AGENTS)
+    assert len(D1_AGENTS) == 5
     expected = sorted(f"{name}.md" for name in ALL_AGENTS)
     on_disk = sorted(p.name for p in AGENTS_DIR.iterdir()) if AGENTS_DIR.is_dir() else []
     assert on_disk == expected
@@ -157,6 +211,10 @@ def test_hc_agents_004_frontmatter_parses_with_required_fields() -> None:
             problems.append(f"{name}: description missing or empty")
         if "tools" not in meta or not _tools(meta):
             problems.append(f"{name}: no tools field - Claude Code would grant every tool")
+        if meta.get("model") not in MODELS:
+            problems.append(f"{name}: model {meta.get('model')!r} not one of {sorted(MODELS)}")
+        if "effort" in meta and meta["effort"] not in EFFORTS:
+            problems.append(f"{name}: effort {meta['effort']!r} not one of {sorted(EFFORTS)}")
         extra = sorted(set(meta) - ALLOWED_KEYS)
         if extra:
             problems.append(f"{name}: keys outside the approved scope: {extra}")
@@ -203,7 +261,7 @@ def test_hc_agents_007_body_states_its_real_tools() -> None:
     (CLAUDE.md §1: read allowed, no patches, findings labelled ASK-FIRST), so a
     body cannot describe a capability its tools do not grant or drop a rule."""
     problems: list[str] = []
-    for name in ALL_AGENTS:
+    for name in D1_AGENTS:
         meta, body = _load(name)
         tools_line = f"Tools: {', '.join(_tools(meta))}."
         if tools_line not in body:
@@ -245,3 +303,76 @@ def test_hc_agents_008_harness_docs_name_every_agent_and_have_no_drift(capsys) -
     assert unnamed == [], f"harness.md does not name by full path: {unnamed}"
     exit_code = _load_drift_check().main(["--repo-root", str(REPO_ROOT)])
     assert exit_code == 0, capsys.readouterr().out
+
+
+def test_hc_agents_009_build_agents_declare_tools_model_and_effort() -> None:
+    """HC-AGENTS-009 (ORCH-AGENTS-BUILD, owner AGENT-ROSTER-12). Each build-side
+    agent declares exactly its pinned tools, model and effort. The agents that
+    never change a file have no Edit or Write; none declares write_scope (its
+    bound is the row's licence, which the licence gate checks, not a fixed list);
+    none can spawn agents."""
+    problems: list[str] = []
+    for name, (tools, model, effort) in BUILD_AGENTS.items():
+        meta, _body = _load(name)
+        if _tools(meta) != tools:
+            problems.append(f"{name}: tools {_tools(meta)} != {tools}")
+        if meta.get("model") != model:
+            problems.append(f"{name}: model {meta.get('model')!r} != {model!r}")
+        if meta.get("effort") != effort:
+            problems.append(f"{name}: effort {meta.get('effort')!r} != {effort!r}")
+        if "write_scope" in meta:
+            problems.append(f"{name}: declares write_scope")
+        if {"Agent", "Task", "SendMessage"} & set(_tools(meta)):
+            problems.append(f"{name}: can spawn or message agents")
+        if name in BUILD_NO_EDIT and {"Edit", "Write", "MultiEdit", "NotebookEdit"} & set(_tools(meta)):
+            problems.append(f"{name}: a no-edit agent lists an edit tool")
+    assert problems == []
+
+
+def test_hc_agents_010_build_agent_bodies_state_their_rules() -> None:
+    """HC-AGENTS-010. The body states the frontmatter's tool list, that Bash is
+    not sandboxed, the patient-data dispatch boundary, the ask-first list with
+    its never-edit rule and label, and the shared closing rules (no merge, no
+    `gh pr ready`, bounded waits). The no-edit agents say so in words, because
+    with Bash the tool list alone cannot."""
+    problems: list[str] = []
+    for name in BUILD_AGENTS:
+        meta, body = _load(name)
+        required = [
+            f"Tools: {', '.join(_tools(meta))}.",
+            BASH_LIMIT_LINE,
+            DISPATCH_LINE,
+            BUILD_ASK_FIRST_RULE,
+            ASK_FIRST_LABEL,
+            *BUILD_SHARED_LINES,
+        ]
+        if name in BUILD_NO_EDIT:
+            required.append(NO_EDIT_LINE)
+        for line in required:
+            if line not in body:
+                problems.append(f"{name}: body lacks {line!r}")
+        for rel in ASK_FIRST_PATHS:
+            if f"`{rel}`" not in body:
+                problems.append(f"{name}: ask-first list lacks {rel}")
+    assert problems == []
+
+
+def test_hc_agents_011_build_agent_bodies_name_only_real_repo_paths() -> None:
+    """HC-AGENTS-011. A body is a system prompt: a script it names must exist,
+    or the agent is told to run something that is not there (recurring-failures
+    mode 8). Checks every repo path under scripts/, docs/, src/, .claude/ or
+    .github/ inside a backtick span, command examples included (the drift check
+    skips those, and it does not read agent files at all)."""
+    span = re.compile(r"`([^`]+)`")
+    path = re.compile(r"(?<![\w.-])((?:scripts|docs|src|\.claude|\.github)/[\w./-]*)")
+    problems: list[str] = []
+    checked = 0
+    for name in BUILD_AGENTS:
+        _meta, body = _load(name)
+        for text in span.findall(body):
+            for token in path.findall(text):
+                checked += 1
+                if not (REPO_ROOT / token.rstrip(".")).exists():
+                    problems.append(f"{name}: names a path that does not exist: {token}")
+    assert problems == []
+    assert checked >= 3 * len(BUILD_AGENTS), "the path check matched too little to mean anything"
