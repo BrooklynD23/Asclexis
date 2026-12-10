@@ -294,7 +294,7 @@ export function MedicationCoach() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="font-display text-2xl font-semibold text-ink tracking-tight">
-            Medication Coach
+            Medications
           </h1>
           <p className="text-ink-secondary mt-1">
             Track medications, log doses, and monitor adherence

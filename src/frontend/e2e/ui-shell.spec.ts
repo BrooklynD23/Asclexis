@@ -72,7 +72,6 @@ const NAV_LABEL: Record<string, string> = {
   // UI-PG-RESULTS: Interpret was folded into Results; the nav link for /interpret is the Results link.
   '/interpret': 'Results',
   '/medications': 'Medications',
-  '/notifications': 'Reminders',
   '/care-tasks': 'Follow-ups',
   '/pinboards': 'Pinboards',
   '/explain': 'Ask',
@@ -91,7 +90,6 @@ const ALL_DESTINATIONS = [
   'Results',
   'Ask',
   'Medications',
-  'Reminders',
   'Follow-ups',
   'Doctor summary',
 ];
@@ -175,8 +173,9 @@ async function navigateTo(page: Page, route: string): Promise<void> {
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     return;
   }
-  if (route === '/medications/med-fixture-1') {
-    // No nav item leads here; the detail page is reached from a medication row, which the mock does not list.
+  if (route === '/medications/med-fixture-1' || route === '/notifications') {
+    // No nav item leads here: the detail page is reached from a medication row, which the mock does not list, and
+    // /notifications is a redirect to the Reminders tab that UI-MICRO took out of the nav.
     await page.evaluate(() => {
       window.history.pushState({}, '', '/medications/med-fixture-1');
       window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
