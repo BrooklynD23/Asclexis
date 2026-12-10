@@ -304,7 +304,8 @@
       "docs/plans/2026-07-10-post-visit-record-intelligence-roadmap.md",
       "docs/plans/2026-09-27-W01-harness-agents-branch-a.md",
       "docs/research/2026-09-08/PLAN.md",
-      "README.md"
+      "README.md",
+      "CLAUDE.md"
     ],
     "docs/agentic/mcp-tools.md": [
       "docs/agentic/harness.md",
@@ -732,6 +733,7 @@
     ],
     "docs/capstone-report/owner-decisions-2026-09-27.md": [
       "docs/02_frontend_accessibility_plan.md",
+      "docs/agentic/harness.md",
       "docs/agentic/orchestration.md",
       "docs/architecture/README.md",
       "docs/architecture/pipelines.md",
@@ -1546,6 +1548,12 @@
       "docs/plans/2026-10-13-wearables-tickets.md"
     ],
     "docs/plans/2026-12-08-batch-1208a-plan.md": [
+      "docs/plans/2026-10-15-build-program/queue.md"
+    ],
+    "docs/plans/2026-12-08-batch-1208b-agent-arch-plan.md": [
+      "docs/plans/2026-10-15-build-program/queue.md"
+    ],
+    "docs/plans/2026-12-08-batch-1208c-agentic-upgrade-plan.md": [
       "docs/plans/2026-10-15-build-program/queue.md"
     ],
     "docs/plans/archive/HUMAN-BLOCKERS.md": [
@@ -3014,7 +3022,8 @@
     ],
     "CLAUDE.md": [
       "AGENT.md",
-      "docs/agentic/recurring-failures.md"
+      "docs/agentic/recurring-failures.md",
+      "docs/agentic/harness.md"
     ],
     "README.md": [
       "docs/architecture/overview.md",
@@ -3130,7 +3139,8 @@
       "feature_list.json",
       "docs/INDEX.md",
       "docs/agentic/evals.md",
-      "docs/agentic/mcp-tools.md"
+      "docs/agentic/mcp-tools.md",
+      "docs/capstone-report/owner-decisions-2026-09-27.md"
     ],
     "docs/agentic/harness2-sandbox.md": [
       "docs/research/2026-10-20-rrsi-harness2/01-harness2.md"
@@ -4129,6 +4139,8 @@
       "docs/plans/2026-11-06-owner-answers-rows-plan.md",
       "docs/plans/2026-10-15-build-program/lane-C-schema-lifecycle.md",
       "docs/plans/2026-10-23-frontend-revamp-plan.md",
+      "docs/plans/2026-12-08-batch-1208b-agent-arch-plan.md",
+      "docs/plans/2026-12-08-batch-1208c-agentic-upgrade-plan.md",
       "docs/plans/2026-12-08-batch-1208a-plan.md",
       "docs/plans/archive/README.md",
       "docs/plans/2026-11-07-seven-rows-plan.md",
