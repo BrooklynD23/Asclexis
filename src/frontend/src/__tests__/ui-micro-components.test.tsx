@@ -35,7 +35,7 @@ describe('UI-MICRO components sweep', () => {
     expect(src).not.toMatch(/text-\[(9|10)px\]/);
   });
 
-  it('HC-UIMIC-C-002: an abnormal_high result prints "Above the report's range", not the raw value', () => {
+  it("HC-UIMIC-C-002: an abnormal_high result prints the report's-range words, not the raw value", () => {
     const interpretation: InterpretationResponse = {
       id: 'interp-1',
       observation_id: 'obs-1',
