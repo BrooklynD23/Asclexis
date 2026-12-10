@@ -56,7 +56,7 @@ const QUESTIONS_NOTE_ID = 'export-questions-note';
 
 const visitPrepSectionDefaults = [
   { id: 'medications', label: 'Current medications', included: true },
-  { id: 'labs', label: 'Recent verified labs outside the reference range (per report)', included: true },
+  { id: 'labs', label: "Recent verified labs outside the report's range", included: true },
   { id: 'visits', label: 'Recent visits & diagnoses', included: true },
   { id: 'tasks', label: 'Open follow-up items', included: true },
   { id: 'questions', label: 'Questions for your provider', included: true },
@@ -116,13 +116,12 @@ function SummaryBody({
           {summary.abnormal_count > 0 ? (
             <>
               <span className="text-status-attention font-medium">
-                {summary.abnormal_count} value{summary.abnormal_count !== 1 ? 's' : ''} outside the reference
-                range (per report)
+                {summary.abnormal_count} outside the report&apos;s range
               </span>
               .
             </>
           ) : (
-            'All values within reference ranges.'
+            "No values were flagged as outside the report's range."
           )}
         </p>
       </section>
@@ -551,7 +550,7 @@ export function ExportPage() {
             <CardContent className="p-6 space-y-4">
               <p className="text-sm text-ink-secondary">
                 One packet for your next appointment: your reason for the
-                visit, current medications, recent verified labs outside the reference range (per report),
+                visit, current medications, recent verified labs outside the report&apos;s range,
                 open follow-up items, and questions for your provider.
                 Unverified data is excluded, and personal identifiers are
                 redacted before download.
@@ -923,8 +922,8 @@ export function ExportPage() {
                     </p>
                     <p className="text-xs text-ink-secondary leading-relaxed">
                       {lowConfidenceCount} observation{lowConfidenceCount !== 1 ? 's have' : ' has'} lower
-                      extraction confidence (&lt; 80%). Review these in the
-                      Review values before sharing with your clinician.
+                      extraction confidence (&lt; 80%). Review these on the
+                      Review values page before sharing with your clinician.
                     </p>
                   </div>
                 </div>

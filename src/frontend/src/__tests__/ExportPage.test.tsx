@@ -389,8 +389,24 @@ describe('ExportPage', () => {
       // After generation, should show findings
       await waitFor(() => {
         // The summary response should be displayed
-        expect(screen.getByText(/1 value outside the reference range \(per report\)/i)).toBeInTheDocument();
+        expect(screen.getByText("1 outside the report's range")).toBeInTheDocument();
       }, { timeout: 3000 });
+    });
+
+    it('HC-UIMIC-PAGES-003: with nothing flagged the summary says so, in the report\'s-range words', async () => {
+      const user = userEvent.setup();
+      setupApiMocks({
+        summaryResponse: { ...mockSummaryResponse, abnormal_count: 0 },
+      });
+
+      renderWithProviders(<ExportPage />);
+
+      await user.click(screen.getByRole('button', { name: /generate summary/i }));
+
+      expect(
+        await screen.findByText("No values were flagged as outside the report's range.")
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/within reference ranges/i)).not.toBeInTheDocument();
     });
   });
 

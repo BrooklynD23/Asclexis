@@ -527,11 +527,19 @@ export function ExplainAssistant() {
     if (tier) return `Tier: ${tier}`;
     return 'Local model';
   }, [modelSettings, externalApi, providerInfo, providerInfoPending]);
-  // Once an answer came back without a model (501, or knowledge base only) the chip says so, not "Local model".
-  // An external API in use is a model, so its own summary stays.
+  // The chip says "no model installed" only when the installed-model state says so: the Settings page's
+  // tier_availability has no downloaded tier besides the always-there template, and the provider is the llama_cpp
+  // one those tiers describe (an Ollama model is not a tier, so its absence there proves nothing). Every other
+  // no-model answer (runner unreachable or not loaded, knowledge base only) says "not available right now".
+  // An external API in use is a model, so its own summary stays; before the first answer the name stays too.
+  const llamaCppProvider = /^llama[_-]?cpp$/.test(providerInfo?.llm_provider?.toLowerCase().trim() ?? '');
+  const tiers = Object.values(modelSettings?.tier_availability ?? {}).filter((t) => t.tier !== 'template');
+  const noModelInstalled = llamaCppProvider && tiers.length > 0 && tiers.every((t) => !t.downloaded);
   const modelChipText =
     modelUnavailable && !externalApi?.use_external_api
-      ? 'Template answers, no model installed'
+      ? noModelInstalled
+        ? 'Template answers, no model installed'
+        : 'Template answers, model not available right now'
       : activeModelSummary;
 
   // Keep the newest message in view by scrolling the list itself. scrollIntoView on a sentinel also scrolls every

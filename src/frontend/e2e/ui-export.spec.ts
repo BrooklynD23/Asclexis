@@ -229,7 +229,7 @@ test.describe('HC-UIEXP e2e', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText('Health Summary Report')).toBeVisible();
     await expect(dialog.getByText(summary.date_range)).toBeVisible();
-    await expect(dialog.getByText('2 abnormal')).toBeVisible();
+    await expect(dialog.getByText("2 outside the report's range")).toBeVisible();
     await expect(dialog.getByText('Glucose: 95.0 mg/dL (normal)')).toBeVisible();
     await expect(dialog.getByText(/Redaction level: strict\./)).toBeVisible();
     // Still (M0): no opacity or transform on the sheet once it is open.

@@ -425,12 +425,68 @@ describe('ExplainAssistant', () => {
       expect(screen.queryByText('Explain Assistant')).not.toBeInTheDocument();
     });
 
-    it('HC-UIMIC-PAGES-005: after a 501 the model chip says "Template answers, no model installed"', async () => {
+    // The chip reads the installed-model state from GET /settings/model (tier_availability[*].downloaded, the
+    // same field the Settings page shows) and GET /settings/model/provider (llama_cpp tiers say nothing about Ollama).
+    function mockInstalled(downloaded: boolean, llmProvider = 'llama_cpp') {
+      vi.mocked(api.apiGet).mockImplementation(async (url) => {
+        if (url === '/settings/model/provider') {
+          return providerPayload(llmProvider, '(auto)', 'template', 'template');
+        }
+        if (url === '/settings/model') {
+          return {
+            current_tier: 'template',
+            tier_availability: {
+              high: { tier: 'high', model: 'BioMistral-7B', downloaded },
+              template: { tier: 'template', model: null, downloaded: true },
+            },
+          };
+        }
+        if (url === '/observations/') return mockObservations;
+        return [];
+      });
+    }
+    const flushQueries = async () => {
+      await waitFor(() => expect(vi.mocked(api.apiGet)).toHaveBeenCalledWith('/settings/model'));
+      for (let i = 0; i < 3; i++) {
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 10));
+        });
+      }
+    };
+    const answer501 = () =>
       vi.mocked(api.apiPost).mockRejectedValueOnce(
         new api.ApiError(501, 'Not Implemented', 'No LLM provider configured')
       );
+
+    it('HC-UIMIC-PAGES-005a: no model downloaded and a 501 answer: "Template answers, no model installed"', async () => {
+      mockInstalled(false);
+      answer501();
       await ask();
       expect(await screen.findByText('Template answers, no model installed')).toBeInTheDocument();
+    });
+
+    it('HC-UIMIC-PAGES-005b: a model is installed but the answer had none: "model not available right now"', async () => {
+      mockInstalled(true);
+      answer501();
+      await ask();
+      expect(await screen.findByText('Template answers, model not available right now')).toBeInTheDocument();
+      expect(screen.queryByText('Template answers, no model installed')).not.toBeInTheDocument();
+    });
+
+    it('HC-UIMIC-PAGES-005c: an Ollama provider says nothing about tiers, so it never claims "no model installed"', async () => {
+      mockInstalled(false, 'ollama');
+      answer501();
+      await ask();
+      expect(await screen.findByText('Template answers, model not available right now')).toBeInTheDocument();
+      expect(screen.queryByText('Template answers, no model installed')).not.toBeInTheDocument();
+    });
+
+    it('HC-UIMIC-PAGES-005d: before the first answer the chip keeps its model name, even with no model installed', async () => {
+      mockInstalled(false);
+      renderWithProviders(<ExplainAssistant />);
+      await flushQueries();
+      expect(screen.queryByText(/Template answers/)).not.toBeInTheDocument();
+      expect(screen.getByText('template · template')).toBeInTheDocument();
     });
 
     it('HC-FEE-003: the question input and icon-only send button have accessible names', () => {

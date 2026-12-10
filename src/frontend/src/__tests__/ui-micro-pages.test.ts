@@ -22,11 +22,13 @@ const h1s = (src: string) =>
   [...src.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => m[1].replace(/\s+/g, ' ').trim());
 
 describe('HC-UIMIC-PAGES-001 no raw <button> in the swept pages', () => {
-  it.each(SWEPT)('%s uses the ui/ primitives', (file) => {
+  // ProfileSetup.tsx: the owner approved the password show/hide toggle only (2026-12-10).
+  it.each([...SWEPT, 'ProfileSetup.tsx'])('%s uses the ui/ primitives', (file) => {
     expect(read(file)).not.toMatch(/<button[\s>]/);
   });
 });
 
+// ProfileSetup's h1 "Welcome to Asclexis" is exempt: it is the auth screen, with no nav entry.
 describe('HC-UIMIC-PAGES-004 page h1s equal their nav names', () => {
   it.each([
     ['DocumentInbox.tsx', 'Documents'],
