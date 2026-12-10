@@ -13,7 +13,7 @@ queue-stale): the queue rows and the owner decisions are read with `git show ori
 paths are found by glob (those files are never named here: a tracked script that names a docs file stops
 docs-only PRs taking the docs-only CI path).
 
-Per entry the script reads `gh pr view` and the verdict comment (`gh api`), applies the rules of the
+Per entry the script reads `gh pr view`, the compare API (`behind_by`) and the verdict comment (`gh api`), applies the rules of the
 "Auto-merge policy" section of the harness doc, reads both again immediately before merging, and either
 merges with `gh pr merge <n> --merge --match-head-commit <sha>` (never --admin, never --auto) or refuses
 with reason codes. Fail closed: any gh/git error, missing field, unparsable output or exception is a refusal.
@@ -82,7 +82,18 @@ ASK_FIRST = tuple(re.compile(rx) for rx in (
     r"(^|/)core/token_revocation\.py$",
     r"(^|/)core/vault_conversion\.py$",
     r"(^|/)api/profiles\.py$",
+    # MERGEQ-HUMAN-FILES (L0 ruling E4): this script's human list only, not CLAUDE.md ask-first files
+    r"(^|/)core/denial_audit\.py$",
+    r"(^|/)core/rate_limiter\.py$",
+    r"(^|/)security/audit_middleware\.py$",
+    r"(^|/)security/rate_limit_middleware\.py$",
+    r"(^|/)api/backup\.py$",
 ))
+# MERGEQ-HUMAN-DOCS (owner MERGEQ-HUMAN-DOCS-Q): agent rules, the harness doc, code owners, test configs.
+# Any depth, any case, any config extension: a look-alike is refused rather than merged.
+HUMAN_DOC_RE = re.compile(
+    r"(^|/)(CLAUDE|AGENT)\.md$|^docs/agentic/harness\.md$|(^|/)CODEOWNERS$"
+    r"|(^|/)(playwright|vitest)(\.[\w-]+)*\.[cm]?[jt]s$", re.IGNORECASE)
 LOCKFILES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "uv.lock", "Cargo.lock",
              "Pipfile.lock", "composer.lock", "Gemfile.lock", "npm-shrinkwrap.json"}
 DEP_RE = re.compile(r"^(requirements[^/]*\.(txt|in)|constraints[^/]*\.txt|pyproject\.toml|package\.json|Pipfile|setup\.py|setup\.cfg)$")
@@ -115,6 +126,7 @@ MESSAGES = {
     "windows-gate": "L0: row {detail} names a Windows check and no WIN-WAIVE-<ID> owner row waives it; ask the owner.",
     "gate-change": "L0: changes the merge gate ({detail}); merge by hand or ask the owner.",
     "owner-decisions": "L0: changes owner-decisions ({detail}); the owner merges every owner-answer batch (OWNER-ROWS-HUMAN).",
+    "human-doc": "L0: changes agent rules, the harness doc, CODEOWNERS or a test config ({detail}); a human merges it (MERGEQ-HUMAN-DOCS).",
     "wrong-base": "L0: the PR targets {detail}, not main; ask the owner.",
     "bad-check-shape": "L0: a check in the rollup has an unexpected shape ({detail}); nothing was merged, look at `gh pr view`.",
     "checks-missing": "Agent: baseline CI check(s) absent or not SUCCESS/SKIPPED ({detail}); wait for or re-run the CI workflow.",
@@ -227,6 +239,16 @@ def read_pr(run: Runner, n: int) -> dict:
     return d
 
 
+def read_behind_by(run: Runner, repo: str, sha: str) -> int:
+    """Commits on main that the pinned head lacks. GitHub reports CLEAN for such a branch when the branch
+    rule does not require an up-to-date branch, so mergeStateStatus alone cannot be trusted (MERGEQ-BEHIND)."""
+    d = _json(run, ["gh", "api", f"repos/{repo}/compare/main...{sha}"])
+    n = d.get("behind_by") if isinstance(d, dict) else None
+    if not isinstance(n, int) or isinstance(n, bool) or n < 0:
+        raise CommandError("compare API field behind_by missing or malformed")
+    return n
+
+
 def read_files(run: Runner, repo: str, n: int) -> list[dict]:
     """Changed files from the pulls API (with previous_filename for renames), every page."""
     text = _call(run, ["gh", "api", "--paginate", f"repos/{repo}/pulls/{n}/files"]).strip()
@@ -308,6 +330,9 @@ def check_files(files: list[dict]) -> list[Reason]:
     hit = [p for p in paths if p in GATE_FILES or GATE_DIR_RE.match(p)]
     if hit:
         out.append(Reason("gate-change", ", ".join(hit)))
+    hit = [p for p in paths if HUMAN_DOC_RE.search(p)]
+    if hit:
+        out.append(Reason("human-doc", ", ".join(hit)))
     hit = [p for p in paths if fnmatch.fnmatchcase(p, OWNER_GLOB)]
     if hit:  # OWNER-ROWS-HUMAN: every path, BATCH included, because evaluate() runs this before the BATCH branch
         out.append(Reason("owner-decisions", ", ".join(hit)))
@@ -442,9 +467,10 @@ def evaluate(entry: dict, run: Runner, ctx: Ctx) -> list[Reason]:
     if d["isDraft"]:
         out.append(Reason("draft"))
     state = d["mergeStateStatus"].upper()
-    if state == "BEHIND":
+    behind_by = read_behind_by(run, ctx.repo(), sha)  # always asked: an error here refuses (fail closed)
+    if state == "BEHIND" or behind_by > 0:
         out.append(Reason("behind"))
-    elif state != "CLEAN":
+    if state not in ("BEHIND", "CLEAN"):
         out.append(Reason("not-clean", state))
 
     if BATCH_RE.search(d["title"]):
