@@ -5,19 +5,35 @@ Covers: create, list, get, update, delete, auth enforcement, cross-profile denia
 """
 
 import uuid
+from contextlib import contextmanager
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
 
+import api.memory as memory_api
 from api.memory import (
     MemoryItemCreate,
     MemoryItemResponse,
     MemoryItemUpdate,
     _validate_uuid,
 )
+from core.auth import get_profile_db_session
 from core.time import utcnow
 from models.memory_item import MemoryItem
+from tests.support.routes import route_client
+
+
+@contextmanager
+def _memory_client(profile_id: str, profile_db):
+    """The memory router over HTTP as `profile_id`, with `profile_db` as its vault session."""
+    with route_client(memory_api.router, "/memory", profile_id=profile_id) as client:
+        async def _pdb():
+            return profile_db
+
+        client.app.dependency_overrides[get_profile_db_session] = _pdb
+        yield client
+
 
 # ---------------------------------------------------------------------------
 # Request model validation
@@ -88,11 +104,19 @@ class TestUUIDValidation:
         valid = str(uuid.uuid4())
         assert _validate_uuid(valid) == valid
 
-    def test_invalid_uuid_raises(self):
-        from fastapi import HTTPException
-        with pytest.raises(HTTPException) as exc:
-            _validate_uuid("not-a-uuid")
-        assert exc.value.status_code == 400
+    @pytest.mark.parametrize(
+        "method,body",
+        [("GET", None), ("PUT", {"value": "new"}), ("DELETE", None)],
+    )
+    def test_invalid_uuid_raises(self, method, body):
+        profile_db = AsyncMock()
+
+        with _memory_client("profile-B", profile_db) as client:
+            response = client.request(method, "/memory/not-a-uuid", json=body)
+
+        assert response.status_code == 400, response.text
+        assert response.json()["detail"] == "Invalid item_id format"
+        profile_db.execute.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -121,14 +145,18 @@ class TestMemoryItemModel:
 class TestCrossProfileIsolation:
     """F-007: Avoid leaking cross-profile existence (404 over 403)."""
 
-    @pytest.mark.asyncio
-    async def test_get_queries_by_id_and_profile_and_returns_404(self):
-        from fastapi import HTTPException
+    def test_get_queries_by_id_and_profile_and_returns_404(self):
+        self._assert_scoped_404("GET", None)
 
-        from api.memory import get_memory_item
+    def test_update_queries_by_id_and_profile_and_returns_404(self):
+        self._assert_scoped_404("PUT", {"value": "new"})
 
+    def test_delete_queries_by_id_and_profile_and_returns_404(self):
+        self._assert_scoped_404("DELETE", None)
+
+    @staticmethod
+    def _assert_scoped_404(method, body):
         item_id = str(uuid.uuid4())
-        session = MagicMock(profile_id="profile-B")
 
         result_mock = MagicMock()
         result_mock.scalar_one_or_none.return_value = None
@@ -136,64 +164,23 @@ class TestCrossProfileIsolation:
         profile_db = AsyncMock()
         profile_db.execute.return_value = result_mock
 
-        with pytest.raises(HTTPException) as exc:
-            await get_memory_item(item_id=item_id, session=session, profile_db=profile_db)
-        assert exc.value.status_code == 404
+        with _memory_client("profile-B", profile_db) as client:
+            response = client.request(method, f"/memory/{item_id}", json=body)
+
+        assert response.status_code == 404, response.text
+        # The handler's own 404, not the router's "Not Found" for an unmatched path.
+        assert response.json()["detail"] == "Memory item not found"
 
         stmt = profile_db.execute.call_args.args[0]
-        where_cols = {getattr(getattr(c, "left", None), "name", None) for c in stmt._where_criteria}
-        assert {"id", "profile_id"} <= where_cols
-
-    @pytest.mark.asyncio
-    async def test_update_queries_by_id_and_profile_and_returns_404(self):
-        from fastapi import HTTPException
-
-        from api.memory import MemoryItemUpdate, update_memory_item
-
-        item_id = str(uuid.uuid4())
-        session = MagicMock(profile_id="profile-B")
-
-        result_mock = MagicMock()
-        result_mock.scalar_one_or_none.return_value = None
-
-        profile_db = AsyncMock()
-        profile_db.execute.return_value = result_mock
-
-        with pytest.raises(HTTPException) as exc:
-            await update_memory_item(
-                item_id=item_id,
-                data=MemoryItemUpdate(value="new"),
-                session=session,
-                profile_db=profile_db,
+        where = {
+            getattr(getattr(c, "left", None), "name", None): getattr(
+                getattr(c, "right", None), "value", None
             )
-        assert exc.value.status_code == 404
-
-        stmt = profile_db.execute.call_args.args[0]
-        where_cols = {getattr(getattr(c, "left", None), "name", None) for c in stmt._where_criteria}
-        assert {"id", "profile_id"} <= where_cols
-
-    @pytest.mark.asyncio
-    async def test_delete_queries_by_id_and_profile_and_returns_404(self):
-        from fastapi import HTTPException
-
-        from api.memory import delete_memory_item
-
-        item_id = str(uuid.uuid4())
-        session = MagicMock(profile_id="profile-B")
-
-        result_mock = MagicMock()
-        result_mock.scalar_one_or_none.return_value = None
-
-        profile_db = AsyncMock()
-        profile_db.execute.return_value = result_mock
-
-        with pytest.raises(HTTPException) as exc:
-            await delete_memory_item(item_id=item_id, session=session, profile_db=profile_db)
-        assert exc.value.status_code == 404
-
-        stmt = profile_db.execute.call_args.args[0]
-        where_cols = {getattr(getattr(c, "left", None), "name", None) for c in stmt._where_criteria}
-        assert {"id", "profile_id"} <= where_cols
+            for c in stmt._where_criteria
+        }
+        assert where == {"id": item_id, "profile_id": "profile-B"}
+        profile_db.delete.assert_not_called()
+        profile_db.commit.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
