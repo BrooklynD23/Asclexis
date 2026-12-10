@@ -92,12 +92,21 @@
       "docs/roles/devops-and-ci.md",
       "README.md"
     ],
+    "LICENSE": [
+      "README.md"
+    ],
+    "NOTICE": [
+      "README.md"
+    ],
     "README.md": [
       "docs/architecture/overview.md",
       "docs/dev/setup.md"
     ],
     "SECURITY.md": [
       "docs/roles/security-and-compliance.md",
+      "README.md"
+    ],
+    "THIRD_PARTY_NOTICES.md": [
       "README.md"
     ],
     "audit/2026-09-25/Devin-Audit-report.md": [
@@ -3074,7 +3083,10 @@
       "docs/INDEX.md",
       "docs/archive/README.md",
       "docs/plans/2026-10-29-session-handoff.md",
-      "docs/features/TASK_LIST.md"
+      "docs/features/TASK_LIST.md",
+      "LICENSE",
+      "NOTICE",
+      "THIRD_PARTY_NOTICES.md"
     ],
     "docs/00_architecture_plans_index.md": [
       "docs/features/TASK_LIST.md",

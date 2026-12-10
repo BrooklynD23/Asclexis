@@ -66,7 +66,7 @@ The backend exposes a REST API via FastAPI at `http://localhost:8000/api/v1`. Th
 
 ## License
 
-[TBD]
+Copyright 2026 Danny Tran. Licensed under the [Apache License, Version 2.0](LICENSE); see [`NOTICE`](NOTICE). Third-party packages keep their own licences, listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## Disclaimer
 
