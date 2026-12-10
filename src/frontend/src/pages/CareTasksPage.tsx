@@ -82,7 +82,7 @@ function CandidateCard({
   isAccepting: boolean;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 p-4 rounded-xl border border-black/6 bg-surface-muted">
+    <div className="flex items-start justify-between gap-4 p-4 rounded-xl border border-tint/6 bg-surface-muted">
       <div className="min-w-0">
         <p className="font-medium text-ink">{candidate.title}</p>
         {candidate.due_date && (
@@ -133,7 +133,7 @@ function TaskCard({
   return (
     <div
       data-care-task=""
-      className="flex flex-col gap-3 p-4 rounded-xl border border-black/6 bg-surface-elevated/60 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+      className="flex flex-col gap-3 p-4 rounded-xl border border-tint/6 bg-surface-elevated/60 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
     >
       <div className="min-w-0">
         {/* The state morph (M8): a 180 ms opacity crossfade of the label. The label row has a fixed height, so a change of
@@ -276,8 +276,8 @@ export function CareTasksPage() {
     return (
       <div className="space-y-6">
         <div className="space-y-2">
-          <div className="h-8 w-48 bg-black/5 animate-pulse rounded-lg" />
-          <div className="h-4 w-64 bg-black/5 animate-pulse rounded-lg" />
+          <div className="h-8 w-48 bg-tint/5 animate-pulse rounded-lg" />
+          <div className="h-4 w-64 bg-tint/5 animate-pulse rounded-lg" />
         </div>
         <ListSkeleton count={4} />
       </div>
@@ -329,7 +329,7 @@ export function CareTasksPage() {
           <select
             id="care-task-doc-select"
             ref={documentPickerRef}
-            className="w-full max-w-md px-3 py-2 rounded-xl border border-black/10 bg-surface-elevated text-sm text-ink focus-visible:ring-2 focus-visible:ring-accent"
+            className="w-full max-w-md px-3 py-2 rounded-xl border border-tint/10 bg-surface-elevated text-sm text-ink focus-visible:ring-2 focus-visible:ring-accent"
             value={selectedDocId}
             onChange={(event) => setSelectedDocId(event.target.value)}
           >

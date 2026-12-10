@@ -93,7 +93,7 @@ export function PreferencesSection() {
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-start">
       {/* Timezone */}
       <Card>
-        <CardHeader className="border-b border-black/4">
+        <CardHeader className="border-b border-tint/4">
           <CardTitle className="flex items-center gap-3">
             <Clock className="w-5 h-5 text-ink-secondary" />
             Timezone
@@ -107,7 +107,7 @@ export function PreferencesSection() {
             aria-label="Time zone"
             value={timezoneData?.timezone ?? 'UTC'}
             onChange={(e) => saveTimezone.mutate(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl bg-surface-muted text-sm text-ink border border-black/6 focus:outline-hidden focus:ring-2 focus:ring-accent transition-all"
+            className="w-full px-3 py-2 rounded-xl bg-surface-muted text-sm text-ink border border-tint/6 focus:outline-hidden focus:ring-2 focus:ring-accent transition-all"
           >
             {COMMON_TIMEZONES.map((tz) => (
               <option key={tz} value={tz}>{tz.replace(/_/g, ' ')}</option>
@@ -118,7 +118,7 @@ export function PreferencesSection() {
 
       {/* Voice Logging */}
       <Card>
-        <CardHeader className="border-b border-black/4">
+        <CardHeader className="border-b border-tint/4">
           <CardTitle className="flex items-center gap-3">
             <Mic className="w-5 h-5 text-ink-secondary" />
             Voice Logging
@@ -142,7 +142,7 @@ export function PreferencesSection() {
 
       {/* Streaks */}
       <Card>
-        <CardHeader className="border-b border-black/4">
+        <CardHeader className="border-b border-tint/4">
           <CardTitle className="flex items-center gap-3">
             <Flame className="w-5 h-5 text-ink-secondary" />
             Streaks

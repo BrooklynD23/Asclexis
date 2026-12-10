@@ -164,7 +164,7 @@ export function DoseLoggingModal({
                           'rounded-full text-xs',
                           skipReason === reason.value
                             ? 'bg-status-caution text-[var(--on-status)] shadow-xs hover:bg-status-caution hover:text-[var(--on-status)]'
-                            : 'bg-surface-sunken text-ink-secondary hover:bg-black/8'
+                            : 'bg-surface-sunken text-ink-secondary hover:bg-tint/8'
                         )}
                       >
                         {reason.label}
@@ -187,7 +187,7 @@ export function DoseLoggingModal({
                 placeholder="Any notes about this dose..."
                 rows={2}
                 className={cn(
-                  'flex w-full rounded-xl border border-black/8 bg-surface-elevated',
+                  'flex w-full rounded-xl border border-tint/8 bg-surface-elevated',
                   'px-3 py-2 text-sm text-ink placeholder:text-ink-tertiary',
                   'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-0 focus:border-accent',
                   'resize-none transition-[border-color,box-shadow]'

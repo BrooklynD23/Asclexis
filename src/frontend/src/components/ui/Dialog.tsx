@@ -169,7 +169,7 @@ export function Modal({
           <DialogPrimitive.Portal key="modal" forceMount>
             <DialogPrimitive.Overlay asChild forceMount>
               <m.div
-                className="fixed inset-0 z-[var(--z-modal)] bg-black/40"
+                className="fixed inset-0 z-[var(--z-modal)] bg-scrim/40"
                 initial={SCRIM.initial}
                 animate={SCRIM.animate}
                 exit={SCRIM.exit}

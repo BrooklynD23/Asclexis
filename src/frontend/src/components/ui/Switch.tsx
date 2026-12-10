@@ -29,9 +29,9 @@ const Switch = forwardRef<
   >
     <SwitchPrimitive.Thumb
       className={cn(
-        'pointer-events-none block h-5 w-5 rounded-full bg-white shadow-soft',
+        'pointer-events-none block h-5 w-5 rounded-full bg-[var(--thumb)] shadow-soft',
         'translate-x-0 transition-[translate] duration-[var(--dur-hover)] ease-[var(--ease-out)]',
-        'data-[state=checked]:translate-x-5',
+        'data-[state=checked]:translate-x-5 data-[state=checked]:bg-[var(--on-accent)]',
         'motion-reduce:transition-none'
       )}
     />

@@ -19,7 +19,7 @@ const SelectTrigger = forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'flex h-11 w-full items-center justify-between gap-2 rounded-xl border bg-white px-4 py-2',
+      'flex h-11 w-full items-center justify-between gap-2 rounded-xl border bg-surface-elevated px-4 py-2',
       'border-[var(--line-strong)] text-left text-ink',
       'data-[placeholder]:text-ink-tertiary',
       'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:border-accent',

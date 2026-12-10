@@ -591,13 +591,13 @@ describe('Skeleton and Badge (files in this row; no HC id)', () => {
 
   it('ListSkeleton shapes use the surface of the final list rows', () => {
     // Would not notice: drift between the placeholder and the rows the pages
-    // render (CareTasksPage and MedicationCoach use rounded-xl, border-black/6, bg-surface-muted).
+    // render (CareTasksPage and MedicationCoach use rounded-xl, border-tint/6, bg-surface-muted).
     // It pins the class list, not the rendered height.
     const { container } = render(<ListSkeleton count={1} />);
     const shape = container.querySelector('.rounded-xl') as HTMLElement;
 
     expect(shape).not.toBeNull();
-    expect(shape.className).toMatch(/border-black\/6/);
+    expect(shape.className).toMatch(/border-tint\/6/);
     expect(shape.className).toMatch(/bg-surface-muted/);
   });
 

@@ -50,6 +50,10 @@
   --color-muted-foreground: var(--ink-2);
   --color-border: var(--line);
 
+  /* Overlay inks: black-alpha hairlines and hover tints, and modal scrims (UI-DARK-PREP). */
+  --color-tint: var(--tint);
+  --color-scrim: var(--scrim);
+
   --color-accent: var(--accent);
   --color-accent-subtle: var(--accent-subtle);
   --color-accent-hover: var(--accent-hover);
@@ -182,6 +186,10 @@
     --info-subtle: #e6eef6;
     --band: #dcebe5;
     --pencil: #68645d;
+    /* Overlay inks (UI-DARK-PREP). tint: borders, dividers, hover and skeleton fills; scrim: behind a modal; thumb: the switch knob. */
+    --tint: #000000;
+    --scrim: #000000;
+    --thumb: #ffffff;
 
     /* Layers and motion (plan §2.2 and §2.6). Components read these; see motion/tokens.ts. */
     --z-toast: 40;
@@ -203,6 +211,7 @@
 
   /* Dark tokens (plan §2.2). Only used once UI-DARK-FLIP sets data-theme. */
   :root[data-theme='dark'] {
+    color-scheme: dark;
     --paper: #141412;
     --surface-1: #1c1c19;
     --surface-2: #262521;
@@ -228,6 +237,9 @@
     --info-subtle: #1c2633;
     --band: #1f3530;
     --pencil: #a29e95;
+    --tint: #ffffff;
+    --scrim: #000000;
+    --thumb: #c2beb5;
   }
 
   html {

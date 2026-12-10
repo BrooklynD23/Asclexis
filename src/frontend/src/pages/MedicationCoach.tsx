@@ -67,7 +67,7 @@ function SuggestionCard({
   const showReview = matchedMedication !== null;
 
   return (
-    <div className="flex items-start justify-between gap-4 p-4 rounded-xl border border-black/6 bg-surface-muted">
+    <div className="flex items-start justify-between gap-4 p-4 rounded-xl border border-tint/6 bg-surface-muted">
       <div className="min-w-0">
         <p className="text-xs font-medium uppercase tracking-wide text-ink-tertiary">
           {SUGGESTION_LABELS[suggestion.suggestion_type]}
@@ -149,7 +149,7 @@ function MedReconcilePanel({
         </label>
         <select
           id="med-reconcile-doc-select"
-          className="w-full max-w-md px-3 py-2 rounded-xl border border-black/10 bg-surface-elevated text-sm text-ink focus-visible:ring-2 focus-visible:ring-accent"
+          className="w-full max-w-md px-3 py-2 rounded-xl border border-tint/10 bg-surface-elevated text-sm text-ink focus-visible:ring-2 focus-visible:ring-accent"
           value={selectedDocId}
           onChange={(event) => setSelectedDocId(event.target.value)}
         >
