@@ -610,7 +610,7 @@ def test_hc_usage_036_lookup_probe_uses_only_the_first_non_empty_key(tmp_path):
     # is not a harness lookup, a Read of queue.md is.
     proj = tmp_path / "proj"
     proj.mkdir()
-    grep = [{"type": "tool_use", "id": "t1", "name": "Grep", "input": {"path": "/src", "pattern": "queue.md"}}]
+    grep = [{"type": "tool_use", "id": "t1", "name": "Grep", "input": {"path": "/src", "pattern": "READY.*queue.md"}}]
     read = [{"type": "tool_use", "id": "t2", "name": "Read", "input": {"file_path": "/docs/queue.md"}}]
     (proj / f"{_sid(1)}.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 1, tools=grep) + _msg("2026-12-07T10:00:01Z", "b", 1, tools=read))
     ledger = tmp_path / "l.jsonl"
