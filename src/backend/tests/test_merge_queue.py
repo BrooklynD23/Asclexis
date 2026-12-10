@@ -1535,7 +1535,8 @@ def test_hc_mq_062b_rename_or_removal_of_a_human_doc_is_refused(tmp_path, path):
 @pytest.mark.parametrize("path", ["docs/plans/2026-10-15-build-program/CLAUDE.md", "src/backend/AGENT.md", "CODEOWNERS",
                                   "docs/CODEOWNERS", "claude.md", "src/frontend/vitest.config.mts",
                                   "src/frontend/vitest.workspace.ts", "src/frontend/playwright.config.js",
-                                  "src/frontend/playwright.ci.config.ts"])
+                                  "src/frontend/playwright.ci.config.ts",
+                                  "src/frontend/playwright-ct.config.ts", "src/frontend/vitest-setup.ts"])
 def test_hc_mq_062c_other_spellings_and_locations_are_refused_too(tmp_path, path):
     """Fail closed: a nested rules file, a CODEOWNERS in any of GitHub's three places, another config extension."""
     rc, recs, r = run(tmp_path, ok_runner(with_files("pr_frontend_ok.json", files=[path])))

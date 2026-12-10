@@ -93,7 +93,7 @@ ASK_FIRST = tuple(re.compile(rx) for rx in (
 # Any depth, any case, any config extension: a look-alike is refused rather than merged.
 HUMAN_DOC_RE = re.compile(
     r"(^|/)(CLAUDE|AGENT)\.md$|^docs/agentic/harness\.md$|(^|/)CODEOWNERS$"
-    r"|(^|/)(playwright|vitest)(\.[\w-]+)*\.[cm]?[jt]s$", re.IGNORECASE)
+    r"|(^|/)(playwright|vitest)[\w.-]*\.[cm]?[jt]s$", re.IGNORECASE)
 LOCKFILES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "uv.lock", "Cargo.lock",
              "Pipfile.lock", "composer.lock", "Gemfile.lock", "npm-shrinkwrap.json"}
 DEP_RE = re.compile(r"^(requirements[^/]*\.(txt|in)|constraints[^/]*\.txt|pyproject\.toml|package\.json|Pipfile|setup\.py|setup\.cfg)$")
