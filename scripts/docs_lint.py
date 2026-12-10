@@ -24,6 +24,8 @@ Baseline rules:
       an unlinked doc is drift with a timestamp.
   13. (DOC-013) Everything under docs/archive/ carries a Historical Reference
       banner, so retained history cannot be mistaken for live guidance.
+  14. (DOC-014) docs/agentic/ holds no raw agent logs (.jsonl, .log, .gz) and no
+      file over 200,000 bytes; raw logs stay off-repo.
 """
 
 from __future__ import annotations
@@ -465,6 +467,33 @@ def _check_archive_policy(repo_root: Path) -> list[str]:
     return errors
 
 
+AGENTIC_MAX_BYTES = 200_000
+AGENTIC_RAW_LOG_SUFFIXES = {".jsonl", ".log", ".gz"}
+
+
+def _check_agentic_raw_logs(repo_root: Path) -> list[str]:
+    """DOC-014: docs/agentic/ holds docs and summaries, not raw agent logs.
+
+    Fails on any .jsonl/.log/.gz file or any file over AGENTIC_MAX_BYTES. The
+    largest legitimate file (recurring-failures.md) is about 75 KB.
+    """
+    errors: list[str] = []
+    agentic_dir = repo_root / "docs" / "agentic"
+    if not agentic_dir.is_dir():
+        return errors
+
+    for path in sorted(agentic_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        rel_path = path.relative_to(repo_root).as_posix()
+        if path.suffix in AGENTIC_RAW_LOG_SUFFIXES or path.stat().st_size > AGENTIC_MAX_BYTES:
+            errors.append(
+                f"{rel_path}: raw agent logs stay off-repo (owner Q2 2026-12-09, "
+                f"DOCS-TRANSCRIPTS-OUT; see docs/archive/evidence-manifest.md) (DOC-014)"
+            )
+    return errors
+
+
 def _check_orphaned_docs(repo_root: Path) -> list[str]:
     """DOC-011: every doc under docs/ is discoverable.
 
@@ -538,6 +567,7 @@ def lint_docs(repo_root: Path) -> list[str]:
         _check_frontend_readme_scripts,
         _check_canonical_order_consistency,
         _check_archive_policy,
+        _check_agentic_raw_logs,
         _check_orphaned_docs,
     )
 

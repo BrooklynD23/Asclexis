@@ -29,6 +29,7 @@ GEN_SPEC.loader.exec_module(generate_docs_index)
 
 _check_internal_links = docs_lint._check_internal_links
 _check_frontend_readme_scripts = docs_lint._check_frontend_readme_scripts
+_check_agentic_raw_logs = docs_lint._check_agentic_raw_logs
 
 
 def check_docs_index(repo_root: Path) -> int:
@@ -112,6 +113,54 @@ def test_doc009_passes_when_all_scripts_defined(tmp_path: Path) -> None:
 
     assert _check_frontend_readme_scripts(tmp_path) == []
 
+
+# --- DOC-014: raw agent logs stay off-repo ---------------------------------
+
+def _plant_agentic(tmp_path: Path, rel: str, size: int) -> None:
+    path = tmp_path / "docs" / "agentic" / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x" * size)
+
+
+def test_doc014_flags_planted_jsonl_log(tmp_path: Path) -> None:
+    _plant_agentic(tmp_path, "rsi-runs/x/session-log.jsonl", 10)
+
+    errors = _check_agentic_raw_logs(tmp_path)
+
+    assert len(errors) == 1, errors
+    assert "docs/agentic/rsi-runs/x/session-log.jsonl" in errors[0]
+    assert "DOC-014" in errors[0]
+
+
+def test_doc014_flags_log_and_gz_extensions(tmp_path: Path) -> None:
+    _plant_agentic(tmp_path, "a.log", 10)
+    _plant_agentic(tmp_path, "b.gz", 10)
+
+    assert len(_check_agentic_raw_logs(tmp_path)) == 2
+
+
+def test_doc014_size_limit_is_200000_bytes(tmp_path: Path) -> None:
+    _plant_agentic(tmp_path, "ok.md", 200_000)
+    assert _check_agentic_raw_logs(tmp_path) == []
+
+    _plant_agentic(tmp_path, "big.md", 200_001)
+    errors = _check_agentic_raw_logs(tmp_path)
+    assert len(errors) == 1, errors
+    assert "big.md" in errors[0]
+
+
+def test_doc014_passes_small_summary_json(tmp_path: Path) -> None:
+    _plant_agentic(tmp_path, "rsi-runs/x/summary.json", 5_000)
+
+    assert _check_agentic_raw_logs(tmp_path) == []
+
+
+def test_doc014_passes_when_docs_agentic_absent(tmp_path: Path) -> None:
+    assert _check_agentic_raw_logs(tmp_path) == []
+
+
+def test_doc014_passes_on_the_real_repo() -> None:
+    assert _check_agentic_raw_logs(REPO_ROOT) == []
 
 # --- Guard: the real repo must stay clean ---------------------------------
 

@@ -182,7 +182,7 @@ Links to: `docs/agentic/evals.md`, `docs/agentic/harness.md`, `docs/agentic/mcp-
 
 rsi-loop reads two logs that are git-ignored, so they stay on the machine that wrote them: - `.claude/logs/rsi/<date>.jsonl`, written by the `asclexis-rsi` mod when the session starts with…
 
-Links to: `docs/agentic/rsi-runs/2026-10-21-laptop/summary.json`, `docs/agentic/rsi-runs/2026-10-22-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-24-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-26-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-31-gpubox/summary.json`
+Links to: `docs/agentic/rsi-runs/2026-10-21-laptop/summary.json`, `docs/agentic/rsi-runs/2026-10-22-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-24-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-26-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-31-gpubox/summary.json`, `docs/archive/evidence-manifest.md`
 
 ## `docs/agile/AGILE_PLAN.md`
 
@@ -403,6 +403,12 @@ Links to: `docs/features/TASK_LIST.md`
 This document is a *list of reports*, each a different lens for a different reader. Skim the matrix in Report 0, then read whichever lens matters to you.
 
 Links to: `docs/features/TASK_LIST.md`
+
+## `docs/archive/evidence-manifest.md`
+
+**Evidence manifest: RSI raw logs**
+
+The ten RSI telemetry logs (`rsi-log.jsonl`, `session-log.jsonl`) under `docs/agentic/rsi-runs/` were removed from the public repo on owner decision Q2 of 2026-12-09 (row DOCS-TRANSCRIPTS-OUT). The…
 
 ## `docs/archive/plans/2026-02-15-sprint-06-handoff-prompt.md`
 
