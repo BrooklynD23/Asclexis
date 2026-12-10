@@ -65,6 +65,19 @@ _RULES: tuple[RedactionRule, ...] = (
         replacement="[SSN-REDACTED]",
         policy_levels=frozenset({"strict", "standard", "minimal"}),
     ),
+    # REDACT-STRICT-GAPS: an SSN written without dashes ("SSN 123456789",
+    # "Social Security No: 123 45 6789") when it carries an SSN label. Same
+    # levels as ssn. A bare 9-digit run (an accession or specimen number) is
+    # NOT matched: without the label it cannot be told apart from an SSN.
+    RedactionRule(
+        name="ssn_labelled",
+        pattern=re.compile(
+            r"(?i)\b(?:ssn|social[^\S\n]+security(?:[^\S\n]+(?:number|no\.?))?)"
+            r"(?:[^\S\n]*[#:]{1,2})?\s*\d{3}[ .]?\d{2}[ .]?\d{4}(?!\d)"
+        ),
+        replacement="[SSN-REDACTED]",
+        policy_levels=frozenset({"strict", "standard", "minimal"}),
+    ),
     RedactionRule(
         name="email",
         pattern=re.compile(
@@ -87,11 +100,12 @@ _RULES: tuple[RedactionRule, ...] = (
         pattern=re.compile(
             r"(?i)\b(?:patient\s+name(?P<pn>)\s*(?::\s*)?"
             r"(?=[^\W\d_](?:[\w\s\u0300-\u036f-]{0,80}?[^\x00-\x7f-]|[\w\s\u0300-\u036f]{0,80}?-))"
-            r"|(?:patient|name|mr\.?|mrs\.?|ms\.?|dr\.?)\s*(?::\s*)?)"
-            r"((?:[A-Za-z]{2,}(?![\w\u0300-\u036f-])(?:\s+[A-Za-z]{2,}(?![\w\u0300-\u036f-]))*\s+[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+(?:-[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?"
-            r"(?:[^\S\n]+(?!(?:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms)(?![\w\u0300-\u036f-]))[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+(?:-[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?)*"
-            r"|[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+(?:-[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?"
-            r"(?:[^\S\n]+(?!(?:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms)(?![\w\u0300-\u036f-]))[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+(?:-[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?)+))"
+            r"|(?:(?:patient|name|mrs?|ms|dr)(?:(?![^\W\d_])|(?=(?-i:[A-Z])))|(?:mrs?|ms|dr)\.)\s*(?::\s*)?)"
+            r"((?:[A-Za-z]{2,}(?![\w\u0300-\u036f-])\s+(?!(?:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms)(?![\w\u0300-\u036f-]))(?:[A-Za-z]{2,}(?![\w\u0300-\u036f-])(?:[^\S\n]+|[^\S\n]*\n(?:[^\S\n]*\n)?(?=[^\S\n]*(?:[^\W\d_]|[\u0300-\u036f])(?:[^\W\d_]|[\u0300-\u036f]|['\u2019.-])*(?:[^\S\n]+(?:[^\W\d_]|[\u0300-\u036f])(?:[^\W\d_]|[\u0300-\u036f]|['\u2019.-])*){0,3}[^\S\n]*(?:\n|\Z|[,;]))[^\S\n]*)(?!(?:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms)(?![\w\u0300-\u036f-])))*"
+            r"(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+(?:-(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?"
+            r"(?:(?:[^\S\n]+|[^\S\n]*\n(?:[^\S\n]*\n)?(?=[^\S\n]*(?:[^\W\d_]|[\u0300-\u036f])(?:[^\W\d_]|[\u0300-\u036f]|['\u2019.-])*(?:[^\S\n]+(?:[^\W\d_]|[\u0300-\u036f])(?:[^\W\d_]|[\u0300-\u036f]|['\u2019.-])*){0,3}[^\S\n]*(?:\n|\Z|[,;]))[^\S\n]*)(?!(?:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms)(?![\w\u0300-\u036f-]))(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+(?:-(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?)*"
+            r"|(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+(?:-(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?"
+            r"(?:(?:[^\S\n]+|[^\S\n]*\n(?:[^\S\n]*\n)?(?=[^\S\n]*(?:[^\W\d_]|[\u0300-\u036f])(?:[^\W\d_]|[\u0300-\u036f]|['\u2019.-])*(?:[^\S\n]+(?:[^\W\d_]|[\u0300-\u036f])(?:[^\W\d_]|[\u0300-\u036f]|['\u2019.-])*){0,3}[^\S\n]*(?:\n|\Z|[,;]))[^\S\n]*)(?!(?:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms)(?![\w\u0300-\u036f-]))(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+(?:-(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?)+))"
             r"(?(pn)(?:[.,]?[ \t]+(?!(?:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms)(?![\w\u0300-\u036f-]))"
             r"(?-i:[^\W\d_a-z\u00df-\u00f6\u00f8-\u00ff])[\w/.'\u2019\u0300-\u036f-]*){0,3})"
         ),
@@ -111,7 +125,9 @@ _RULES: tuple[RedactionRule, ...] = (
         name="address",
         pattern=re.compile(
             r"\b\d{1,5}\s+[A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)*"
-            r"\s+(?:St\.?|Ave\.?|Blvd\.?|Dr\.?|Rd\.?|Ln\.?|Ct\.?|Way)\b",
+            r"\s+(?:St\.?|Ave\.?|Blvd\.?|Dr\.?|Rd\.?|Ln\.?|Ct\.?|Way"
+            r"|Street|Avenue|Boulevard|Drive|Road|Lane|Court|Place|Pl\.?"
+            r"|Terrace|Ter\.?|Circle|Cir\.?|Parkway|Pkwy\.?|Highway|Hwy\.?)\b",
         ),
         replacement="[ADDRESS-REDACTED]",
         policy_levels=frozenset({"strict"}),
@@ -136,7 +152,7 @@ _RULES: tuple[RedactionRule, ...] = (
         pattern=re.compile(
             r"(?i)\b(?:mrn|medical\s+record\s+(?:number|no\.?))"
             r"(?:\s*\([^()\n]{1,40}\))?(?:\s*(?:no\.|#))?(?:\s*:)?(?:\s+[-\u2013\u2014=;])?"
-            r"\s*[A-Z0-9][A-Z0-9/.-]{3,}\b"
+            r"\s*(?!(?:patient|name)\b)[A-Z0-9][A-Z0-9/.-]{3,}\b"
         ),
         replacement="[MRN-REDACTED]",
         policy_levels=frozenset({"strict"}),
@@ -165,13 +181,56 @@ _RULES: tuple[RedactionRule, ...] = (
             r"|(?:patient|name)(?:\s*\([^()\n]{1,40}\)(?:\s*(?:no\.|#))?|\s*(?:no\.|#))"
             r"\s*:(?:\s*[-\u2013\u2014=;])?"
             r")\s*"
+            # REDACT-STRICT-GAPS: the value is never the next label's word, so an
+            # empty "Patient ID:" does not swallow "Patient"/"Name" of the label
+            # after it and leave that label's name visible.
+            r"(?!(?:patient|name|mrn|medical|dob|ssn|dr|mr|mrs|ms)(?![\w\u0300-\u036f-]))"
             r"(?:(?-i:[^\W\d_a-z\u00df-\u00f6\u00f8-\u00ff])[\w/.'\u2019\u0300-\u036f-]*"
-            r"(?:,[ \t]+(?-i:[^\W\d_a-z\u00df-\u00f6\u00f8-\u00ff])[\w/.'\u2019\u0300-\u036f-]*)?"
-            r"(?:[ \t]+(?-i:(?:de|la|del|van|der|von|da|di|du|le|bin|al)[ \t]+)*(?-i:[^\W\d_a-z\u00df-\u00f6\u00f8-\u00ff])[\w/.'\u2019\u0300-\u036f-]*){0,3}"
+            r"(?:,[ \t]+(?!(?:patient|name|mrn|medical|dob|ssn|dr|mr|mrs|ms)(?![\w\u0300-\u036f-]))(?-i:[^\W\d_a-z\u00df-\u00f6\u00f8-\u00ff])[\w/.'\u2019\u0300-\u036f-]*)?"
+            r"(?:[ \t]+(?-i:(?:de|la|del|van|der|von|da|di|du|le|bin|al)[ \t]+)*(?!(?:patient|name|mrn|medical|dob|ssn|dr|mr|mrs|ms)(?![\w\u0300-\u036f-]))(?-i:[^\W\d_a-z\u00df-\u00f6\u00f8-\u00ff])[\w/.'\u2019\u0300-\u036f-]*){0,3}"
             r"|[^\W_][\w/.'\u2019-]*)"
         ),
         replacement="[ID-REDACTED]",
         policy_levels=frozenset({"strict"}),
+    ),
+    # REDACT-STRICT-GAPS: a title or a "Patient:" / "Name:" / "Patient Name"
+    # label followed by ONE capitalised word ("Mrs Patel", "Dr. O'Brien",
+    # "Patient: Doe"), which name_context leaves because it needs two words.
+    # Before REDACT-STRICT-GAPS such a word was hidden only when name_context
+    # ran on across a newline and ate the next line's first word (often a lab
+    # analyte); this rule keeps it hidden without that. Titles are
+    # case-sensitive ("MS Contin" stays); a bare "patient"/"name" needs a colon,
+    # and "name" after a thing word ("Test name:", "Medication name:") is not a
+    # person label. A label that ends its line may take the name on the next line.
+    # Placed after spaced_labelled_id so strict keeps that rule's longer
+    # matches ("Patient Name: Doe, Jane"); the label and the space before the
+    # name are never two adjacent space runs (linear time, HC-REDACT-017).
+    RedactionRule(
+        name="single_name_after_label",
+        pattern=re.compile(
+            r"(?:\b(?:Mrs?|Ms|Dr)(?:\.|(?![^\W\d_]))"
+            r"[^\S\n]*|(?i:\bpatient[^\S\n]+name(?:\b(?:[^\S\n]*:)?|(?=(?-i:[A-Z])))|\b(?:patient|(?<!test[ \t])(?<!analyte[ \t])(?<!medication[ \t])(?<!drug[ \t])(?<!brand[ \t])(?<!generic[ \t])(?<!specimen[ \t])(?<!sample[ \t])(?<!product[ \t])(?<!panel[ \t])(?<!procedure[ \t])(?<!study[ \t])(?<!file[ \t])(?<!lab[ \t])(?<!facility[ \t])(?<!company[ \t])(?<!device[ \t])name)[^\S\n]*:)(?:[^\S\n]*\n){0,2}[^\S\n]*)"
+            r"(?:[^\W\d_]['\u2019])?[^\W\d_a-z\u00df-\u00f6\u00f8-\u00ff](?:[^\W\d_]|[\u0300-\u036f])+"
+            r"(?:-(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?"
+        ),
+        replacement="[NAME-REDACTED]",
+        policy_levels=frozenset({"strict", "standard"}),
+    ),
+    # REDACT-STRICT-GAPS: the same one word after a bare "Patient" / "Name" /
+    # "Patient Name" label with no colon (also glued before a capital, as PDF
+    # extraction writes it), but only when the word ends a header field: the
+    # next thing is another label word, a line break or the end of the text
+    # ("Patient Smith DOB 01/02/1980", "Name Doe\tPhone ..."), or a tag an earlier
+    # rule left there ("[DOB-REDACTED]"). Opus review r4.
+    RedactionRule(
+        name="single_name_bare_label",
+        pattern=re.compile(
+            r"(?i:\b(?:patient(?:[^\S\n]+name)?|name)(?:\b|(?=(?-i:[A-Z]))))[^\S\n]*"
+            r"(?:[^\W\d_]['\u2019])?[^\W\d_a-z\u00df-\u00f6\u00f8-\u00ff](?:[^\W\d_]|[\u0300-\u036f])+"
+            r"(?:-(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?(?=[^\S\n]*(?:(?i:(?:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms))(?![\w-])|\[[A-Z]+-REDACTED\]|\n|\Z))"
+        ),
+        replacement="[NAME-REDACTED]",
+        policy_levels=frozenset({"strict", "standard"}),
     ),
     RedactionRule(
         name="numeric_date",

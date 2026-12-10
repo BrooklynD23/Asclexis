@@ -99,7 +99,7 @@ export function AssistantPrivacySection() {
                       id="external-provider-select"
                       value={externalProvider}
                       onChange={(e) => setExternalProvider(e.target.value)}
-                      className="w-full px-3 py-2.5 h-11 rounded-xl bg-surface-elevated text-sm text-ink border border-black/8 focus:outline-hidden focus:ring-2 focus:ring-accent transition-all"
+                      className="w-full px-3 py-2.5 h-11 rounded-xl bg-surface-elevated text-sm text-ink border border-tint/8 focus:outline-hidden focus:ring-2 focus:ring-accent transition-[border-color,box-shadow]"
                     >
                       <option value="">Select provider</option>
                       <option value="openai">OpenAI</option>
@@ -114,7 +114,7 @@ export function AssistantPrivacySection() {
                       value={externalKey}
                       onChange={(e) => setExternalKey(e.target.value)}
                       placeholder="sk-..."
-                      className="w-full px-3 py-2.5 h-11 rounded-xl bg-surface-elevated text-sm text-ink border border-black/8 focus:outline-hidden focus:ring-2 focus:ring-accent transition-all"
+                      className="w-full px-3 py-2.5 h-11 rounded-xl bg-surface-elevated text-sm text-ink border border-tint/8 focus:outline-hidden focus:ring-2 focus:ring-accent transition-[border-color,box-shadow]"
                     />
                   </div>
                   <div>
@@ -125,7 +125,7 @@ export function AssistantPrivacySection() {
                       value={externalModel}
                       onChange={(e) => setExternalModel(e.target.value)}
                       placeholder="e.g. gpt-4o, claude-sonnet"
-                      className="w-full px-3 py-2.5 h-11 rounded-xl bg-surface-elevated text-sm text-ink border border-black/8 focus:outline-hidden focus:ring-2 focus:ring-accent transition-all"
+                      className="w-full px-3 py-2.5 h-11 rounded-xl bg-surface-elevated text-sm text-ink border border-tint/8 focus:outline-hidden focus:ring-2 focus:ring-accent transition-[border-color,box-shadow]"
                     />
                   </div>
                 </m.div>

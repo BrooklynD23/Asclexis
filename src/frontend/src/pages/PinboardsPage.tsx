@@ -247,12 +247,14 @@ export function PinboardsPage() {
         <div className="grid gap-6 lg:grid-cols-[16rem_1fr]">
           <Card><CardContent className="p-2">
             {pinboards.map((board) => (
-              <button key={board.id} type="button" onClick={() => selectBoard(board.id)}
-                className={`w-full rounded-xl px-3 py-2 text-left text-sm [overflow-wrap:anywhere] ${
-                  board.id === selectedId ? 'bg-accent-subtle text-accent' : 'text-ink-secondary hover:bg-surface-muted'
+              <Button key={board.id} type="button" variant="ghost" onClick={() => selectBoard(board.id)}
+                className={`w-full justify-start px-3 py-2 text-left font-normal [overflow-wrap:anywhere] ${
+                  board.id === selectedId
+                    ? 'bg-accent-subtle text-accent hover:bg-accent-subtle hover:text-accent'
+                    : 'text-ink-secondary hover:bg-surface-muted'
                 }`}>
                 {board.name}
-              </button>
+              </Button>
             ))}
           </CardContent></Card>
 

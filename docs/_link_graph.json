@@ -20,6 +20,7 @@
       "docs/roles/devops-and-ci.md"
     ],
     "AGENT.md": [
+      "docs/agentic/FEATURE_MAP.md",
       "docs/agentic/harness.md",
       "docs/agentic/orchestration.md",
       "docs/architecture/README.md",
@@ -51,6 +52,7 @@
       "CLAUDE.md"
     ],
     "CLAUDE.md": [
+      "docs/agentic/FEATURE_MAP.md",
       "docs/agentic/evals.md",
       "docs/agentic/harness.md",
       "docs/agentic/orchestration.md",
@@ -92,12 +94,21 @@
       "docs/roles/devops-and-ci.md",
       "README.md"
     ],
+    "LICENSE": [
+      "README.md"
+    ],
+    "NOTICE": [
+      "README.md"
+    ],
     "README.md": [
       "docs/architecture/overview.md",
       "docs/dev/setup.md"
     ],
     "SECURITY.md": [
       "docs/roles/security-and-compliance.md",
+      "README.md"
+    ],
+    "THIRD_PARTY_NOTICES.md": [
       "README.md"
     ],
     "audit/2026-09-25/Devin-Audit-report.md": [
@@ -307,6 +318,14 @@
       "README.md",
       "CLAUDE.md"
     ],
+    "docs/agentic/l0-ledger-template.md": [
+      "docs/agentic/l0-ledger.md",
+      "docs/agentic/orchestration.md"
+    ],
+    "docs/agentic/l0-ledger.md": [
+      "docs/agentic/l0-ledger-template.md",
+      "docs/agentic/orchestration.md"
+    ],
     "docs/agentic/mcp-tools.md": [
       "docs/agentic/harness.md",
       "docs/agentic/roadmap.md",
@@ -314,6 +333,7 @@
       "docs/research/2026-09-08/PLAN.md"
     ],
     "docs/agentic/orchestration.md": [
+      "docs/agentic/l0-ledger.md",
       "docs/architecture/overview.md",
       "docs/capstone-report/implementation-program.md",
       "docs/plans/2026-10-15-build-program/RUNBOOK.md",
@@ -325,6 +345,7 @@
       "docs/agentic/roadmap.md"
     ],
     "docs/agentic/recurring-failures.md": [
+      "docs/agentic/l0-ledger.md",
       "docs/architecture/overview.md",
       "docs/capstone-report/implementation-program.md",
       "docs/features/TASK_LIST.md",
@@ -440,6 +461,7 @@
     ],
     "docs/architecture/frontend.md": [
       "docs/00_architecture_plans_index.md",
+      "docs/agentic/FEATURE_MAP.md",
       "docs/architecture/README.md",
       "src/frontend/README.md",
       "AGENT.md"
@@ -737,6 +759,7 @@
     "docs/capstone-report/owner-decisions-2026-09-27.md": [
       "docs/02_frontend_accessibility_plan.md",
       "docs/agentic/harness.md",
+      "docs/agentic/l0-ledger.md",
       "docs/agentic/orchestration.md",
       "docs/architecture/README.md",
       "docs/architecture/pipelines.md",
@@ -798,6 +821,7 @@
       "docs/plans/2026-11-06-docs-audit-rows-plan.md",
       "docs/plans/2026-11-06-owner-answers-rows-plan.md",
       "docs/plans/2026-11-07-three-rows-plan.md",
+      "docs/plans/2026-12-09-batch-1209b-docs-arch-plan.md",
       "docs/research/2026-10-20-rrsi-harness2/00-README.md",
       "docs/research/2026-10-20-rrsi-harness2/01-harness2.md",
       "docs/research/2026-10-20-rrsi-harness2/02-verdicts.md",
@@ -1554,6 +1578,16 @@
       "docs/plans/2026-10-15-build-program/queue.md"
     ],
     "docs/plans/2026-12-08-batch-1208b-agent-arch-plan.md": [
+      "docs/plans/2026-10-15-build-program/queue.md"
+    ],
+    "docs/plans/2026-12-08-batch-1208c-agentic-upgrade-plan.md": [
+      "docs/plans/2026-10-15-build-program/queue.md"
+    ],
+    "docs/plans/2026-12-09-batch-1209a-plan.md": [
+      "docs/capstone-report/owner-decisions-2026-09-27.md",
+      "docs/plans/2026-10-15-build-program/queue.md"
+    ],
+    "docs/plans/2026-12-09-batch-1209b-docs-arch-plan.md": [
       "docs/plans/2026-10-15-build-program/queue.md"
     ],
     "docs/plans/archive/HUMAN-BLOCKERS.md": [
@@ -2868,6 +2902,7 @@
       "docs/user/getting-started.md"
     ],
     "feature_list.json": [
+      "docs/agentic/FEATURE_MAP.md",
       "docs/agentic/evals.md",
       "docs/agentic/harness.md",
       "docs/agentic/progress.md",
@@ -3059,7 +3094,10 @@
       "docs/INDEX.md",
       "docs/archive/README.md",
       "docs/plans/2026-10-29-session-handoff.md",
-      "docs/features/TASK_LIST.md"
+      "docs/features/TASK_LIST.md",
+      "LICENSE",
+      "NOTICE",
+      "THIRD_PARTY_NOTICES.md"
     ],
     "docs/00_architecture_plans_index.md": [
       "docs/features/TASK_LIST.md",
@@ -3119,6 +3157,12 @@
       "docs/capstone-report/owner-decisions-2026-09-27.md",
       "docs/plans/2026-10-23-frontend-revamp-plan.md"
     ],
+    "docs/agentic/FEATURE_MAP.md": [
+      "CLAUDE.md",
+      "AGENT.md",
+      "feature_list.json",
+      "docs/architecture/frontend.md"
+    ],
     "docs/agentic/alignment-judge-prompt.md": [
       "docs/agentic/eval-cards/agentic-alignment.md"
     ],
@@ -3145,6 +3189,15 @@
     "docs/agentic/harness2-sandbox.md": [
       "docs/research/2026-10-20-rrsi-harness2/01-harness2.md"
     ],
+    "docs/agentic/l0-ledger-template.md": [
+      "docs/agentic/l0-ledger.md"
+    ],
+    "docs/agentic/l0-ledger.md": [
+      "docs/capstone-report/owner-decisions-2026-09-27.md",
+      "docs/agentic/orchestration.md",
+      "docs/agentic/l0-ledger-template.md",
+      "docs/agentic/recurring-failures.md"
+    ],
     "docs/agentic/mcp-tools.md": [
       "docs/agentic/harness.md",
       "docs/agentic/evals.md"
@@ -3158,7 +3211,9 @@
       "audit/2026-09-25/README.md",
       "audit/2026-09-25/swarm-2026-09-27/ledger.md",
       "docs/capstone-report/owner-decisions-2026-09-27.md",
-      "docs/reviews/2026-09-27-swarm/W04-r1-prompt.md"
+      "docs/reviews/2026-09-27-swarm/W04-r1-prompt.md",
+      "docs/agentic/l0-ledger.md",
+      "docs/agentic/l0-ledger-template.md"
     ],
     "docs/agentic/progress.md": [
       "docs/brand/brand-guidelines.md",
@@ -3596,6 +3651,7 @@
       "docs/plans/2026-11-06-owner-answers-rows-plan.md",
       "docs/plans/2026-11-07-three-rows-plan.md",
       "docs/plans/2026-11-08-batch-1107f-3-plan.md",
+      "docs/plans/2026-12-09-batch-1209a-plan.md",
       "docs/plans/2026-09-27-W08-bundled-embedding-model.md",
       "docs/capstone-report/README.md"
     ],
@@ -4141,6 +4197,7 @@
       "docs/plans/2026-10-15-build-program/lane-C-schema-lifecycle.md",
       "docs/plans/2026-10-23-frontend-revamp-plan.md",
       "docs/plans/2026-12-08-batch-1208b-agent-arch-plan.md",
+      "docs/plans/2026-12-08-batch-1208c-agentic-upgrade-plan.md",
       "docs/plans/2026-12-08-batch-1208a-plan.md",
       "docs/plans/archive/README.md",
       "docs/plans/2026-11-07-seven-rows-plan.md",
@@ -4184,6 +4241,8 @@
       "docs/plans/2026-11-06-docs-audit-rows-plan.md",
       "docs/plans/2026-10-13-wearables-01-flag-router.md",
       "docs/plans/2026-10-13-wearables-02-contract-migration.md",
+      "docs/plans/2026-12-09-batch-1209a-plan.md",
+      "docs/plans/2026-12-09-batch-1209b-docs-arch-plan.md",
       "docs/archive/plans/2026-10-18-session-handoff.md",
       "docs/capstone-report/implementation-program.md"
     ],
@@ -4409,6 +4468,9 @@
       "docs/plans/2026-10-13-wearables-00-program.md",
       "docs/plans/2026-10-13-wearables-08-trends.md",
       "docs/plans/2026-10-13-wearables-09-packet.md"
+    ],
+    "docs/plans/2026-12-09-batch-1209b-docs-arch-plan.md": [
+      "docs/capstone-report/owner-decisions-2026-09-27.md"
     ],
     "docs/plans/archive/README.md": [
       "docs/plans/archive/HUMAN-BLOCKERS.md",

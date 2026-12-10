@@ -476,7 +476,7 @@ describe('HC-UIAUTH-003: the Lift on unlock holds no secret', () => {
     expect(Number(ghost.style.zIndex)).toBeGreaterThan(0);
     expect(ghost.style.boxShadow).toBe('');
     expect(ghost.className).toMatch(/\bborder\b/);
-    expect(ghost.className).toMatch(/border-black\/4/);
+    expect(ghost.className).toMatch(/border-tint\/4/);
     expect(ghost.className).toMatch(/bg-surface-elevated/);
     expect(lifts[0].options.duration).toBe(duration.md * 1000);
     expect(lifts[0].options.easing).toBe(`cubic-bezier(${ease.out.join(', ')})`);

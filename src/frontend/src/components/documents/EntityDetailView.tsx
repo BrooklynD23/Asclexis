@@ -144,7 +144,7 @@ export function EntityDetailView({
             and re-wrapped the value beside it. A block row has one width, so a chip changes no value. */}
         <table role="table" className="block w-full text-sm">
           <thead role="rowgroup" className="hidden">
-            <tr role="row" className="border-b border-black/6">
+            <tr role="row" className="border-b border-tint/6">
               <th role="columnheader" className="text-left py-2 text-ink-tertiary font-medium">Field</th>
               <th role="columnheader" className="text-left py-2 text-ink-tertiary font-medium">Value</th>
               {onSetVerification && (
@@ -162,7 +162,7 @@ export function EntityDetailView({
                   id={`entity-row-${entity.id}`}
                   role="row"
                   className={cn(
-                    'block border-b border-black/4 py-2',
+                    'block border-b border-tint/4 py-2',
                     isLowConfidence && 'border-dashed border-status-caution/30',
                     highlightEntityId === entity.id && 'bg-accent/10'
                   )}

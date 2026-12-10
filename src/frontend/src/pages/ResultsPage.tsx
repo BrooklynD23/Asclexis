@@ -694,8 +694,9 @@ export function ResultsPage() {
                       const selected = effectiveAnalyte === obs.analyte_canonical;
                       return (
                         <li key={obs.analyte_canonical} className="shrink-0 lg:shrink">
-                          <button
+                          <Button
                             type="button"
+                            variant="ghost"
                             aria-current={selected ? 'true' : undefined}
                             onClick={() => setSelectedAnalyte(obs.analyte_canonical)}
                             className={cn(chipBase, selected && 'border-accent bg-accent-subtle lg:bg-accent-subtle')}
@@ -717,7 +718,7 @@ export function ResultsPage() {
                                 !
                               </Badge>
                             )}
-                          </button>
+                          </Button>
                         </li>
                       );
                     })}

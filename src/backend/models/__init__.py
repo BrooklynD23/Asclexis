@@ -39,6 +39,7 @@ from .observation import Observation
 from .pinboard import Pinboard, PinboardItem
 from .profile import Profile
 from .response_feedback import ResponseFeedback
+from .wearable import WearableDailyMetric, WearableImport, WearableMetricReview
 
 __all__ = [
     # Master database
@@ -85,6 +86,10 @@ __all__ = [
     "Pinboard",
     "PinboardItem",
     "ExportArtifact",
+    # Wearable summaries (per-profile, WEAR-02)
+    "WearableImport",
+    "WearableDailyMetric",
+    "WearableMetricReview",
     # Response feedback (per-profile)
     "ResponseFeedback",
 ]

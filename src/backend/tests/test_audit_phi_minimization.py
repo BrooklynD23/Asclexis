@@ -32,6 +32,7 @@ from core.audit import (
     log_observation_event,
     log_pinboard_event,
     log_profile_event,
+    log_wearable_event,
 )
 
 
@@ -169,6 +170,11 @@ async def test_hc_aud_003b_registered_action_passes_through():
             log_pinboard_event,
             ["view", "create", "update", "delete", "item_add", "item_remove", "export"],
             {"profile_id": "p1", "pinboard_id": "b1"},
+        ),
+        (
+            log_wearable_event,
+            ["import", "review", "delete", "view"],
+            {"profile_id": "p1"},
         ),
         (
             log_auth_event,

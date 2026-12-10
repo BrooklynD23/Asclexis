@@ -20,7 +20,7 @@ import {
   Eye,
   EyeOff,
 } from 'lucide-react';
-import { Button, Card, CardContent, Input } from '@/components/ui';
+import { Button, Card, CardContent, IconButton, Input } from '@/components/ui';
 import { ShowcaseReveal } from '@/components/ui/ShowcaseReveal';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { duration, ease } from '@/motion/tokens';
@@ -102,7 +102,7 @@ function startLift(panel: HTMLElement | null, reduced: boolean): void {
         ghost.setAttribute('data-lift-ghost', '');
         ghost.setAttribute('aria-hidden', 'true');
         // The plain Card surface (border, no shadow: plan E1).
-        ghost.className = 'rounded-2xl border border-black/4 bg-surface-elevated';
+        ghost.className = 'rounded-2xl border border-tint/4 bg-surface-elevated';
         Object.assign(ghost.style, {
           position: 'fixed',
           top: `${rect.top}px`,
@@ -545,11 +545,12 @@ export function ProfileSetup() {
                           }
                           className="aria-[invalid=true]:border-status-critical"
                         />
-                        <button
+                        <IconButton
                           type="button"
+                          variant="ghost"
                           onClick={() => setShowPassword(!showPassword)}
                           disabled={isCreating}
-                          className="absolute right-2 top-[32px] flex h-8 w-8 items-center justify-center rounded-lg text-ink-secondary hover:text-ink transition-colors"
+                          className="absolute right-0.5 top-[26px] rounded-lg"
                           aria-label={showPassword ? 'Hide password' : 'Show password'}
                         >
                           {showPassword ? (
@@ -557,7 +558,7 @@ export function ProfileSetup() {
                           ) : (
                             <Eye className="w-5 h-5" />
                           )}
-                        </button>
+                        </IconButton>
                       </div>
                     </ShowcaseReveal>
 

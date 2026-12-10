@@ -51,8 +51,7 @@ The sidebar renders `navGroups` from [`navConfig.ts`](../src/components/layout/n
 | Pinboards | `/pinboards` |
 | Results | `/results` (`/trends` and `/interpret` redirect here) |
 | Ask | `/explain` |
-| Medications | `/medications` |
-| Reminders | `/notifications` (redirects to `/medications?tab=reminders`) |
+| Medications | `/medications` (Reminders is its `?tab=reminders` tab; `/notifications` redirects there) |
 | Follow-ups | `/care-tasks` |
 | Doctor summary | `/export` |
 

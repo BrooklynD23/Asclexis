@@ -166,22 +166,15 @@ function AskCitation({
           <ObservationSourceTrace
             observation={observation}
             trigger={
-              <button
-                type="button"
-                className="inline-flex min-h-target items-center text-sm font-medium text-accent underline underline-offset-4"
-              >
+              <Button type="button" variant="link" className="px-0 py-0">
                 Open source
-              </button>
+              </Button>
             }
           />
         ) : !observation && target ? (
-          <button
-            type="button"
-            onClick={() => navigate(target)}
-            className="inline-flex min-h-target items-center text-sm font-medium text-accent underline underline-offset-4"
-          >
+          <Button type="button" variant="link" onClick={() => navigate(target)} className="px-0 py-0">
             Show this result in the source document
-          </button>
+          </Button>
         ) : null}
       </SourceBlock>
     );
@@ -211,20 +204,24 @@ function AskCitation({
 
   if (target) {
     return (
-      <button
+      <Button
         type="button"
+        variant="ghost"
         data-t0=""
         onClick={() => navigate(target)}
         title="Show this result in the source document"
         className={cn(
-          'inline-flex min-h-target max-w-full items-center gap-1 rounded-lg px-2 text-left text-xs transition-colors [overflow-wrap:anywhere]',
-          'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1',
-          tone
+          'h-auto max-w-full gap-1 rounded-lg px-2 py-0 text-left text-xs font-normal [overflow-wrap:anywhere]',
+          tone,
+          // ghost's hover would swap the tone for ink; keep the tone's own colours on hover.
+          citation.source === 'Your Results'
+            ? 'hover:bg-accent-subtle hover:text-accent'
+            : 'hover:bg-surface-muted hover:text-ink-secondary'
         )}
       >
         <FileText className="w-3 h-3 shrink-0" aria-hidden="true" />[{index + 1}] {label}
         <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
-      </button>
+      </Button>
     );
   }
 
@@ -530,6 +527,20 @@ export function ExplainAssistant() {
     if (tier) return `Tier: ${tier}`;
     return 'Local model';
   }, [modelSettings, externalApi, providerInfo, providerInfoPending]);
+  // The chip says "no model installed" only when the installed-model state says so: the Settings page's
+  // tier_availability has no downloaded tier besides the always-there template, and the provider is the llama_cpp
+  // one those tiers describe (an Ollama model is not a tier, so its absence there proves nothing). Every other
+  // no-model answer (runner unreachable or not loaded, knowledge base only) says "not available right now".
+  // An external API in use is a model, so its own summary stays; before the first answer the name stays too.
+  const llamaCppProvider = /^llama[_-]?cpp$/.test(providerInfo?.llm_provider?.toLowerCase().trim() ?? '');
+  const tiers = Object.values(modelSettings?.tier_availability ?? {}).filter((t) => t.tier !== 'template');
+  const noModelInstalled = llamaCppProvider && tiers.length > 0 && tiers.every((t) => !t.downloaded);
+  const modelChipText =
+    modelUnavailable && !externalApi?.use_external_api
+      ? noModelInstalled
+        ? 'Template answers, no model installed'
+        : 'Template answers, model not available right now'
+      : activeModelSummary;
 
   // Keep the newest message in view by scrolling the list itself. scrollIntoView on a sentinel also scrolls every
   // ancestor, which moved the whole page on each send (and on load). Set before paint and without easing, so a
@@ -705,7 +716,7 @@ export function ExplainAssistant() {
         </div>
 
         {message.citations && message.citations.length > 0 && (
-          <div className="mt-3 pt-3 border-t border-black/8">
+          <div className="mt-3 pt-3 border-t border-tint/8">
             <p className="text-xs text-ink-secondary mb-2">Sources:</p>
             <AskCitations
               citations={message.citations}
@@ -716,7 +727,7 @@ export function ExplainAssistant() {
         )}
 
         {message.verification && message.verification.enabled && (
-          <div className="mt-3 pt-3 border-t border-black/8">
+          <div className="mt-3 pt-3 border-t border-tint/8">
             <div className="flex items-center gap-2 text-xs">
               <CheckCircle2 className="w-3 h-3 text-status-success" />
               <span className="text-ink-secondary">
@@ -748,7 +759,7 @@ export function ExplainAssistant() {
         {message.role === 'assistant' && !message.error && (() => {
           const fs = getFeedbackState(message.id);
           return (
-            <div className="mt-3 pt-2 border-t border-black/6">
+            <div className="mt-3 pt-2 border-t border-tint/6">
               <div className="flex items-center gap-1">
                 <span className="text-xs text-ink-tertiary mr-1">Was this helpful?</span>
                 <IconButton
@@ -805,9 +816,10 @@ export function ExplainAssistant() {
                 <div className="mt-2 space-y-2">
                   <div className="flex flex-wrap gap-1">
                     {FEEDBACK_TAGS.map((tag) => (
-                      <button
+                      <Button
                         key={tag}
                         type="button"
+                        variant="ghost"
                         aria-pressed={fs.selectedTags.includes(tag)}
                         onClick={() => {
                           const tags = fs.selectedTags.includes(tag)
@@ -816,14 +828,14 @@ export function ExplainAssistant() {
                           updateFeedbackState(message.id, { selectedTags: tags });
                         }}
                         className={cn(
-                          'text-xs px-3 py-1.5 rounded-full border transition-colors',
+                          'rounded-full border px-3 py-1.5 text-xs font-normal',
                           fs.selectedTags.includes(tag)
-                            ? 'bg-accent text-[var(--on-accent)] border-accent'
-                            : 'bg-surface-elevated text-ink-secondary border-border hover:border-accent hover:text-accent'
+                            ? 'bg-accent text-[var(--on-accent)] border-accent hover:bg-accent hover:text-[var(--on-accent)]'
+                            : 'bg-surface-elevated text-ink-secondary border-border hover:bg-surface-elevated hover:border-accent hover:text-accent'
                         )}
                       >
                         {tag.replace(/_/g, ' ')}
-                      </button>
+                      </Button>
                     ))}
                   </div>
 
@@ -881,12 +893,12 @@ export function ExplainAssistant() {
             'lg:h-[calc(100dvh-var(--shell-top-h,4rem)-var(--shell-bottom-h,3rem)-4rem)]'
           )}
         >
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-black/4 px-4 py-3 lg:px-6 lg:py-4">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-tint/4 px-4 py-3 lg:px-6 lg:py-4">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-accent-subtle flex items-center justify-center">
                 <Sparkles className="w-4 h-4 text-accent" />
               </div>
-              <h1 className="font-display text-xl font-semibold tracking-tight text-ink">Explain Assistant</h1>
+              <h1 className="font-display text-xl font-semibold tracking-tight text-ink">Ask</h1>
             </div>
             <div className="flex min-h-target min-w-0 items-center gap-2">
               {messages.length > 0 && (
@@ -901,12 +913,12 @@ export function ExplainAssistant() {
                   New
                 </Button>
               )}
-              <Badge variant="info" className="gap-1.5 max-w-[min(20rem,55vw)]" title={activeModelSummary}>
+              <Badge variant="info" className="gap-1.5 max-w-[min(20rem,55vw)]" title={modelChipText}>
                 <FileText className="w-3 h-3 shrink-0" />
                 {modelSettingsLoading ? (
-                  <span className="inline-block h-3.5 w-28 bg-white/50 animate-pulse rounded-sm" aria-hidden />
+                  <span className="inline-block h-3.5 w-28 bg-surface-elevated/50 animate-pulse rounded-sm" aria-hidden />
                 ) : (
-                  <span className="truncate">{activeModelSummary}</span>
+                  <span className="truncate">{modelChipText}</span>
                 )}
               </Badge>
             </div>
@@ -1017,27 +1029,23 @@ export function ExplainAssistant() {
             </div>
           </div>
 
-          <div className="shrink-0 border-t border-black/4 p-4">
+          <div className="shrink-0 border-t border-tint/4 p-4">
             <div className="mb-3 flex items-center gap-2 max-lg:overflow-x-auto max-lg:pb-1 lg:flex-wrap">
               <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-ink-tertiary max-lg:sr-only">
                 <History className="w-3 h-3" />
                 Ask about your records
               </span>
               {RECORD_QUERY_CHIPS.map((question) => (
-                <button
+                <Button
                   key={question}
                   type="button"
+                  variant="ghost"
                   onClick={() => handleSend(question)}
                   disabled={sendMessage.isPending}
-                  className={cn(
-                    'shrink-0 px-3 py-1.5 rounded-full text-xs',
-                    'bg-surface-muted hover:bg-accent-subtle hover:text-accent',
-                    'transition-colors duration-200',
-                    'disabled:opacity-50 disabled:cursor-not-allowed'
-                  )}
+                  className="shrink-0 rounded-full bg-surface-muted px-3 py-1.5 text-xs font-normal hover:bg-accent-subtle hover:text-accent"
                 >
                   {question}
-                </button>
+                </Button>
               ))}
             </div>
             <div className="flex gap-3">
@@ -1104,7 +1112,7 @@ export function ExplainAssistant() {
                     type="date"
                     value={fromDate}
                     onChange={(e) => setFromDate(e.target.value)}
-                    className="w-full min-w-0 px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-black/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
+                    className="w-full min-w-0 px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-tint/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
                   />
                 </div>
                 <div className="min-w-[8.5rem] flex-1">
@@ -1116,7 +1124,7 @@ export function ExplainAssistant() {
                     type="date"
                     value={toDate}
                     onChange={(e) => setToDate(e.target.value)}
-                    className="w-full min-w-0 px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-black/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
+                    className="w-full min-w-0 px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-tint/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
                   />
                 </div>
               </div>
@@ -1129,7 +1137,7 @@ export function ExplainAssistant() {
                 id="document-category-select"
                 value={selectedDocumentCategory}
                 onChange={(e) => setSelectedDocumentCategory(e.target.value as DocumentCategoryFilterValue)}
-                className="w-full px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-black/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
+                className="w-full px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-tint/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
               >
                 <option value="">All documents</option>
                 {DOCUMENT_CATEGORIES.map((category) => (
@@ -1146,8 +1154,9 @@ export function ExplainAssistant() {
               <div className="max-h-32 overflow-y-auto rounded-xl bg-surface-muted p-2 space-y-1">
                 {analyteList && analyteList.length > 0 ? (
                   analyteList.slice(0, 20).map((analyte: string) => (
-                    <button
+                    <Button
                       key={analyte}
+                      variant="ghost"
                       onClick={() =>
                         setSelectedAnalytes((prev) =>
                           prev.includes(analyte)
@@ -1156,14 +1165,14 @@ export function ExplainAssistant() {
                         )
                       }
                       className={cn(
-                        'w-full text-left px-2 py-1.5 rounded-lg text-xs transition-colors',
+                        'w-full justify-start rounded-lg px-2 py-1.5 text-left text-xs',
                         selectedAnalytes.includes(analyte)
-                          ? 'bg-accent-subtle text-accent font-medium'
-                          : 'text-ink-secondary hover:bg-white'
+                          ? 'bg-accent-subtle text-accent hover:bg-accent-subtle hover:text-accent'
+                          : 'font-normal text-ink-secondary hover:bg-surface-elevated'
                       )}
                     >
                       {analyte}
-                    </button>
+                    </Button>
                   ))
                 ) : (
                   <p className="text-xs text-ink-tertiary text-center py-2">
@@ -1180,7 +1189,7 @@ export function ExplainAssistant() {
                 id="panel-select"
                 value={selectedPanel}
                 onChange={(e) => setSelectedPanel(e.target.value)}
-                className="w-full px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-black/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
+                className="w-full px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-tint/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
               >
                 <option value="">All panels</option>
                 <option value="Lipid Panel">Lipid Panel</option>
@@ -1219,19 +1228,15 @@ export function ExplainAssistant() {
           </CardHeader>
           <CardContent className="space-y-2">
             {suggestedQuestions.map((question, i) => (
-              <button
+              <Button
                 key={i}
+                variant="ghost"
                 onClick={() => setInput(question)}
                 disabled={sendMessage.isPending}
-                className={cn(
-                  'w-full text-left px-3 py-2.5 rounded-xl text-sm',
-                  'bg-surface-muted hover:bg-accent-subtle hover:text-accent',
-                  'transition-colors duration-200',
-                  'disabled:opacity-50 disabled:cursor-not-allowed'
-                )}
+                className="w-full justify-start rounded-xl bg-surface-muted px-3 py-2.5 text-left font-normal hover:bg-accent-subtle hover:text-accent"
               >
                 {question}
-              </button>
+              </Button>
             ))}
           </CardContent>
         </Card>
