@@ -172,15 +172,20 @@ async def test_hc_var_003_already_checked_row_is_not_recalculated(profile_db, ma
 
 
 @pytest.mark.asyncio
-async def test_hc_var_004_audit_details_stay_exactly_the_count(profile_db, master):
+async def test_hc_var_004_audit_details_list_the_recalculated_rows(profile_db, master):
+    """VERIFY-ALL-AUDIT: rows 300 -> H and 50 -> L changed, 80 did not; the entry names
+    the two changed ids and the changed field names, nothing else (no values or flags)."""
     doc_id = await _seed_doc(profile_db)
-    for case in CASES[:3]:
-        await _seed_obs(profile_db, doc_id, case)
+    ids = [await _seed_obs(profile_db, doc_id, case) for case in CASES[:3]]
     resp = _verify_all(profile_db, master, doc_id)
     assert resp.status_code == 200 and resp.json()["verified_count"] == 3
     rows = audit_rows(master)
     assert [r.event_type for r in rows] == ["document.verify"]
-    assert json.loads(rows[0].details_json) == {"verified_count": 3}
+    assert json.loads(rows[0].details_json) == {
+        "verified_count": 3,
+        "observation_ids": sorted([ids[0], ids[1]]),
+        "changed_fields": ["flag", "is_abnormal"],
+    }
 
 
 @pytest.mark.asyncio

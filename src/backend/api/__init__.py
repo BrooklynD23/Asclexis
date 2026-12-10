@@ -20,6 +20,7 @@ Organized by domain (all mounted under /api/v1 by main.py):
 - search: Document/record search
 - backup: Per-profile backup create/verify/download/restore/prune
 - feedback: Per-turn thumbs/corrections for RL dataset export
+- wearables: Feature-flagged wearable data import (status route always on, rest gated)
 """
 
 from fastapi import APIRouter
@@ -41,6 +42,8 @@ from .pinboards import router as pinboards_router
 from .profiles import router as profiles_router
 from .search import router as search_router
 from .timeline import router as timeline_router
+from .wearables import router as wearables_router
+from .wearables import status_router as wearables_status_router
 
 router = APIRouter()
 
@@ -62,6 +65,8 @@ router.include_router(med_reconcile_router, prefix="/med-reconciliation", tags=[
 router.include_router(pinboards_router, prefix="/pinboards", tags=["pinboards"])
 router.include_router(search_router, prefix="/search", tags=["search"])
 router.include_router(backup_router, prefix="/backup", tags=["backup"])
+router.include_router(wearables_router, prefix="/wearables", tags=["wearables"])
+router.include_router(wearables_status_router, prefix="/wearables", tags=["wearables"])
 
 from .feedback import router as feedback_router
 
