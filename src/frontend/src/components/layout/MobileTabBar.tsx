@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { Button } from '@/components/ui/Button';
 import { cn } from '@/utils/cn';
 import { MoreSheet } from './MoreSheet';
 import { isNavActive, navTabs } from './navConfig';
@@ -34,9 +35,9 @@ export function MobileTabBar() {
               <li key={tab.label}>
                 <MoreSheet
                   trigger={
-                    <button type="button" className={cn(TAB_BASE, 'text-ink-secondary')}>
+                    <Button type="button" variant="ghost" className={cn(TAB_BASE, 'py-0 text-ink-secondary')}>
                       {body}
-                    </button>
+                    </Button>
                   }
                 />
               </li>

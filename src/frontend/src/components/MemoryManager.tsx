@@ -131,30 +131,36 @@ export const MemoryManager: FC = () => {
 
       {/* Category filter */}
       <div className="flex gap-2 flex-wrap">
-        <button
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
           onClick={() => setCategoryFilter(undefined)}
           className={cn(
-            'px-3 py-1 rounded-lg text-xs font-medium transition-colors',
+            'rounded-lg text-xs',
             !categoryFilter
-              ? 'bg-accent text-[var(--on-accent)]'
+              ? 'bg-accent text-[var(--on-accent)] hover:bg-accent-hover hover:text-[var(--on-accent)]'
               : 'bg-surface-muted text-ink-secondary hover:bg-surface-sunken'
           )}
         >
           All
-        </button>
+        </Button>
         {CATEGORIES.map((cat) => (
-          <button
+          <Button
             key={cat}
+            type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => setCategoryFilter(cat)}
             className={cn(
-              'px-3 py-1 rounded-lg text-xs font-medium transition-colors capitalize',
+              'rounded-lg text-xs capitalize',
               categoryFilter === cat
-                ? 'bg-accent text-[var(--on-accent)]'
+                ? 'bg-accent text-[var(--on-accent)] hover:bg-accent-hover hover:text-[var(--on-accent)]'
                 : 'bg-surface-muted text-ink-secondary hover:bg-surface-sunken'
             )}
           >
             {cat}
-          </button>
+          </Button>
         ))}
       </div>
 

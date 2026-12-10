@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { Button } from '@/components/ui/Button';
 import { cn } from '@/utils/cn';
 import { MoreSheet } from './MoreSheet';
 import { isNavActive, navTabs } from './navConfig';
@@ -37,9 +38,14 @@ export function IconRail() {
               <li key={tab.label} className="w-full">
                 <MoreSheet
                   trigger={
-                    <button type="button" title={tab.label} className={cn(ITEM_BASE, 'text-ink-secondary')}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      title={tab.label}
+                      className={cn(ITEM_BASE, 'px-0 py-0 text-ink-secondary')}
+                    >
                       {body}
-                    </button>
+                    </Button>
                   }
                 />
               </li>
