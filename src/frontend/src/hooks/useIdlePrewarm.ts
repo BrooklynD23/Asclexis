@@ -10,7 +10,8 @@ interface IdlePrewarmOptions {
 /**
  * Runs `fn` once per mount while the page is idle, to pay a first-call cost (ICU date data, a font) off the click
  * path. requestIdleCallback with a 2000 ms deadline; without it, a 300 ms timer. Both are cancelled on unmount.
- * Only the first `fn` is used: the effect does not rerun when the closure changes.
+ * Only the first `fn` is used, and `timeout` and `fallbackMs` are read from the first render only: the effect does not
+ * rerun when the closure or the options change.
  */
 export function useIdlePrewarm(fn: () => void, { timeout = 2000, fallbackMs = 300 }: IdlePrewarmOptions = {}): void {
   const fnRef = useRef(fn);

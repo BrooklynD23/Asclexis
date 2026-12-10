@@ -3,6 +3,8 @@
  *
  *   HC-TMH-001..009  useTimeout     fires once at ms, restarts on schedule, cancel, stable pair, latest callback, unmount,
  *                                   StrictMode, zero delay, schedule from a layout effect
+ *   HC-TMH-030       useTimeout     schedule after unmount is a no-op
+ *   HC-TMH-031       useFlag        raise after unmount is a no-op
  *   HC-TMH-010..017  useIdlePrewarm requestIdleCallback when present (timeout 2000), setTimeout 300 when absent, once, unmount,
  *                                   StrictMode
  *   HC-TMH-020..026  useFlag        raise sets, resets after ms, repeated raise restarts, stable raise, unmount, StrictMode,
@@ -157,6 +159,27 @@ describe('useTimeout', () => {
       vi.advanceTimersByTime(0);
     });
     expect(callback).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('after unmount', () => {
+  it('HC-TMH-030 useTimeout: schedule after unmount starts no timer and never fires', () => {
+    const callback = vi.fn();
+    const { result, unmount } = renderHook(() => useTimeout(callback, 500));
+    unmount();
+    act(() => result.current.schedule());
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it('HC-TMH-031 useFlag: raise after unmount starts no timer', () => {
+    const { result, unmount } = renderHook(() => useFlag(2000));
+    unmount();
+    act(() => result.current[1]());
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 
