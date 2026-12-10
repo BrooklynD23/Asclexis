@@ -90,6 +90,14 @@ This board is a repo-aligned, test-first execution plan. It is meant to be used 
 
 Local-first application for patients to import medical documents, extract structured information with user verification, visualize trends, and generate grounded explanations and clinician-ready…
 
+## `docs/agentic/FEATURE_MAP.md`
+
+**Feature Map**
+
+One block per flow: where it shows in the UI, the selectors the e2e specs already use, the backend entry points, the invariants that hold, and the tests that cover it. Use it to find the code and…
+
+Links to: `AGENT.md`, `CLAUDE.md`, `docs/architecture/frontend.md`, `feature_list.json`
+
 ## `docs/agentic/alignment-judge-prompt.md`
 
 **Alignment Judge Prompt (AGENTIC-EVAL-JUDGE)**
