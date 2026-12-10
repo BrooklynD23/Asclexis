@@ -6,8 +6,10 @@
  * HC-TPR-102 a point with no own range keeps the chart's words, against the series band
  * HC-TPR-103 a flag on a point inside its own range is a conflict: its own words, no triangle
  * HC-TPR-104 no own range anywhere: today's header, no caption, no "this report's range" words
- * HC-TPR-105 the triangle follows the per-point side, and the drawn band stays the series band
- * HC-TPR-106 the caption shows when any visible own range differs from the series pair (also after hideUnverified)
+ * HC-TPR-105 the triangle follows the per-point side, and the drawn band steps to each report's own range
+ *            (TPR-STEPPED-BAND)
+ * HC-TPR-106 the caption shows when the visible reports' ranges differ; one visible own range gets a band of its own
+ *            numbers and no second caption (also after hideUnverified)
  * HC-TPR-107 the own range's numbers are in the words, and in aria-valuetext and the readout
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -18,7 +20,7 @@ import type { TrendData, TrendPoint } from '@/services/types';
 const HEADER_OWN = "Against each report's range";
 const HEADER_CHART = "Against this chart's range";
 const CAPTION =
-  'Your reports show different ranges. Each result is compared with the range on its own report, not the shaded band, so a point can be inside the band and still be marked above or below.';
+  'Your reports show different ranges, so the shaded band changes from one report to the next. Each result is compared with the range on its own report. The band changes halfway between two report dates.';
 
 function point(date: string, value: number, extra: Partial<TrendPoint> = {}): TrendPoint {
   return {
@@ -45,6 +47,48 @@ function trend(points: TrendPoint[], over: Partial<TrendData> = {}): TrendData {
     summary: '',
     ...over,
   };
+}
+
+// The plot, in user units (RangeRibbon: viewBox 320 x 160, PAD_X 16, PLOT_TOP 24, PLOT_FOOT 24).
+const LEFT = 16;
+const RIGHT = 304;
+
+interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function bandRects(root: ParentNode): Rect[] {
+  const n = (el: Element, name: string) => Number(el.getAttribute(name));
+  return Array.from(root.querySelectorAll('rect[data-band]'))
+    .map((el) => ({ x: n(el, 'x'), y: n(el, 'y'), width: n(el, 'width'), height: n(el, 'height') }))
+    .sort((a, b) => a.x - b.x);
+}
+
+function dotXs(root: ParentNode): number[] {
+  return Array.from(root.querySelectorAll('circle[data-marker]'))
+    .map((el) => Number(el.getAttribute('cx')))
+    .sort((a, b) => a - b);
+}
+
+// Midpoint rule: first slice from the plot's left edge, inner edges at the midpoint of neighbouring dots, last slice
+// to the plot's right edge.
+function expectSlicesAtMidpoints(rects: Rect[], xs: number[]): void {
+  expect(rects).toHaveLength(xs.length);
+  xs.forEach((_, i) => {
+    const x1 = i === 0 ? LEFT : (xs[i - 1] + xs[i]) / 2;
+    const x2 = i === xs.length - 1 ? RIGHT : (xs[i] + xs[i + 1]) / 2;
+    expect(rects[i].x).toBeCloseTo(x1, 6);
+    expect(rects[i].width).toBeCloseTo(x2 - x1, 6);
+  });
+}
+
+function expectFullWidth(rects: Rect[]): void {
+  expect(rects).toHaveLength(1);
+  expect(rects[0].x).toBeCloseTo(LEFT, 6);
+  expect(rects[0].width).toBeCloseTo(RIGHT - LEFT, 6);
 }
 
 function rowFor(label: string): HTMLElement {
@@ -161,13 +205,18 @@ describe('HC-TPR-104 no own range anywhere is today\'s chart', () => {
 });
 
 describe('HC-TPR-106 the caption follows the series pair', () => {
-  it('HC-TPR-106: a single point whose own range differs from the series pair gets the caption', () => {
-    render(<RangeRibbon trend={trend([point('2026-01-05T00:00:00', 14, { ref_low: 12, ref_high: 16 })])} />);
-    expect(screen.getAllByText(CAPTION)).toHaveLength(1);
+  it('HC-TPR-106: a single point whose own range differs from the series pair gets a band of its own numbers and no second caption', () => {
+    const { container } = render(
+      <RangeRibbon trend={trend([point('2026-01-05T00:00:00', 14, { ref_low: 12, ref_high: 16 })])} />
+    );
+    expect(screen.queryByText(CAPTION)).toBeNull();
+    expect(container.querySelectorAll('[data-band]')).toHaveLength(1);
+    expect(container.querySelector('figcaption')?.textContent).toBe('Reference range used for this chart: 12-16 g/dL');
+    expectFullWidth(bandRects(container));
   });
 
-  it('HC-TPR-106: hideUnverified leaves one visible own range that differs from the series pair: caption', () => {
-    render(
+  it('HC-TPR-106: hideUnverified leaves one visible own range that differs from the series pair: its band and no second caption', () => {
+    const { container } = render(
       <RangeRibbon
         hideUnverified
         trend={trend([
@@ -177,7 +226,12 @@ describe('HC-TPR-106 the caption follows the series pair', () => {
       />
     );
     expect(screen.getAllByRole('row')).toHaveLength(2); // header + the one visible point
-    expect(screen.getAllByText(CAPTION)).toHaveLength(1);
+    expect(screen.queryByText(CAPTION)).toBeNull();
+    expect(container.querySelectorAll('[data-band]')).toHaveLength(1);
+    expect(container.querySelector('figcaption')?.textContent).toBe('Reference range used for this chart: 12-16 g/dL');
+    // the hidden report's range draws nothing, so the one visible range spans the whole plot
+    expect(dotXs(container)).toHaveLength(1);
+    expectFullWidth(bandRects(container));
   });
 
   it('HC-TPR-106: a visible own range equal to the series pair gets no caption', () => {
@@ -222,7 +276,7 @@ describe('HC-TPR-107 the own range reaches the screen reader and the readout', (
 });
 
 describe('HC-TPR-105 drawing', () => {
-  it('HC-TPR-105: the triangle follows the point\'s own side and the band is still the series band', () => {
+  it('HC-TPR-105: the triangle follows the point\'s own side and the band steps to each report\'s own range', () => {
     const { container } = render(
       <RangeRibbon
         trend={trend([
@@ -235,7 +289,16 @@ describe('HC-TPR-105 drawing', () => {
     const triangle = container.querySelector('[data-triangle-for="0"]');
     expect(triangle?.getAttribute('data-triangle')).toBe('above');
     expect(container.querySelector('[data-triangle-for="1"]')).toBeNull();
-    expect(container.querySelectorAll('[data-band]')).toHaveLength(1);
-    expect(screen.getByText('Reference range used for this chart: 13.5-17.5 g/dL')).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-band]')).toHaveLength(2);
+    expect(container.querySelector('figcaption')?.textContent).toBe(
+      'Shaded band: the reference range printed on each report.'
+    );
+    expect(screen.queryByText('Reference range used for this chart: 13.5-17.5 g/dL')).toBeNull();
+    // exact slice edges: left edge, the midpoint of the two dots, right edge
+    const rects = bandRects(container);
+    expectSlicesAtMidpoints(rects, dotXs(container));
+    // each slice holds its own point's range: 12-15 sits lower on screen than 13.5-17.5 (larger y and larger y + height)
+    expect(rects[0].y).toBeGreaterThan(rects[1].y);
+    expect(rects[0].y + rects[0].height).toBeGreaterThan(rects[1].y + rects[1].height);
   });
 });
