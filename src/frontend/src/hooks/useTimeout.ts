@@ -3,7 +3,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 /**
  * A one-shot timer that cleans up after itself. `schedule()` starts it (a pending one is restarted), `cancel()` stops
  * it, and unmount clears it, so the callback never runs on a component that is gone. A `schedule()` after unmount (an
- * awaited clipboard write that resolves late) does nothing. The callback and the delay are
+ * awaited clipboard write that resolves late) may start a timer, but it fires into nothing: the callback is skipped
+ * when the component is unmounted at that moment. `schedule()` is not refused while unmounted, because StrictMode's
+ * re-mount leaves a window where effects run before this hook's own effect. The callback and the delay are
  * read when the timer is scheduled and when it fires, so a new closure each render does not change `schedule`.
  * The returned pair keeps its identity across renders, so it is safe in effect dependency lists.
  */
@@ -11,7 +13,7 @@ export function useTimeout(callback: () => void, ms: number): { schedule: () => 
   const callbackRef = useRef(callback);
   const msRef = useRef(ms);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // True from the first render, so a child's effect may schedule before this hook's own effect runs.
+  // Checked when the timer fires, not in schedule(): StrictMode's re-mount runs cleanup first, then child effects.
   const mountedRef = useRef(true);
 
   // Layout effect, so a schedule() called from a child's layout effect already sees this render's callback and delay.
@@ -28,11 +30,10 @@ export function useTimeout(callback: () => void, ms: number): { schedule: () => 
   }, []);
 
   const schedule = useCallback(() => {
-    if (!mountedRef.current) return;
     cancel();
     timerRef.current = setTimeout(() => {
       timerRef.current = null;
-      callbackRef.current();
+      if (mountedRef.current) callbackRef.current();
     }, msRef.current);
   }, [cancel]);
 

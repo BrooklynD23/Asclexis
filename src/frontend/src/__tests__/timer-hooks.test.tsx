@@ -3,15 +3,16 @@
  *
  *   HC-TMH-001..009  useTimeout     fires once at ms, restarts on schedule, cancel, stable pair, latest callback, unmount,
  *                                   StrictMode, zero delay, schedule from a layout effect
- *   HC-TMH-030       useTimeout     schedule after unmount is a no-op
- *   HC-TMH-031       useFlag        raise after unmount is a no-op
+ *   HC-TMH-030       useTimeout     schedule after unmount never runs the callback
+ *   HC-TMH-031       useFlag        raise after unmount never resets the flag
+ *   HC-TMH-032..035  both           under StrictMode, a call from a layout effect or a child's mount effect still works
  *   HC-TMH-010..017  useIdlePrewarm requestIdleCallback when present (timeout 2000), setTimeout 300 when absent, once, unmount,
  *                                   StrictMode
  *   HC-TMH-020..026  useFlag        raise sets, resets after ms, repeated raise restarts, stable raise, unmount, StrictMode,
  *                                   raise from a layout effect
  */
-import { act, cleanup, renderHook } from '@testing-library/react';
-import { StrictMode, useLayoutEffect } from 'react';
+import { act, cleanup, render, renderHook } from '@testing-library/react';
+import { StrictMode, useEffect, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useFlag } from '@/hooks/useFlag';
@@ -163,23 +164,113 @@ describe('useTimeout', () => {
 });
 
 describe('after unmount', () => {
-  it('HC-TMH-030 useTimeout: schedule after unmount starts no timer and never fires', () => {
+  it('HC-TMH-030 useTimeout: a schedule after unmount never runs the callback', () => {
     const callback = vi.fn();
     const { result, unmount } = renderHook(() => useTimeout(callback, 500));
     unmount();
     act(() => result.current.schedule());
-    expect(vi.getTimerCount()).toBe(0);
     act(() => {
       vi.advanceTimersByTime(5000);
     });
     expect(callback).not.toHaveBeenCalled();
   });
 
-  it('HC-TMH-031 useFlag: raise after unmount starts no timer', () => {
+  it('HC-TMH-031 useFlag: a raise after unmount never resets the flag', () => {
     const { result, unmount } = renderHook(() => useFlag(2000));
     unmount();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     act(() => result.current[1]());
-    expect(vi.getTimerCount()).toBe(0);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(errors).not.toHaveBeenCalled();
+    expect(result.current[0]).toBe(false);
+    errors.mockRestore();
+  });
+});
+
+describe('StrictMode re-mount', () => {
+  it('HC-TMH-032 useTimeout: schedule from a layout effect fires the callback', () => {
+    const callback = vi.fn();
+    renderHook(
+      () => {
+        const { schedule } = useTimeout(callback, 500);
+        useLayoutEffect(() => {
+          schedule();
+        }, [schedule]);
+      },
+      { wrapper: StrictMode },
+    );
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  it('HC-TMH-033 useTimeout: schedule from a child mount effect fires the callback', () => {
+    const callback = vi.fn();
+    function Child({ schedule }: { schedule: () => void }) {
+      useEffect(() => {
+        schedule();
+      }, [schedule]);
+      return null;
+    }
+    function Parent() {
+      const { schedule } = useTimeout(callback, 500);
+      return <Child schedule={schedule} />;
+    }
+    render(
+      <StrictMode>
+        <Parent />
+      </StrictMode>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  it('HC-TMH-034 useFlag: raise from a layout effect sets the flag and it resets', () => {
+    const { result } = renderHook(
+      () => {
+        const [flag, raise] = useFlag(2000);
+        useLayoutEffect(() => {
+          raise();
+        }, [raise]);
+        return flag;
+      },
+      { wrapper: StrictMode },
+    );
+    expect(result.current).toBe(true);
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(result.current).toBe(false);
+  });
+
+  it('HC-TMH-035 useFlag: raise from a child mount effect sets the flag and it resets', () => {
+    let observed = false;
+    function Child({ raise }: { raise: () => void }) {
+      useEffect(() => {
+        raise();
+      }, [raise]);
+      return null;
+    }
+    function Parent() {
+      const [flag, raise] = useFlag(2000);
+      observed = flag;
+      return <Child raise={raise} />;
+    }
+    render(
+      <StrictMode>
+        <Parent />
+      </StrictMode>,
+    );
+    expect(observed).toBe(true);
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(observed).toBe(false);
   });
 });
 
