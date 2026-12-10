@@ -1,16 +1,17 @@
 # WEAR-14 — Docs: API, Privacy, Schema, Task List — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5).
 **Owner:** repository owner
 **Status:** PROPOSED — not executed (code waits for program M0 and WEAR-06, WEAR-09a-metrics, WEAR-13 and WEAR-15a merged; this is docs only; Opus D1D8 R7).
-**Base measured:** `origin/main` @ `8234990`; program file @ `a985390`.
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`); program file @ `a985390`.
 **Refresh trigger:** any WEAR-01/06/07/08/09 route, field or copy change after this plan; an answer to D1, D6 or D7; a new profile migration; any edit to `docs/api/endpoints.md`, `docs/compliance/data-privacy.md` or `docs/features/TASK_LIST.md`.
 **Program:** [00-program](2026-10-13-wearables-00-program.md) (§10 owner queue, A2, A12, D1, D6, D7).
 **Depends on:** WEAR-06 (import route, temp file, audit), WEAR-09a-metrics (packet fields), WEAR-13 (`include_wearables` JSON block), WEAR-15a (journal routes) — the same dependency set as the program and tickets. Amended 2026-10-14 after WEAR-D2/D5/D7: also document the symptom-journal routes and table (WEAR-15), the journal preview route and its free-text-names warning (WEAR-09a-journal, only if merged: it waits on the OW-W9 owner row, so the default is not to document it), the `/export/json?include_wearables=true` block (WEAR-13), and — only if 11b ships — the `garmin-fit-sdk` dependency and its licence row `WEAR-FIT-LIC` in `docs/compliance/data-privacy.md`. WEAR-07/08 routes are documented only if mounted by then; never list a route as "coming". Document what `grep` finds mounted (Task 0).
 **Owner decisions:** D1 (b) raw ZIP not kept, D6 (b) app-owned temp file, WEAR-D7 (a) signed (wearable rows in the patient's `/export/json`). The docs state what is signed and merged (Opus D1D8 R7).
 **Size target:** S, ~200 lines of diff, one L1 PR, no code and no tests added (collected count unchanged).
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development (or executing-plans). Steps use `- [ ]`. Docs only: no product code, no `CLAUDE.md` or `AGENT.md` edit (no count slot moves because no test is added).
+> **For agentic workers:** REQUIRED SUB-SKILL: subagent-driven-development (or executing-plans). Steps use `- [ ]`. Docs only: no product code, no `CLAUDE.md` or `AGENT.md` edit (no count slot moves because no test is added).
 
 ## 1. Scope
 
@@ -28,21 +29,21 @@
 
 ## 2. Evidence
 
-| Fact | Path:line @8234990 |
+| Fact | Path:line @d9c46952 (refreshed 2026-12-05; originally 8234990) |
 |---|---|
 | endpoints.md header fields; all routes under `/api/v1` | `docs/api/endpoints.md:1-10` |
-| Export table; visit-prep row to update | `docs/api/endpoints.md:142-154` (row `:149`) |
-| Last section before the new one: "Health and Monitoring" | `docs/api/endpoints.md:245` |
+| Export table; visit-prep row to update | `docs/api/endpoints.md:144-156` (row `:151`) |
+| Last section before the new one: "Health and Monitoring" | `docs/api/endpoints.md:259` |
 | README index table and router-group table; says "Eighteen routers" | `docs/api/README.md:30-38`, `:41` |
-| Same "18 routers" claim elsewhere | `docs/architecture/backend.md:60`, `docs/architecture/README.md:47`, `docs/capstone-report/architecture-overview.md:36` |
-| data-privacy headings: Data Classification `:3`, Tier 1 table `:5-16`, Data Retention `:56`, Data Portability `:66`, Data Deletion `:120`, Document Deletion `:194`, Unverified Extracted Values `:218`, Third-Party Data Sharing `:228` | `docs/compliance/data-privacy.md` |
+| Router count elsewhere (refreshed 2026-12-05: `api/__init__.py` has 19 `include_router` lines; `docs/architecture/backend.md:67` and `docs/architecture/README.md:79` already say 19, `docs/capstone-report/architecture-overview.md:36` still says 18) | `docs/architecture/backend.md:67`, `docs/architecture/README.md:79`, `docs/capstone-report/architecture-overview.md:36` |
+| data-privacy headings: Data Classification `:3`, Tier 1 table `:5-16`, Data Retention `:55`, Data Portability `:175`, Data Deletion `:227`, Document Deletion `:303`, Unverified Extracted Values `:355`, Third-Party Data Sharing `:365` | `docs/compliance/data-privacy.md` |
 | data-privacy has no `Last Updated` or `Owner` header block | `docs/compliance/data-privacy.md:1-3` |
-| TASK_LIST: `Last Updated` `:4`; queue `:76`; "Needs the owner" `:87-93`; "Wearables evidence gate" `:95-103`; stale text "not yet merged" `:97`; row `:100` still lists Samsung | `docs/features/TASK_LIST.md` |
+| TASK_LIST: `Last Updated` `:4`; queue `:78`; "Needs the owner" `:100-106`; "Wearables evidence gate" `:108-116`; stale text "not yet merged" `:110`; row `:113` still lists Samsung | `docs/features/TASK_LIST.md` |
 | Samsung (OM-3) dropped: out of scope | `docs/research/2026-10-12/06-decisions-go-nogo.md:29,55,66` |
 | The research package is merged (#87 at `7630aaa`) | program header `00-program:6` |
 | `wearable-summary` v1 contract, to be published in `docs/api/` | `docs/research/2026-10-12/03-architecture-contracts.md:110-125` (§5.2) |
-| docs lint rules: Last Updated, Owner/Refresh Trigger on canonical docs, relative links resolve (DOC-007), every doc reachable (DOC-011) | `scripts/docs_lint.py:1-30`, `:232-244`; canonical list `:38-42` |
-| CI runs `docs_lint.py` and `generate_docs_index.py --check` | `.github/workflows/ci.yml:22,25` |
+| docs lint rules: Last Updated, Owner/Refresh Trigger on canonical docs, relative links resolve (DOC-007), every doc reachable (DOC-011) | `scripts/docs_lint.py:1-30`, `:231-243`; canonical list `:37-41` |
+| CI runs `docs_lint.py` and `generate_docs_index.py --check` | `.github/workflows/ci.yml:68,60` |
 | Index generator is run manually, with `--link-graph` | `scripts/generate_docs_index.py:1-12` |
 
 ## 3. Files to touch
@@ -53,7 +54,7 @@
 | `docs/api/wearable-summary.md` | new | Schema doc, one JSON example, field table, rejection rules | 70 |
 | `docs/api/README.md` | edit | Index row, router-group row, router count | 6 |
 | `docs/compliance/data-privacy.md` | edit | Tier 1 rows, new "Wearable data" section | 45 |
-| `docs/features/TASK_LIST.md` | edit | OW-W0..W13 rows; fix `:97`, `:100`; `Last Updated` | 20 |
+| `docs/features/TASK_LIST.md` | edit | OW-W0..W13 rows; fix `:110`, `:113`; `Last Updated` | 20 |
 | `docs/architecture/backend.md`, `docs/architecture/README.md`, `docs/capstone-report/architecture-overview.md` | edit (count only) | Keep the router count equal to the measured one | 3 |
 | `docs/INDEX.md` | regenerated | Output of `generate_docs_index.py` | generated |
 
@@ -72,13 +73,13 @@ None. `docs/` only.
 - Tier 1 rows: wearable imports, daily metrics, metric reviews, in the profile vault DB, AES-256 (SQLCipher).
 - Not stored: the uploaded ZIP (D1 b), raw samples, heart-rate series, workout routes, ECG.
 - While parsing: the upload is streamed to `app_data_path/tmp/` as a plaintext file, deleted in `finally`, with a startup sweep for leftovers after a crash (D6 b).
-- Deletion: deleting an import deletes its metric rows and review rows explicitly, then the import (SQLite foreign keys are not enforced, A2). Profile deletion removes the whole vault. The synthetic reset clears the three tables.
+- Deletion: deleting an import deletes its metric rows and review rows explicitly, then the import (explicit even though `PRAGMA foreign_keys` is ON since P6: ordering and the raw-sqlite3 restore path, A2). Profile deletion removes the whole vault. The synthetic reset clears the three tables.
 - Exports: only reviewed and included metrics, as a closed device class, can enter the visit-prep packet; they pass the strict redaction pass; symptom-journal entries reach the packet only by per-entry selection after a server-issued strict-redacted preview (WEAR-09, WEAR-15). Wearable daily rows are in `GET /export/json?include_wearables=true` as a versioned `wearable_daily_metrics` block (WEAR-D7 (a), WEAR-13; D3 full-fidelity route); not in `GET /export/csv`. Journal entries are not in `/export/json` unless the owner decides OW-W10.
 - Audit: counts plus the opaque `import_id` and the `vendor` enum (as `document_id` is logged for documents today); never filenames, device names, values or dates.
 - Not used by: trends, RAG, timeline, doctor summary, any model. No network call.
 - Wording: "patient-recorded, not clinically verified". No classification claim.
 
-**TASK_LIST.md:** add OW-W0..OW-W13 under "Needs the owner" exactly as program §10 words them. Fix `:97` (package is merged, #87). Replace the `:100` row "OM-2 / OM-3 — Garmin … and Samsung": keep OM-2 (Garmin, now tracked as OW-W3) and drop Samsung with "dropped: out of scope" per research 06 `:55`. Point the OM-1 row (`:99`) at OW-W0 so the two do not drift. Bump `Last Updated` (`:4`). Keep the existing `Owner` and `Refresh Trigger` fields (docs_lint rule 5).
+**TASK_LIST.md:** add OW-W0..OW-W13 under "Needs the owner" exactly as program §10 words them. Fix `:110` (package is merged, #87). Replace the `:113` row "OM-2 / OM-3 — Garmin … and Samsung": keep OM-2 (Garmin, now tracked as OW-W3) and drop Samsung with "dropped: out of scope" per research 06 `:55`. Point the OM-1 row (`:112`) at OW-W0 so the two do not drift. Bump `Last Updated` (`:4`). Keep the existing `Owner` and `Refresh Trigger` fields (docs_lint rule 5).
 
 **Router count:** measure with `grep -c include_router src/backend/api/__init__.py` after WEAR-01 and set all four docs to the same number with the counting rule written once in `docs/api/README.md` (WEAR-01 adds a status router and a gated router on one prefix, so "routers" and "prefixes" differ).
 
@@ -111,7 +112,7 @@ These are command checks, not pytest. Collected count unchanged. "RED" means the
 
 ### Task 2 — GREEN, schema and API docs
 - [ ] Write `wearable-summary.md` (header fields `Last Updated`, `Owner`, `Refresh Trigger`, `Status` like its neighbours). Run 1405.
-- [ ] Write the endpoints.md Wearables table in the file's column style; update `:149`. Run 1404.
+- [ ] Write the endpoints.md Wearables table in the file's column style; update `:151`. Run 1404.
 - [ ] Router groups table row and count in the four files (1408). Update `Last Updated` fields.
 
 ### Task 3 — GREEN, privacy and task list

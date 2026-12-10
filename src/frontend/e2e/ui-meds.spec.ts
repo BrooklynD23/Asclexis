@@ -193,7 +193,7 @@ const GATE_ROUTES: GateRoute[] = [
   {
     name: 'medications',
     path: '/medications',
-    ready: async (page) => expect(page.getByRole('heading', { name: 'Medication Coach' })).toBeVisible(),
+    ready: async (page) => expect(page.getByRole('heading', { level: 1, name: 'Medications', exact: true })).toBeVisible(),
     interact: openAndCloseDoseSheet,
     from: '/settings',
     trigger: (page) => nav(page, 'Medications').click(),
@@ -239,8 +239,13 @@ const GATE_ROUTES: GateRoute[] = [
     // Start off /medications: the redirect lands on /medications, so a start there gives the probe no new keyed container
     // to find unless a 16 ms sample happens to catch the transient /notifications one (it failed so on a warm dev server).
     from: '/settings',
-    // The old route: the nav link opens it and the redirect lands on the Reminders tab (HC-UIMED-004).
-    trigger: (page) => nav(page, 'Reminders').click(),
+    // The old route: no nav entry leads here since UI-MICRO removed Reminders, so an in-app history push opens it (as a
+    // saved link does) and the redirect lands on the Reminders tab (HC-UIMED-004).
+    trigger: (page) =>
+      page.evaluate(() => {
+        window.history.pushState({}, '', '/notifications');
+        window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
+      }),
     kind: 'navigation',
     lazyRoute: true,
     expected: ['div[data-t0]'],

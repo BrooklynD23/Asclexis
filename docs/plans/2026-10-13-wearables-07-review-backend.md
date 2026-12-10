@@ -1,16 +1,17 @@
 # WEAR-07 — Review Queue and Delete Import (Backend) — Implementation Plan
 
 **Last Updated:** 2026-10-13
+**Refreshed:** 2026-12-05 — re-measured on `origin/main` @ `d9c46952`; every `file:line` that moved since `8234990` is re-cited (unchanged lines mapped through `git diff 8234990 d9c46952`, the rest re-read at `d9c46952`); where a cited claim is no longer true at `d9c46952` the change is stated in this line or in the text. Rules that supersede the text below: backend baseline is the CLAUDE.md slot (5114 collected at `d9c46952`, `CLAUDE.md:30`) with **5** known environmental failures without the fetched embedding model (CLAUDE.md §4), not 1487 and `test_api_rag_index_002b` alone; PRs no longer edit the CLAUDE.md / AGENT.md count slots (SLOT-RULE-2: report measured count + delta; the orchestrator updates the slots post-merge); superpowers:* skills are banned (owner, 2026-12-05), so the skill names below are the repo-local `.claude/skills/` ones; M0 is still unmet (program §5). Also: `PRAGMA foreign_keys` is now ON (P6); the explicit children-first delete stays (ordering, and restore's raw sqlite3 path, `api/profiles.py:1118-1123`).
 **Owner:** repository owner
 **Status:** PROPOSED — not executed (code waits for program M0 and WEAR-06 merged)
-**Base measured:** `origin/main` @ 8234990
+**Base measured:** `origin/main` @ `d9c46952` (refreshed 2026-12-05; first measured @ `8234990`)
 **Refresh trigger:** WEAR-06 merges (re-read the review-stub rule and the gated router); WEAR-02 changes the audit vocabulary; owner answers D3.
 **Program:** [00-program](2026-10-13-wearables-00-program.md) (A2, A4, A5, A5b, A12)
 **Depends on:** WEAR-06 (imports + review stubs exist), WEAR-05 (`describe()`), WEAR-02 (models, audit vocabulary).
 **Owner decisions it builds:** D3 resolved — WEAR-D3 (owner, 2026-10-14): 14 days (display flag only).
 **Size target:** ~330 lines of non-test diff, one L1 PR.
 
-> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:test-driven-development, with superpowers:subagent-driven-development. Domain skill: `asclexis-backend`.
+> **For agentic workers:** REQUIRED SUB-SKILL: test-driven-development, with subagent-driven-development. Domain skill: `asclexis-backend`.
 
 ## 1. Scope
 
@@ -28,20 +29,20 @@
 
 ## 2. Evidence
 
-| Fact | path:line @8234990 |
+| Fact | path:line @d9c46952 (refreshed 2026-12-05; originally 8234990) |
 |---|---|
 | `ProfileDbSession` / `get_profile_db_session` | `src/backend/core/auth.py:341`, `:315` |
-| `audit_and_commit` (fail-closed) | `src/backend/core/audit.py:474` |
+| `audit_and_commit` (fail-closed) | `src/backend/core/audit.py:475` |
 | `ALLOWED_ACTIONS` (needs wearable view/review/delete) | `core/audit.py:36` |
 | `STRING_DETAIL_KEYS` lacks `import_id`, `vendor`, `metric` | `core/audit.py:69-75` |
-| `"count"` is an allowed numeric detail key (used for delete counts) | `core/audit.py:95` |
-| Scrubber drops anything not allowlisted | `core/audit.py:118-142` |
-| `log_export_event` shows the log-function shape to copy | `core/audit.py:452-471` |
-| `route_client` signature | `src/backend/tests/support/routes.py:26-33` |
-| Profile DB override on a `route_client` client | `tests/test_audit_order.py:163-173` |
+| `"count"` is an allowed numeric detail key (used for delete counts) | `core/audit.py:96` |
+| Scrubber drops anything not allowlisted | `core/audit.py:119-143` |
+| `log_export_event` shows the log-function shape to copy | `core/audit.py:453-472` |
+| `route_client` signature | `src/backend/tests/support/routes.py:46-56` |
+| Profile DB override on a `route_client` client | `tests/test_audit_order.py:196-206` |
 | Audit PHI test to mirror | `tests/test_audit_phi_minimization.py:58-62` |
 | Export router is mounted statically (same pattern for wearables) | `src/backend/api/__init__.py:55` |
-| FK cascade not enforced: delete children explicitly | program A2; amendment 3 (`api/profiles.py:939-942` per program) |
+| FK enforcement is ON since P6, but deletes stay explicit, children first (program A2, refreshed 2026-12-05); amendment 3 | `src/backend/api/profiles.py:1118-1123` |
 | `api/wearables.py`, `models/wearable.py`, `describe()`, `log_wearable_event`, review-stub rule | INFERRED from WEAR-01/02/05/06 plans; absent on this tree. Task 0 re-reads. |
 
 ## 3. Files to touch
@@ -69,7 +70,7 @@ Request body for `PUT .../review` (flat map keyed by metric):
 Rules:
 - Keys are the closed metric enum; each must have rows in this import, else 422.
 - `include_in_packet` true requires `reviewed` true, else 422 and no row changes.
-- `reviewed` true on a stub with `patient_reviewed_at` NULL sets it to `core.time.utcnow()` (`core/time.py:9`). Already reviewed: keep the first timestamp. `reviewed` false: clears the timestamp and forces `include_in_packet` False.
+- `reviewed` true on a stub with `patient_reviewed_at` NULL sets it to `core.time.utcnow()` (`core/time.py:12`). Already reviewed: keep the first timestamp. `reviewed` false: clears the timestamp and forces `include_in_packet` False.
 - A missing review stub is treated as unreviewed and created on write.
 
 Summary per metric: `{metric, days_with_data, median, p25, p75, min, max, unit, device_classes[], days_with_duplicate_sources, days_with_tz_change, below_minimum_days, reviewed, include_in_packet, patient_reviewed_at}`. Import-level: `{import_id, first_local_date, last_local_date, records_read, records_skipped, skipped: {reason: count}}`. No `mean`, no `average`, no `source_name`.

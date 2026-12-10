@@ -193,7 +193,9 @@ function AdvancedPanels({ exportResult, onExportResult }: AdvancedSectionProps) 
   // opening Advanced is a burst of replies, and one
   // render of the whole panel per reply would add a task to that burst for each of them (G10, stillness; the readings
   // found a burst of tasks under 50 ms at dev x1, not one long task).
-  const { isLoading: settingsLoading, isError } = useModelSettings();
+  // A refetch that fails (a 429 from the per-IP limiter, a dropped request) sets isError while the last good answer is still in
+  // the cache; the panel keeps that answer and only a read that has never succeeded shows the error.
+  const { isLoading: settingsLoading, isError, data: settingsData } = useModelSettings();
   const { isLoading: tiersLoading } = useTiers();
   // Waited on once. A tiers request that failed is asked again when the tier card mounts (react-query retries an errored
   // query on mount) and reads as loading again: waiting on that would unmount the card, which asks again, in a loop.
@@ -217,7 +219,7 @@ function AdvancedPanels({ exportResult, onExportResult }: AdvancedSectionProps) 
     );
   }
 
-  if (isError) {
+  if (isError && !settingsData) {
     return (
       <div className="flex items-center justify-center py-24 text-status-attention">
         <AlertCircle className="w-6 h-6 mr-2" />
@@ -228,6 +230,13 @@ function AdvancedPanels({ exportResult, onExportResult }: AdvancedSectionProps) 
 
   return (
     <>
+      {/* A refetch that failed leaves the last answer on screen; this says so. The region is in the first render of the panels
+          and empty until then (no height, no margin), so its text is announced and nothing moves when there is none. */}
+      <div role="status" data-testid="advanced-refresh-note">
+        {isError && settingsData ? (
+          <p className="pb-3 text-xs text-ink-secondary">Couldn&apos;t refresh settings. Showing the last saved values.</p>
+        ) : null}
+      </div>
       {/* Three columns from xl (1280 px), two from lg, one below. The tiers sit alone in the first column and nothing
           above or beside them changes height when data arrives (G10); the diagnostics list, whose height does change,
           sits in the last column. Expanded at 1440, the page is 1796 px by default and 1839 px with a download running (the
@@ -275,6 +284,12 @@ function TierCard() {
   // Derive active download status from progress data
   const hasActiveDownload = hasActiveDownloadEntry(downloadProgress);
   const isDownloading = hasActiveDownload || startDownload.isPending;
+  // One download at a time: every Download button is disabled while any tier downloads (isDownloading), but only the tier that
+  // is downloading, or that was just pressed, shows the spinner.
+  const isRowDownloading = (tier: string) => {
+    const status = downloadProgress?.[tier]?.status;
+    return status === 'pending' || status === 'downloading' || (startDownload.isPending && startDownload.variables === tier);
+  };
 
   // When a download transitions to completed, refresh tier list and settings
   const prevProgressRef = useRef<typeof downloadProgress>(undefined);
@@ -307,7 +322,7 @@ function TierCard() {
 
   return (
     <Card>
-      <CardHeader className="border-b border-black/4">
+      <CardHeader className="border-b border-tint/4">
         <CardTitle className="flex items-center gap-3">
           <HardDrive className="w-5 h-5 text-ink-secondary" />
           Model Tier
@@ -330,7 +345,7 @@ function TierCard() {
                 'flex flex-col gap-3 px-4 py-4 rounded-xl border sm:flex-row sm:items-center sm:justify-between xl:flex-col xl:items-stretch 2xl:flex-row 2xl:items-center',
                 isSelected
                   ? 'border-accent bg-accent-subtle shadow-xs'
-                  : 'border-black/6'
+                  : 'border-tint/6'
               )}
             >
               <div className="flex min-w-0 items-center gap-3">
@@ -364,11 +379,11 @@ function TierCard() {
                     // Button is half opacity by default (disabled:opacity-100), a colour change would break G10 as the
                     // opacity did (no disabled:text-*), and the press scale moves the word's rect (active:scale-100).
                     // The spinner in place of the arrow is what says the tier is downloading.
-                    className="gap-1.5 h-8 border-black/6 text-xs font-bold disabled:opacity-100 active:scale-100"
+                    className="gap-1.5 h-8 border-tint/6 text-xs font-bold disabled:opacity-100 active:scale-100"
                     onClick={() => handleStartDownload(tier.tier)}
                     disabled={isDownloading}
                   >
-                    {isDownloading ? (
+                    {isRowDownloading(tier.tier) ? (
                       <Loader2 className="w-3 h-3 motion-safe:animate-spin" />
                     ) : (
                       <Download className="w-3 h-3" />
@@ -393,7 +408,7 @@ function TierCard() {
             </div>
           );
         }) ?? (
-          <div className="text-center py-12 border-2 border-dashed border-black/4 rounded-2xl">
+          <div className="text-center py-12 border-2 border-dashed border-tint/4 rounded-2xl">
             <p className="text-sm text-ink-secondary">
               Run hardware detection first to see available tiers.
             </p>
@@ -415,16 +430,16 @@ function TierCard() {
                 initial={{ opacity: 0, height: 0, marginTop: 0 }}
                 animate={{ opacity: 1, height: 'auto', marginTop: 12 }}
                 exit={{ opacity: 0, height: 0, marginTop: 0 }}
-                className="rounded-xl bg-surface-muted px-3 py-1 border border-black/4 overflow-hidden"
+                className="rounded-xl bg-surface-muted px-3 py-1 border border-tint/4 overflow-hidden"
               >
                 <div className="flex items-center justify-between mb-0.5">
                   <p className="text-sm leading-none font-bold text-ink capitalize flex items-center gap-2">
                     <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin text-accent" />
-                    Downloading {progressTier}…
+                    Downloading {tierDescriptions[progressTier]?.label ?? progressTier}…
                   </p>
                   <p className="text-xs leading-none font-bold text-accent">{label}</p>
                 </div>
-                <div className="w-full bg-black/6 rounded-full h-2 overflow-hidden">
+                <div className="w-full bg-tint/6 rounded-full h-2 overflow-hidden">
                   {isIndeterminate ? (
                     <div className="h-2 w-1/3 bg-accent rounded-full motion-safe:animate-shimmer" />
                   ) : (
@@ -456,7 +471,7 @@ function HardwareCard() {
 
   return (
     <Card>
-      <CardHeader className="border-b border-black/4">
+      <CardHeader className="border-b border-tint/4">
         <CardTitle className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Cpu className="w-5 h-5 text-ink-secondary" />
@@ -465,7 +480,7 @@ function HardwareCard() {
           <Button
             variant="secondary"
             size="sm"
-            className="gap-1.5 whitespace-nowrap border-black/6"
+            className="gap-1.5 whitespace-nowrap border-tint/6"
             onClick={() => detectHardware.mutate()}
             disabled={detectHardware.isPending}
           >
@@ -481,20 +496,20 @@ function HardwareCard() {
       <CardContent className="p-6">
         {settings?.hardware_info ? (
           <div className="grid grid-cols-2 gap-4">
-            <div className="rounded-xl bg-surface-muted p-4 border border-black/2">
+            <div className="rounded-xl bg-surface-muted p-4 border border-tint/2">
               <p className="text-xs text-ink-tertiary mb-1 font-medium uppercase tracking-wider">RAM</p>
               <p className="text-sm font-bold text-ink">{settings.hardware_info.ram_total_gb.toFixed(1)} GB</p>
             </div>
-            <div className="rounded-xl bg-surface-muted p-4 border border-black/2">
+            <div className="rounded-xl bg-surface-muted p-4 border border-tint/2">
               <p className="text-xs text-ink-tertiary mb-1 font-medium uppercase tracking-wider">CPU</p>
               <p className="text-sm font-bold text-ink">{settings.hardware_info.cpu_cores} cores</p>
               <p className="text-xs text-ink-tertiary truncate font-medium">{settings.hardware_info.cpu_name || 'Unknown'}</p>
             </div>
-            <div className="rounded-xl bg-surface-muted p-4 border border-black/2">
+            <div className="rounded-xl bg-surface-muted p-4 border border-tint/2">
               <p className="text-xs text-ink-tertiary mb-1 font-medium uppercase tracking-wider">Disk Free</p>
               <p className="text-sm font-bold text-ink">{settings.hardware_info.disk_free_gb.toFixed(1)} GB</p>
             </div>
-            <div className="rounded-xl bg-surface-muted p-4 border border-black/2">
+            <div className="rounded-xl bg-surface-muted p-4 border border-tint/2">
               <p className="text-xs text-ink-tertiary mb-1 font-medium uppercase tracking-wider">GPU</p>
               <p className="text-sm font-bold text-ink">
                 {settings.hardware_info.gpu_name || 'Not detected'}
@@ -511,7 +526,7 @@ function HardwareCard() {
             </div>
           </div>
         ) : (
-          <div className="text-center py-12 border-2 border-dashed border-black/4 rounded-2xl">
+          <div className="text-center py-12 border-2 border-dashed border-tint/4 rounded-2xl">
             <Cpu className="w-10 h-10 text-ink-tertiary mx-auto mb-3 opacity-50" />
             <p className="text-sm text-ink-secondary max-w-[240px] mx-auto">
               Run hardware detection to see recommended model settings.
@@ -535,7 +550,7 @@ function OcrCard() {
 
   return (
     <Card>
-      <CardHeader className="border-b border-black/4">
+      <CardHeader className="border-b border-tint/4">
         <CardTitle className="flex items-center gap-3">
           <FileText className="w-5 h-5 text-ink-secondary" />
           Document import (OCR)
@@ -560,7 +575,7 @@ function OcrCard() {
             settings?.ocr_effective
               ? 'bg-status-verified-subtle border-status-verified/20 text-status-verified'
               : ocrOffOnly
-              ? 'bg-surface-muted border-black/2 text-ink-secondary'
+              ? 'bg-surface-muted border-tint/2 text-ink-secondary'
               : 'bg-status-attention-subtle border-status-attention/20 text-status-attention'
           )}
         >
@@ -593,19 +608,19 @@ function StatusCard() {
         <CardTitle className="text-base">Current Status</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-surface-muted border border-black/2">
+        <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-surface-muted border border-tint/2">
           <span className="text-sm text-ink-secondary">Active Tier</span>
           <Badge variant="verified" className="capitalize font-bold">
             {settings?.current_tier || 'none'}
           </Badge>
         </div>
-        <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-surface-muted border border-black/2">
+        <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-surface-muted border border-tint/2">
           <span className="text-sm text-ink-secondary">Preferred</span>
           <span className="text-sm font-bold text-ink capitalize">
             {settings?.preferred_tier || 'auto'}
           </span>
         </div>
-        <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-surface-muted border border-black/2">
+        <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-surface-muted border border-tint/2">
           <span className="text-sm text-ink-secondary">External API</span>
           {/* A failed read is not "Off": the setting is unknown, and the patient has to be told so. Nor is a read still on its way:
               it says Checking… (the error is tested first). The fixed min-width keeps the box the same across the four words (G10). */}
@@ -625,7 +640,7 @@ function StatusCard() {
               externalApiData.redaction_break_glass === undefined)
           }
         />
-        <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-surface-muted border border-black/2">
+        <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-surface-muted border border-tint/2">
           <span className="text-sm text-ink-secondary">OCR (profile)</span>
           <Badge
             variant={settings?.ocr_effective ? 'verified' : isOcrOffOnly(settings?.ocr_blockers) ? 'default' : 'attention'}
@@ -649,7 +664,7 @@ function EnvironmentCard() {
   return (
     <>
       <Card>
-        <CardHeader className="border-b border-black/4">
+        <CardHeader className="border-b border-tint/4">
           <CardTitle className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <Wrench className="w-5 h-5 text-ink-secondary" />
@@ -658,7 +673,7 @@ function EnvironmentCard() {
             <Button
               variant="secondary"
               size="sm"
-              className="gap-1.5 whitespace-nowrap border-black/6"
+              className="gap-1.5 whitespace-nowrap border-tint/6"
               onClick={() => recheckDiagnostics.mutate()}
               disabled={recheckDiagnostics.isPending || diagnosticsLoading}
             >
@@ -681,7 +696,7 @@ function EnvironmentCard() {
             (diagnostics?.components ?? []).map((c) => (
               <div
                 key={c.id}
-                className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-surface-muted border border-black/4"
+                className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-surface-muted border border-tint/4"
               >
                 <div className="min-w-0">
                   {/* The label wraps, the detail stops at two lines: the column is narrow from xl. The whole detail is the
@@ -728,7 +743,7 @@ function EnvironmentCard() {
               animate="animate"
               exit="exit"
               variants={backdropVariants}
-              className="absolute inset-0 bg-black/40 backdrop-blur-xs"
+              className="absolute inset-0 bg-scrim/40 backdrop-blur-xs"
               onClick={() => setDiagToolId(null)}
               aria-hidden
             />
@@ -738,7 +753,7 @@ function EnvironmentCard() {
               exit="exit"
               variants={modalVariants}
               transition={{ type: prefersReducedMotion ? 'tween' : 'spring', duration: prefersReducedMotion ? 0.15 : undefined }}
-              className="relative w-full max-w-md rounded-2xl bg-surface-elevated border border-black/8 shadow-xl p-6 max-h-[85vh] overflow-y-auto"
+              className="relative w-full max-w-md rounded-2xl bg-surface-elevated border border-tint/8 shadow-xl p-6 max-h-[85vh] overflow-y-auto"
               role="dialog"
               aria-labelledby="diag-tool-title"
             >
@@ -753,12 +768,12 @@ function EnvironmentCard() {
                   focusedDiag.fix_actions.map((a, i) => (
                     <div
                       key={`${a.label}-${i}`}
-                      className="rounded-xl border border-black/6 p-3 bg-surface-muted"
+                      className="rounded-xl border border-tint/6 p-3 bg-surface-muted"
                     >
                       <p className="text-xs font-bold text-ink-tertiary uppercase tracking-wide">{a.label}</p>
                       {a.type === 'copy_command' && a.command && (
                         <div className="mt-2 flex items-start gap-2">
-                          <code className="text-xs flex-1 break-all bg-surface-elevated rounded-lg px-2 py-1.5 border border-black/6">
+                          <code className="text-xs flex-1 break-all bg-surface-elevated rounded-lg px-2 py-1.5 border border-tint/6">
                             {a.command}
                           </code>
                           <Button

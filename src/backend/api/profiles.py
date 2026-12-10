@@ -79,6 +79,9 @@ from models import (
     Profile,
     ReminderLog,
     UserModelSettings,
+    WearableDailyMetric,
+    WearableImport,
+    WearableMetricReview,
 )
 from models.response_feedback import ResponseFeedback
 
@@ -165,6 +168,9 @@ _SYNTHETIC_RESET_MODELS = (
     DonatedRecord,
     DonationConsent,
     ExportArtifact,  # no FK; transient export downloads (C-GC1)
+    WearableMetricReview,  # FK -> wearable_imports (WEAR-02)
+    WearableDailyMetric,  # FK -> wearable_imports
+    WearableImport,
 )
 
 # Runtime tables from modules/search.py. They are not ORM models and exist only

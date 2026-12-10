@@ -132,7 +132,7 @@ export const PageImageOverlay: FC<PageImageOverlayProps> = ({
             src={imageSrc ?? undefined}
             alt={`Page ${pageNumber} of document`}
             className={cn(
-              'w-full h-auto rounded-sm border border-black/6 transition-opacity duration-200',
+              'w-full h-auto rounded-sm border border-tint/6 transition-opacity duration-200',
               !imageLoaded && 'opacity-0'
             )}
             onLoad={handleImageLoad}

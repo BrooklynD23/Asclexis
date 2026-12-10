@@ -3,16 +3,20 @@
  * plan §UI-RIBBON, motion §2.6 M10, data-t0 §2.7).
  *
  * - x is proportional to the date; straight segments between points.
- * - The band is the series-level ref_low..ref_high. TrendPoint carries no
- *   per-report range, and the backend may combine bounds from different reports
- *   (plan gap, escalated to L0). A null bound draws no edge and no triangle.
- * - The band places each point. A printed flag only gives a direction (H, HH,
+ * - The drawn band is the series-level ref_low..ref_high, and the backend may combine bounds from different
+ *   reports (plan gap, escalated to L0). A null bound draws no edge and no triangle.
+ * - TREND-POINT-RANGE: a point that carries its own report's range (ref_low or ref_high, either finite) is placed
+ *   against that range, in "this report's range" words. A point with none is placed against the drawn band, in the
+ *   chart's words. The table header says which. When any visible own range differs from the series pair the band is
+ *   drawn from, the band is drawn in slices (TPR-STEPPED-BAND), one per run of report dates with the same range, and
+ *   changes halfway between two report dates, so each dot sits inside the band of its own report's range.
+ * - The range places each point. A printed flag only gives a direction (H, HH,
  *   HIGH above; L, LL, LOW below). A flag that names no direction (null, A, *,
  *   CRITICAL, Normal) leaves the band's call in place. A directional flag that
  *   disagrees with the band, or a directional flag on a point the band calls
  *   within, is a conflict: no triangle and no out-of-range words. is_abnormal is
  *   not read.
- * - With no band on the series, a point gets no range words, whatever its flag.
+ * - With no range for a point (no own range and no band on the series), it gets no range words, whatever its flag.
  * - Unverified points (user_verified is not true, D4) are hollow and dashed;
  *   verified points are filled.
  * - Slider semantics. ← → step and Home/End jump with no transition. A pointer
@@ -35,6 +39,7 @@
  *   the readout and in the Result cell, for every point, not only the latest.
  */
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -73,6 +78,43 @@ const SIDE_WORDS: Record<Side, string> = {
   none: 'No reference range for this chart',
   conflict: "The report's flag and this chart's range disagree",
 };
+
+// A point compared with its own report's range (TREND-POINT-RANGE). `numbers` is the range as the report printed it
+// ("12-16 g/dL"), so the words name the range the point was compared with. 'none' never happens for an own range.
+function ownSideWords(side: Side, numbers: string): string {
+  switch (side) {
+    case 'above':
+      return `Above this report's range (${numbers})`;
+    case 'below':
+      return `Below this report's range (${numbers})`;
+    case 'within':
+      return `Within this report's range (${numbers})`;
+    case 'conflict':
+      return "This report's flag and its range disagree";
+    default:
+      return SIDE_WORDS.none;
+  }
+}
+
+function ownSidePhrase(side: Side, numbers: string): string {
+  switch (side) {
+    case 'above':
+      return `above this report's range (${numbers})`;
+    case 'below':
+      return `below this report's range (${numbers})`;
+    case 'within':
+      return `within this report's range (${numbers})`;
+    case 'conflict':
+      return "this report's flag and its range disagree";
+    default:
+      return '';
+  }
+}
+
+// TPR-STEPPED-BAND: the band is drawn in slices, so the words say the band follows each report's own range.
+const DIFFERENT_RANGES_CAPTION =
+  'Your reports show different ranges, so the shaded band changes from one report to the next. Each result is compared with the range on its own report. The band changes halfway between two report dates.';
+const STEPPED_BAND_CAPTION = 'Shaded band: the reference range printed on each report.';
 
 const SIDE_PHRASE: Record<Side, string> = {
   above: "above this chart's range",
@@ -124,6 +166,9 @@ interface LayoutPoint {
   confidence: string | null;
   verified: boolean;
   side: Side;
+  /** This point's own report range as printed ("12-16 g/dL", "up to 16 g/dL", "from 12 g/dL"); null when the point was
+   *  read against the chart's band. */
+  ownNumbers: string | null;
   x: number;
   y: number;
 }
@@ -135,6 +180,67 @@ interface Layout {
   highY: number | null;
   lowY: number | null;
   band: { top: number; height: number } | null;
+  /** Some visible point is compared with its own report's range. */
+  anyOwnRange: boolean;
+  /** Some visible own range is not the series pair the shaded band is drawn from. */
+  ownRangesDiffer: boolean;
+  /** TPR-STEPPED-BAND: the band in slices, one per run of report dates with the same range. Null when no own range
+   *  differs from the series pair; the one series band above is drawn then. */
+  slices: BandSlice[] | null;
+  /** The slices are more than one range (or none has a band), so the stepped captions apply. */
+  stepped: boolean;
+  /** The one range of a single slice, for today's range caption with that range's numbers. */
+  singleRange: BandRange | null;
+  /** The series range as printed, when a slice with no own range falls back to it. */
+  fallbackNumbers: string | null;
+}
+
+interface BandRange {
+  low: number | null;
+  high: number | null;
+}
+
+interface BandSlice {
+  x1: number;
+  x2: number;
+  band: { top: number; height: number } | null;
+  highY: number | null;
+  lowY: number | null;
+}
+
+interface BandGroup {
+  time: number;
+  range: BandRange | null;
+  /** Some point of this date has no own range and is read against the series pair. */
+  fallback: boolean;
+  /** Points of one date print different ranges, so this date draws no band. */
+  conflict: boolean;
+}
+
+function rangeKey(range: BandRange | null): string {
+  return range ? `${range.low ?? ''}|${range.high ?? ''}` : '';
+}
+
+// One group per date. A point's effective range is its own, else the series pair. Members that disagree leave the
+// date with no band.
+function bandGroupsOf(points: { raw: TrendPoint; time: number }[], low: number | null, high: number | null): BandGroup[] {
+  const series: BandRange | null = low === null && high === null ? null : { low, high };
+  const groups: BandGroup[] = [];
+  for (const p of points) {
+    const own = ownRangeOf(p.raw);
+    const range = own ?? series;
+    const last = groups[groups.length - 1];
+    if (last && last.time === p.time) {
+      if (own === null) last.fallback = true;
+      if (!last.conflict && rangeKey(last.range) !== rangeKey(range)) {
+        last.range = null;
+        last.conflict = true;
+      }
+    } else {
+      groups.push({ time: p.time, range, fallback: own === null, conflict: false });
+    }
+  }
+  return groups;
 }
 
 type BandSide = 'above' | 'below' | 'within' | 'none';
@@ -194,6 +300,16 @@ export function bandOfValue(
   return { value: cleaned, side: bandSideOf(cleaned, finiteOrNull(refLow ?? null), finiteOrNull(refHigh ?? null)) };
 }
 
+/**
+ * A point's own report range (TREND-POINT-RANGE), when it carries one: either bound finite. A bound that is missing
+ * or not finite is null. Null when the point has no own range, and it is then read against the chart's band.
+ */
+export function ownRangeOf(point: TrendPoint): { low: number | null; high: number | null } | null {
+  const low = finiteOrNull(point.ref_low ?? null);
+  const high = finiteOrNull(point.ref_high ?? null);
+  return low === null && high === null ? null : { low, high };
+}
+
 function viewHeightOf(requested: number | undefined): number {
   return typeof requested === 'number' && Number.isFinite(requested) && requested >= MIN_VIEW_H
     ? requested
@@ -234,7 +350,22 @@ function buildLayout(trend: TrendData, requestedHeight?: number, hideUnverified 
       },
     ];
   });
-  if (parsed.length === 0) return { viewHeight, plotBottom, points: [], highY: null, lowY: null, band: null };
+  if (parsed.length === 0) {
+    return {
+      viewHeight,
+      plotBottom,
+      points: [],
+      highY: null,
+      lowY: null,
+      band: null,
+      anyOwnRange: false,
+      ownRangesDiffer: false,
+      slices: null,
+      stepped: false,
+      singleRange: null,
+      fallbackNumbers: null,
+    };
+  }
   parsed.sort((a, b) => a.time - b.time || a.index - b.index);
 
   const tMin = parsed[0].time;
@@ -242,10 +373,22 @@ function buildLayout(trend: TrendData, requestedHeight?: number, hideUnverified 
   const xOf = (time: number): number =>
     tMax > tMin ? PAD_X + ((time - tMin) / (tMax - tMin)) * PLOT_W : PAD_X + PLOT_W / 2;
 
+  const seriesKey = `${low ?? ''}|${high ?? ''}`;
+  const ownRanges = parsed.flatMap((p) => {
+    const own = ownRangeOf(p.raw);
+    return own ? [`${own.low ?? ''}|${own.high ?? ''}`] : [];
+  });
+  const anyOwnRange = ownRanges.length > 0;
+  const ownRangesDiffer = ownRanges.some((key) => key !== seriesKey);
+  // Stepped band: the bounds that are drawn (a date whose points disagree draws none), and the series pair only where
+  // a date falls back to it.
+  const groups = ownRangesDiffer ? bandGroupsOf(parsed, low, high) : null;
+
   const domain = [
     ...parsed.map((p) => p.value),
-    ...(low !== null ? [low] : []),
-    ...(high !== null ? [high] : []),
+    ...(groups
+      ? groups.flatMap((g) => (g.range ? [g.range.low, g.range.high] : [])).filter((b): b is number => b !== null)
+      : [...(low !== null ? [low] : []), ...(high !== null ? [high] : [])]),
   ];
   let lo = Math.min(...domain);
   let hi = Math.max(...domain);
@@ -256,7 +399,9 @@ function buildLayout(trend: TrendData, requestedHeight?: number, hideUnverified 
   const yOf = (value: number): number =>
     plotBottom - ((value - lo) / (hi - lo)) * (plotBottom - PLOT_TOP);
 
-  const points: LayoutPoint[] = parsed.map((p, order) => ({
+  const points: LayoutPoint[] = parsed.map((p, order) => {
+    const own = ownRangeOf(p.raw);
+    return {
     order,
     label: formatDate(p.parts),
     value: p.value,
@@ -264,10 +409,14 @@ function buildLayout(trend: TrendData, requestedHeight?: number, hideUnverified 
     reported: reportedWords(p.raw.original_value, p.raw.original_unit),
     confidence: readConfidenceWords(p.raw.extraction_confidence),
     verified: p.raw.user_verified === true,
-    side: sideOf(p.value, flagDirectionOf(p.raw.flag), low, high),
+    side: own
+      ? sideOf(p.value, flagDirectionOf(p.raw.flag), own.low, own.high)
+      : sideOf(p.value, flagDirectionOf(p.raw.flag), low, high),
+    ownNumbers: own ? ownRangeNumbers(own.low, own.high, p.raw.unit) : null,
     x: xOf(p.time),
     y: yOf(p.value),
-  }));
+    };
+  });
 
   const highY = high !== null ? yOf(high) : null;
   const lowY = low !== null ? yOf(low) : null;
@@ -275,7 +424,68 @@ function buildLayout(trend: TrendData, requestedHeight?: number, hideUnverified 
     highY !== null && lowY !== null
       ? { top: Math.min(highY, lowY), height: Math.abs(lowY - highY) }
       : null;
-  return { viewHeight, plotBottom, points, highY, lowY, band };
+  if (!groups) {
+    return {
+      viewHeight,
+      plotBottom,
+      points,
+      highY,
+      lowY,
+      band,
+      anyOwnRange,
+      ownRangesDiffer,
+      slices: null,
+      stepped: false,
+      singleRange: null,
+      fallbackNumbers: null,
+    };
+  }
+
+  // Slices change at the midpoint between neighbouring dates, so the newest dot (on the plot's right edge) still sits
+  // inside a band that has width. Adjacent slices with the same range merge.
+  const xs = groups.map((g) => xOf(g.time));
+  const merged: { x1: number; x2: number; range: BandRange | null; fallback: boolean }[] = [];
+  groups.forEach((g, i) => {
+    const x1 = i === 0 ? PAD_X : (xs[i - 1] + xs[i]) / 2;
+    const x2 = i === groups.length - 1 ? PAD_X + PLOT_W : (xs[i] + xs[i + 1]) / 2;
+    const prev = merged[merged.length - 1];
+    if (prev && rangeKey(prev.range) === rangeKey(g.range)) {
+      prev.x2 = x2;
+      prev.fallback = prev.fallback || g.fallback;
+    } else {
+      merged.push({ x1, x2, range: g.range, fallback: g.fallback });
+    }
+  });
+  const slices: BandSlice[] = merged.map((m) => {
+    const sliceHighY = m.range && m.range.high !== null ? yOf(m.range.high) : null;
+    const sliceLowY = m.range && m.range.low !== null ? yOf(m.range.low) : null;
+    return {
+      x1: m.x1,
+      x2: m.x2,
+      highY: sliceHighY,
+      lowY: sliceLowY,
+      band:
+        sliceHighY !== null && sliceLowY !== null
+          ? { top: Math.min(sliceHighY, sliceLowY), height: Math.abs(sliceLowY - sliceHighY) }
+          : null,
+    };
+  });
+  const singleRange = merged.length === 1 ? merged[0].range : null;
+  const seriesUsed = merged.some((m) => m.fallback && m.range !== null);
+  return {
+    viewHeight,
+    plotBottom,
+    points,
+    highY,
+    lowY,
+    band,
+    anyOwnRange,
+    ownRangesDiffer,
+    slices,
+    stepped: singleRange === null,
+    singleRange,
+    fallbackNumbers: seriesUsed && (low !== null || high !== null) ? ownRangeNumbers(low, high, trend.unit) : null,
+  };
 }
 
 // No source rule in the words: the backend prefers one observation with both
@@ -286,6 +496,14 @@ function rangeCaption(low: number | null, high: number | null, unit: string): st
   if (high !== null) return `Upper limit used for this chart: ${high}${suffix}`;
   if (low !== null) return `Lower limit used for this chart: ${low}${suffix}`;
   return 'No reference range on the reports';
+}
+
+// A point's own range as the page prints a range elsewhere ("Reference range used for this chart: 12-16 g/dL").
+function ownRangeNumbers(low: number | null, high: number | null, unit: string): string {
+  const suffix = unit.trim() === '' ? '' : ` ${unit}`;
+  if (low !== null && high !== null) return `${low}-${high}${suffix}`;
+  if (high !== null) return `up to ${high}${suffix}`;
+  return `from ${low}${suffix}`;
 }
 
 function valueLabel(point: LayoutPoint): string {
@@ -304,9 +522,14 @@ function resultText(point: LayoutPoint): string {
   return [valueLabel(point), ...detailWords(point)].join(' · ');
 }
 
+function sideWordsOf(point: LayoutPoint): string {
+  return point.ownNumbers !== null ? ownSideWords(point.side, point.ownNumbers) : SIDE_WORDS[point.side];
+}
+
 function valueTextOf(point: LayoutPoint): string {
   const parts = [`${point.label}: ${valueLabel(point)}`];
-  const phrase = SIDE_PHRASE[point.side];
+  const phrase =
+    point.ownNumbers !== null ? ownSidePhrase(point.side, point.ownNumbers) : SIDE_PHRASE[point.side];
   if (phrase !== '') parts.push(phrase);
   parts.push(point.verified ? 'checked by you' : 'not yet checked');
   return parts.join(', ');
@@ -492,7 +715,45 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
         style={{ cursor: 'pointer' }}
         className="block h-auto w-full rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
-        {layout.band && (
+        {layout.slices
+          ? layout.slices.map((slice, i) => (
+              <Fragment key={i}>
+                {slice.band && (
+                  <rect
+                    data-band
+                    x={slice.x1}
+                    y={slice.band.top}
+                    width={slice.x2 - slice.x1}
+                    height={slice.band.height}
+                    fill="var(--band)"
+                  />
+                )}
+                {slice.highY !== null && (
+                  <line
+                    data-band-edge="high"
+                    x1={slice.x1}
+                    x2={slice.x2}
+                    y1={slice.highY}
+                    y2={slice.highY}
+                    stroke="var(--line-strong)"
+                    strokeWidth={1}
+                  />
+                )}
+                {slice.lowY !== null && (
+                  <line
+                    data-band-edge="low"
+                    x1={slice.x1}
+                    x2={slice.x2}
+                    y1={slice.lowY}
+                    y2={slice.lowY}
+                    stroke="var(--line-strong)"
+                    strokeWidth={1}
+                  />
+                )}
+              </Fragment>
+            ))
+          : null}
+        {!layout.slices && layout.band && (
           <rect
             data-band
             x={PAD_X}
@@ -502,7 +763,7 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
             fill="var(--band)"
           />
         )}
-        {layout.highY !== null && (
+        {!layout.slices && layout.highY !== null && (
           <line
             data-band-edge="high"
             x1={PAD_X}
@@ -513,7 +774,7 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
             strokeWidth={1}
           />
         )}
-        {layout.lowY !== null && (
+        {!layout.slices && layout.lowY !== null && (
           <line
             data-band-edge="low"
             x1={PAD_X}
@@ -570,7 +831,7 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
               d={triangleD(p.x, p.y, p.side)}
               fill="var(--outside)"
             >
-              <title>{SIDE_WORDS[p.side]}</title>
+              <title>{sideWordsOf(p)}</title>
             </path>
           ) : null
         )}
@@ -590,12 +851,23 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
       </svg>
 
       <figcaption data-t0 className="text-sm text-ink-secondary">
-        {rangeCaption(
-          finiteOrNull(trend.ref_low),
-          finiteOrNull(trend.ref_high),
-          trend.unit
-        )}
+        {layout.stepped
+          ? `${STEPPED_BAND_CAPTION}${
+              layout.fallbackNumbers !== null ? ` For a report with no range, the chart uses ${layout.fallbackNumbers}.` : ''
+            }`
+          : layout.singleRange
+            ? rangeCaption(layout.singleRange.low, layout.singleRange.high, trend.unit)
+            : rangeCaption(
+                finiteOrNull(trend.ref_low),
+                finiteOrNull(trend.ref_high),
+                trend.unit
+              )}
       </figcaption>
+      {layout.ownRangesDiffer && layout.stepped && (
+        <p data-different-ranges className="text-sm text-ink-secondary">
+          {DIFFERENT_RANGES_CAPTION}
+        </p>
+      )}
 
       <div className="flex justify-between text-xs text-ink-secondary">
         <span data-axis="first" data-t0>{firstPoint.label}</span>
@@ -609,7 +881,7 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
         {detailWords(current).map((words) => (
           <span key={words}> · {words}</span>
         ))}
-        {current.side !== 'none' && <span> · {SIDE_WORDS[current.side]}</span>}
+        {current.side !== 'none' && <span> · {sideWordsOf(current)}</span>}
         <span> · {current.verified ? 'Checked by you' : 'Not yet checked'}</span>
       </p>
 
@@ -619,7 +891,7 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
           <tr className="text-left text-ink-secondary">
             <th data-t0 scope="col" className="font-normal">Date</th>
             <th data-t0 scope="col" className="font-normal">Result</th>
-            <th data-t0 scope="col" className="font-normal">{"Against this chart's range"}</th>
+            <th data-t0 scope="col" className="font-normal">{layout.anyOwnRange ? "Against each report's range" : "Against this chart's range"}</th>
             <th data-t0 scope="col" className="font-normal">Checked</th>
           </tr>
         </thead>
@@ -628,7 +900,7 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
             <tr key={p.order}>
               <th data-t0 scope="row" className="text-left font-normal">{p.label}</th>
               <td data-t0>{resultText(p)}</td>
-              <td data-t0>{SIDE_WORDS[p.side]}</td>
+              <td data-t0>{sideWordsOf(p)}</td>
               <td data-t0>{p.verified ? 'Checked by you' : 'Not yet checked'}</td>
             </tr>
           ))}

@@ -1,0 +1,36 @@
+# Fixture queue
+
+## Rows
+
+| id | lane | kind | depends_on | owner gates | ask-first | files | est h | runtime | status |
+|---|---|---|---|---|---|---|---|---|---|
+| ROW-READY-ONE | E | HARNESS | none | none | none | `scripts/x.py` | 2 | claude | **READY** (BATCH-1) |
+| ROW-READY-TWO | E | HARNESS | none | none | none | `scripts/y.py` | 2 | claude | READY |
+| ROW-STRUCK | E | HARNESS | none | none | none | `scripts/z.py` | 2 | claude | ~~READY~~ done |
+| ROW-INFLIGHT | E | HARNESS | none | none | none | `scripts/w.py` | 2 | claude | **in flight** (#9) |
+| ROW-WIN-GATE | E | HARNESS | none | Windows run by the owner before merge | none | `scripts/v.py` | 2 | claude | **READY** |
+| ROW-WIN-WAIVED | E | HARNESS | none | Windows check; WIN-WAIVE-9001 | none | `scripts/u.py` | 2 | claude | **READY** |
+| ROW-WIN-FAKE | E | HARNESS | none | Windows check; WIN-WAIVE-7777 | none | `scripts/t.py` | 2 | claude | **READY** |
+| ROW-WIN-NOT-WAIVED | E | HARNESS | none | Windows check, not waived | none | `scripts/s.py` | 2 | claude | **READY** |
+| ROW-ASKFIRST | E | HARNESS | none | none | `src/backend/core/auth.py` | `scripts/r.py` | 2 | claude | **READY** |
+| ROW-ASK-EMDASH | E | HARNESS | none | none | — | `scripts/r1.py` | 2 | claude | **READY** |
+| ROW-ASK-HYPHEN | E | HARNESS | none | none | - | `scripts/r2.py` | 2 | claude | **READY** |
+| ROW-ASK-NONE-NOTE | E | HARNESS | none | none | none (BATCH-1) | `scripts/r3.py` | 2 | claude | **READY** |
+| ROW-ASK-EMPTY | E | HARNESS | none | none |  | `scripts/r4.py` | 2 | claude | **READY** |
+| ROW-ASK-WORDS | E | HARNESS | none | none | nonexistent file list | `scripts/r5.py` | 2 | claude | **READY** |
+| ROW-OWNER-MERGE | E | HARNESS (owner merge only) | none | none | none | `scripts/q.py` | 2 | claude | **READY** |
+| ROW-NEVER-AGENT | E | HARNESS | none | none | none | `scripts/q2.py` | 2 | never agent | **READY** |
+
+## Second table with a plain gates column
+
+| id | owner gates | gates | ask-first | status |
+|---|---|---|---|---|
+| ROW-GATES-COL | none | Windows run by the owner | none | **READY** |
+| ROW-GATES-COL-OK | none | Windows run; WIN-WAIVE-9001 | none | **READY** |
+
+## Duplicate id
+
+| id | lane | kind | depends_on | owner gates | ask-first | files | est h | runtime | status |
+|---|---|---|---|---|---|---|---|---|---|
+| ROW-DUP | E | HARNESS | none | none | none | `a` | 1 | claude | **READY** |
+| ROW-DUP | E | HARNESS | none | none | none | `b` | 1 | claude | **in flight** |

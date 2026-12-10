@@ -63,6 +63,9 @@ ALLOWED_ACTIONS: frozenset[str] = frozenset({
     # assistant memory store (ASSIST-MEM-001)
     "Viewed memory items", "Viewed memory item", "Created memory item",
     "Updated memory item", "Deleted memory item",
+    # wearable summaries (WEAR-02)
+    "Imported wearable data", "Reviewed wearable data", "Deleted wearable import",
+    "Viewed wearable metrics",
 })
 
 # Keys whose *string* values may survive (still subject to _ENUM_VALUE_RE).
@@ -73,7 +76,7 @@ STRING_DETAIL_KEYS: frozenset[str] = frozenset({
     "source_document_id", "source_entity_id", "observation_id", "category",
     "highlight_type", "event_type", "event_type_filter", "decision", "direction",
     "handle", "abstain_reason", "since_date", "trigger", "reason", "node",
-    "duplicate_warning",
+    "duplicate_warning", "import_id", "vendor",
 })
 
 # Keys holding short lists of opaque identifiers.
@@ -99,6 +102,8 @@ ALLOWED_DETAIL_KEYS: frozenset[str] = (
         "dropped_count", "surviving_count", "remaining_budget", "step_index",
         "observations_extracted", "observations_imported", "entities_imported",
         "audit_rows_purged", "dpo_pairs", "grpo", "sft",
+        "rows_written", "records_read", "records_skipped", "days_covered",
+        "metrics_reviewed", "metrics_included",
         # booleans
         "verified", "found", "encrypted", "terminal", "gate_fired", "llm_assist",
         "duplicate_warning", "name_changed", "user_note_changed", "has_correction",
@@ -332,6 +337,29 @@ async def log_document_event(
         profile_id=profile_id,
         entity_type="document",
         entity_id=document_id,
+        details=details,
+    )
+
+
+async def log_wearable_event(
+    db: AsyncSession,
+    event: str,
+    profile_id: str,
+    details: Optional[dict[str, Any]] = None,
+) -> "AuditLog":
+    """Log a wearable-data event (WEAR-02). ``details`` goes through the scrubber."""
+    action_map = {
+        "import": "Imported wearable data",
+        "review": "Reviewed wearable data",
+        "delete": "Deleted wearable import",
+        "view": "Viewed wearable metrics",
+    }
+    return await create_audit_log(
+        db=db,
+        event_type=f"wearable.{event}",
+        action=action_map.get(event, f"wearable.{event}"),
+        profile_id=profile_id,
+        entity_type="wearable",
         details=details,
     )
 

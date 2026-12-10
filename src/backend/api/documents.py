@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.observations import observation_range_status, status_is_abnormal
+from api.observations import _NORMAL_FLAGS, observation_range_status, status_is_abnormal
 from core.audit import audit_and_commit, audit_intent, log_document_event
 from core.auth import ProfileDbSession, RequireAuth, Session
 from core.config import compute_ocr_effective, settings, user_ocr_preference_enabled
@@ -100,7 +100,12 @@ _PAGE_IMAGE_CACHE_MAX_ITEM_BYTES = 2_000_000  # avoid unbounded memory growth
 
 _PageImageCacheKey = tuple[str, str, int, int]  # (profile_id, document_id, page_number, resolution)
 _page_image_cache: "OrderedDict[_PageImageCacheKey, tuple[float, bytes]]" = OrderedDict()
-_page_image_cache_lock = threading.Lock()
+# Reentrant: `_page_image_cache_set_if_fresh` holds it across its check and the public store.
+_page_image_cache_lock = threading.RLock()
+# MEM-PURGE-RACE-PAGES: a purge that lands while a page renders must not be undone by that
+# request's put. Both are guarded by `_page_image_cache_lock`.
+_page_image_purge_seq = 0
+_page_image_purged_at: dict[str, int] = {}  # profile_id -> seq of its latest purge
 
 
 def _page_image_cache_get(key: _PageImageCacheKey) -> bytes | None:
@@ -121,6 +126,12 @@ def _page_image_cache_get(key: _PageImageCacheKey) -> bytes | None:
         return value
 
 
+def _page_image_cache_mark() -> int:
+    """Purge sequence now. Take it before any await of a request; pass it to `_page_image_cache_set_if_fresh`."""
+    with _page_image_cache_lock:
+        return _page_image_purge_seq
+
+
 def _page_image_cache_set(key: _PageImageCacheKey, value: bytes) -> None:
     if len(value) > _PAGE_IMAGE_CACHE_MAX_ITEM_BYTES:
         return
@@ -136,13 +147,30 @@ def _page_image_cache_set(key: _PageImageCacheKey, value: bytes) -> None:
             _page_image_cache.popitem(last=False)
 
 
+def _page_image_cache_set_if_fresh(key: _PageImageCacheKey, value: bytes, mark: int) -> None:
+    """Cache a page picture unless its profile was purged after `mark` (MEM-PURGE-RACE-PAGES).
+
+    The check and the store run under one lock hold, so a purge cannot land between them.
+    The store goes through the module-level `_page_image_cache_set`, looked up at call time.
+    """
+    with _page_image_cache_lock:
+        if _page_image_purged_at.get(key[0], 0) > mark:
+            logger.debug("Page image not cached: its profile was purged during the render")
+            return
+        _page_image_cache_set(key, value)
+
+
 def purge_page_images(profile_id: str) -> int:
     """Drop every cached page picture of `profile_id` (lock, logout, delete, restore).
 
     Other profiles' entries stay. Returns how many went. This dereferences the bytes; it
-    does not zero them.
+    does not zero them. It also marks the profile purged, even with no entries, so a render
+    already in flight does not re-cache its picture (MEM-PURGE-RACE-PAGES).
     """
+    global _page_image_purge_seq
     with _page_image_cache_lock:
+        _page_image_purge_seq += 1
+        _page_image_purged_at[profile_id] = _page_image_purge_seq
         keys = [k for k in _page_image_cache if k[0] == profile_id]
         for k in keys:
             del _page_image_cache[k]
@@ -1306,6 +1334,30 @@ async def reprocess_document(
     )
 
 
+def _plain_verify_recalc(obs: Observation) -> None:
+    """Recalculate flag/is_abnormal for a row checked by Verify all, as a plain single Verify does.
+
+    VERIFY-ALL-RECALC. Source of truth: the no-edit branch of
+    `api/observations.py::verify_observation` (a plain Verify has no real number
+    change, so the recalculation runs only for a row with no flag or a normal word,
+    `_NORMAL_FLAGS`, and only when it has a value). Any other stored flag is kept
+    with its is_abnormal. Parity with that route is pinned by
+    `tests/test_verify_all_recalc.py::test_hc_var_001`. Keep the two in step.
+    """
+    keeps_flag = obs.flag is not None and obs.flag.strip().upper() not in _NORMAL_FLAGS
+    if keeps_flag or obs.value is None:
+        return
+    if obs.ref_low is not None and obs.value < obs.ref_low:
+        obs.is_abnormal = True
+        obs.flag = "L"
+    elif obs.ref_high is not None and obs.value > obs.ref_high:
+        obs.is_abnormal = True
+        obs.flag = "H"
+    else:
+        obs.is_abnormal = False
+        obs.flag = None
+
+
 @router.post("/{document_id}/verify", response_model=DocumentVerifyResponse)
 async def verify_document(
     document_id: str,
@@ -1333,9 +1385,37 @@ async def verify_document(
     # VERIFY-NOOP (a): skip rows the patient already checked; their date and
     # version stay, and the count below is only the rows checked by this request.
     checked_now = 0
+    # VERIFY-ALL-AUDIT: ids and field names of rows the recalculation changed (no values).
+    changed_ids: list[str] = []
+    changed_fields: set[str] = set()
     for obs in observations:
         if obs.user_verified:
             continue
+        # VERIFY-ALL-RECALC: same stored original and recalculation as a plain
+        # single Verify (api/observations.py::verify_observation), before the flag changes.
+        if not obs.original_value_json:
+            obs.original_value_json = json.dumps({
+                "value": obs.value,
+                "value_text": obs.value_text,
+                "unit": obs.unit,
+                "ref_low": obs.ref_low,
+                "ref_high": obs.ref_high,
+                "collected_at": obs.collected_at.isoformat() if obs.collected_at else None,
+                "flag": obs.flag,
+                "is_abnormal": obs.is_abnormal,
+            })
+        # is_abnormal is nullable; NULL and False both mean "not abnormal", so a NULL
+        # that becomes False is not a change worth recording.
+        before_flag, before_abnormal = obs.flag, bool(obs.is_abnormal)
+        _plain_verify_recalc(obs)
+        row_fields = set()
+        if before_flag != obs.flag:
+            row_fields.add("flag")
+        if before_abnormal != bool(obs.is_abnormal):
+            row_fields.add("is_abnormal")
+        if row_fields:
+            changed_ids.append(obs.id)
+            changed_fields |= row_fields
         obs.user_verified = True
         obs.verified_at = now
         obs.version += 1
@@ -1346,13 +1426,17 @@ async def verify_document(
     document.status = "verified"
     await profile_db.commit()
 
+    audit_details: dict = {"verified_count": checked_now}
+    if changed_ids:
+        audit_details["observation_ids"] = sorted(changed_ids)
+        audit_details["changed_fields"] = sorted(changed_fields)
     await log_document_event(
         db=master_db,
         event="verify",
         profile_id=session.profile_id,
         document_id=document_id,
         filename=document.source,
-        details={"verified_count": checked_now},
+        details=audit_details,
     )
     await master_db.commit()
 
@@ -1787,6 +1871,8 @@ async def get_page_image(
 
     OCR-BOX-001: Returns the page as image/png for visual provenance display.
     """
+    # First, before any await: a purge during the document lookup or the render drops the put.
+    mark = _page_image_cache_mark()
     validate_uuid(document_id, "document_id")
 
     result = await profile_db.execute(select(Document).where(Document.id == document_id))
@@ -1872,7 +1958,7 @@ async def get_page_image(
     )
 
     if is_freshly_rendered:
-        _page_image_cache_set(cache_key, content)
+        _page_image_cache_set_if_fresh(cache_key, content, mark)
 
     return Response(
         content=content,
