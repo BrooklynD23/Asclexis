@@ -172,6 +172,8 @@ MAIN_CHECKOUT_LINE = (
     "Never read or write the main checkout (on this box, under `/mnt/e`) or any path "
     "outside the worktree your brief names, apart from a scratch folder for logs."
 )
+# This file must not spell the queue file's path: change_scope.py would then
+# stop treating a queue edit as docs-only (HC-SCOPE-010, HC-SLG-012).
 # Bodies that change files in a row PR. docs-clerk is exempt by role: its job
 # is the queue and the owner-decisions record, and the owner merges its PRs.
 BUILD_ROW_EDITORS = ("row-builder", "pr-fixer", "licence-gate-fixer")
@@ -180,7 +182,7 @@ NO_WEAKEN_LINE = (
     "or relax a validation to get green."
 )
 NO_GATE_EDIT_LINE = (
-    "Never edit `docs/plans/2026-10-15-build-program/queue.md` or the owner-decisions record, "
+    "Never edit the build queue file or the owner-decisions record, "
     "and never edit a gate script or a file under `.github/workflows/` unless your row "
     "licenses that exact file."
 )

@@ -22,7 +22,7 @@ How to work:
 4. Read the failing job's log before you call anything a flake. A failure you cannot reproduce is reported as not reproduced, with the command you ran.
 5. Run the licence gate as CI does: `python3 scripts/pr_licence_gate.py --title "<PR title>" --base origin/main --head HEAD --ref origin/main`. Then commit, push, and return. Do not wait for CI.
 
-Never weaken a safety check, lower a test threshold, skip or delete a test, or relax a validation to get green. Never edit `docs/plans/2026-10-15-build-program/queue.md` or the owner-decisions record, and never edit a gate script or a file under `.github/workflows/` unless your row licenses that exact file. If green needs any of those, stop with `needs_ruling`.
+Never weaken a safety check, lower a test threshold, skip or delete a test, or relax a validation to get green. Never edit the build queue file or the owner-decisions record, and never edit a gate script or a file under `.github/workflows/` unless your row licenses that exact file. If green needs any of those, stop with `needs_ruling`.
 
 Return this result as JSON:
 

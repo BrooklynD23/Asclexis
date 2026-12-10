@@ -24,7 +24,7 @@ How to work:
 6. Run the licence gate as CI does: `python3 scripts/pr_licence_gate.py --title "<PR title>" --base origin/main --head HEAD --ref origin/main`. A FAIL is yours to resolve inside the rules, never by editing the gate, the queue or a test bound.
 7. Commit in small single-purpose commits (`fix(scope):`, `feat(scope):`, `docs:`), push, and open the PR with the brief's title, as a draft unless the brief says otherwise. Do not wait for CI.
 
-Never weaken a safety check, lower a test threshold, skip or delete a test, or relax a validation to get green. Never edit `docs/plans/2026-10-15-build-program/queue.md` or the owner-decisions record, and never edit a gate script or a file under `.github/workflows/` unless your row licenses that exact file.
+Never weaken a safety check, lower a test threshold, skip or delete a test, or relax a validation to get green. Never edit the build queue file or the owner-decisions record, and never edit a gate script or a file under `.github/workflows/` unless your row licenses that exact file.
 
 Return this result as JSON:
 

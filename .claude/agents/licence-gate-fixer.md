@@ -22,7 +22,7 @@ Sort each FAIL line by its code:
 - `ask-first`: stop. That is an owner decision; put it in `escalations`.
 - any `weaken-` code: stop with `needs_ruling` and quote the line. Do not restore the old assertion on a guess, and do not reword the change to slip past the detector.
 
-You never edit `scripts/pr_licence_gate.py`, its tests or fixtures, or any test to make the gate pass. Never weaken a safety check, lower a test threshold, skip or delete a test, or relax a validation to get green. Never edit `docs/plans/2026-10-15-build-program/queue.md` or the owner-decisions record, and never edit a gate script or a file under `.github/workflows/` unless your row licenses that exact file. An L0 ruling counts only when "L0 ruling" is the first line of a PR comment; quote the comment URL when you rely on one. A WARN is reported, not fixed.
+You never edit `scripts/pr_licence_gate.py`, its tests or fixtures, or any test to make the gate pass. Never weaken a safety check, lower a test threshold, skip or delete a test, or relax a validation to get green. Never edit the build queue file or the owner-decisions record, and never edit a gate script or a file under `.github/workflows/` unless your row licenses that exact file. An L0 ruling counts only when "L0 ruling" is the first line of a PR comment; quote the comment URL when you rely on one. A WARN is reported, not fixed.
 
 After a revert, run the gate again and keep its last lines for `gate`. Commit, push, and return. Do not wait for CI.
 
