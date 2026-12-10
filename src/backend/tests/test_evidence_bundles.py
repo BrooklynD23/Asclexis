@@ -9,10 +9,16 @@ backend.log) and nothing else. Screenshots and recordings stay CI artifacts; any
 
 What the guard can see: the manifest, the file list, hashes, sizes, types, the patient-data gate result, the
 profile names, and any person-shaped value in a text file (manifest, summary, log), found by strict redaction
-(RedactionEngine from modules/redaction.py, its public class, read-only) after the synthetic allowlist is masked out.
+(RedactionEngine from modules/redaction.py, its public class, read-only). Each line is scanned three times and a
+finding from any scan counts: with every allowlisted value masked out, with only whole allowlisted values masked
+out, and as written. On the line as written a finding is dropped only when its last character sits inside a whole
+allowlisted value, because a finding ends with the value it found. The third scan is there because the allowlisted
+"Test Patient" holds the label word "Patient": masked, "Test Patient: <name>" loses its label and looks clean.
+The cost: a capitalised word right after "Test Patient" ("Test Patient DOB", "Test Patient Imported") is read as
+a name and refused, although every value on the line is synthetic. The guard cannot tell it from a real name.
 What it cannot see: a bare name with no label ("Patient:", "Name:", ...) in a log, because strict redaction only
-finds labelled names, and whether the gate result in the manifest is true; the fixtures only prove those fields
-are checked.
+finds labelled names ("Test Patient - <name>" is one such line), and whether the gate result in the manifest is
+true; the fixtures only prove those fields are checked.
 The scanner never prints the value it found, only the file, the line and the rule, so a failing run cannot copy a
 real patient value into a CI log.
 """
@@ -105,23 +111,52 @@ def load_allowlist(path: Path = ALLOWLIST_FILE) -> dict[str, list[str]]:
     }
 
 
+def _strict_finding_ends(line: str) -> list[tuple[str, int]]:
+    """(rule name, end) for each strict finding in `line`; end is a position in `line`, one past the last character.
+
+    The engine applies its rules one after another, each to the text the earlier rules already rewrote, so a
+    later rule's positions are not positions in `line`. `ends` carries them back: one entry per character of the
+    current text, and every character of a replacement tag gets the end of the text the tag replaced.
+    """
+    ends = list(range(1, len(line) + 1))
+    found: list[tuple[str, int]] = []
+    rule, pending = None, []
+    for entry in _engine().redact(line).metadata:
+        if entry.rule_name != rule:  # a new rule reads the text with the last rule's replacements made
+            for start, stop, size, end in reversed(pending):
+                ends[start:stop] = [end] * size
+            rule, pending = entry.rule_name, []
+        end = ends[entry.end - 1]
+        found.append((rule, end))
+        pending.append((entry.start, entry.end, entry.replacement_length, end))
+    return found
+
+
 def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
-    """Rule names (with line number) strict redaction finds after allowlisted values are masked out.
+    """Rule names (with line number) strict redaction finds that the synthetic allowlist does not account for.
 
     Each line is scanned alone so a match cannot run across lines. The value itself is never returned.
     """
     ordered = sorted(allowed_values, key=len, reverse=True)
+    whole_value = [re.compile(rf"(?<![\w-]){re.escape(value)}(?![\w-])") for value in ordered]
     findings: list[str] = []
     for number, line in enumerate(text.splitlines(), start=1):
         # Two maskings, findings from both: every occurrence, and whole occurrences only (a value glued or
         # hyphenated onto another word then stays in place, so the name it is joined to is scanned with it).
         plain = whole = line
-        for value in ordered:
+        for value, pattern in zip(ordered, whole_value):
             plain = plain.replace(value, MASK)
-            whole = re.sub(rf"(?<![\w-]){re.escape(value)}(?![\w-])", MASK, whole)
-        rules = sorted({entry.rule_name for masked in {plain, whole} for entry in _engine().redact(masked).metadata})
+            whole = pattern.sub(MASK, whole)
+        rules = {entry.rule_name for masked in {plain, whole} for entry in _engine().redact(masked).metadata}
+        # Third scan, the line as written: masking "Test Patient" also removes the label word "Patient", so
+        # "Test Patient: <name>" is clean once masked. A finding ends with the value it found (the label comes
+        # first), so a finding here is kept unless its last character sits inside a whole allowlisted value.
+        spans = [match.span() for pattern in whole_value for match in pattern.finditer(line)]
+        rules.update(
+            rule for rule, end in _strict_finding_ends(line) if not any(start < end <= stop for start, stop in spans)
+        )
         if rules:
-            findings.append(f"line {number}: {', '.join(rules)}")
+            findings.append(f"line {number}: {', '.join(sorted(rules))}")
     return findings
 
 
@@ -936,6 +971,25 @@ def test_hc_evb_025_masking_an_allowlisted_value_neither_flags_it_nor_hides_a_ne
         "Patient 01/15/2024Zebediah Quockerwodger",
     ):
         assert person_shaped_findings(line, allowed), line
+
+
+def test_hc_evb_026_an_allowlisted_value_that_holds_a_label_word_cannot_hide_a_name() -> None:
+    """"Test Patient" ends in the label word "Patient"; masking it must not take the label away from a real name."""
+    allowed = load_allowlist()["values"]
+    for line in (
+        "INFO Test Patient: Zebediah",
+        "INFO Test Patient name: zebediah",
+        "INFO Test Patient: ZEBEDIAH",
+        "INFO Test Patient name: Zebediah Quockerwodger",
+        "INFO Dr. Test Patient Zebediah",
+        "INFO Test Patient Zebediah DOB 01/15/2024",
+    ):
+        assert person_shaped_findings(line, allowed), line
+    # Not a label to strict redaction with or without the allowlist, so the guard cannot see it (module docstring).
+    assert person_shaped_findings("INFO Test Patient - Zebediah", []) == []
+    # The same label word inside the value, with allowlisted values only: still clean.
+    for line in ("INFO Test Patient: Test Patient", "INFO Test Patient name: Test Profile", "INFO Dr. Test Patient"):
+        assert person_shaped_findings(line, allowed) == [], line
 
 
 if __name__ == "__main__":
