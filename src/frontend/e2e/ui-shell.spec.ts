@@ -176,10 +176,10 @@ async function navigateTo(page: Page, route: string): Promise<void> {
   if (route === '/medications/med-fixture-1' || route === '/notifications') {
     // No nav item leads here: the detail page is reached from a medication row, which the mock does not list, and
     // /notifications is a redirect to the Reminders tab that UI-MICRO took out of the nav.
-    await page.evaluate(() => {
-      window.history.pushState({}, '', '/medications/med-fixture-1');
+    await page.evaluate((target) => {
+      window.history.pushState({}, '', target);
       window.dispatchEvent(new PopStateEvent('popstate', { state: {} }));
-    });
+    }, route);
     return;
   }
   await visibleNav(page).getByRole('link', { name: NAV_LABEL[route], exact: true }).click();
