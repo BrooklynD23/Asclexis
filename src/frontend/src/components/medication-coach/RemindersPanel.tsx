@@ -272,7 +272,7 @@ export function RemindersPanel({ onAddMedication }: RemindersPanelProps) {
               <label className="block text-sm font-medium text-ink">
                 Medication
                 <select
-                  className="mt-1.5 h-11 w-full rounded-xl border border-black/8 bg-surface-elevated px-3 text-sm text-ink focus:outline-hidden focus:ring-2 focus:ring-accent focus:border-accent transition-all"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-black/8 bg-surface-elevated px-3 text-sm text-ink focus:outline-hidden focus:ring-2 focus:ring-accent focus:border-accent transition-[border-color,box-shadow]"
                   value={selectedMedicationId}
                   onChange={(e) => handleMedicationChange(e.target.value)}
                 >

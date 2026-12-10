@@ -107,7 +107,7 @@ export function PreferencesSection() {
             aria-label="Time zone"
             value={timezoneData?.timezone ?? 'UTC'}
             onChange={(e) => saveTimezone.mutate(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl bg-surface-muted text-sm text-ink border border-black/6 focus:outline-hidden focus:ring-2 focus:ring-accent transition-all"
+            className="w-full px-3 py-2 rounded-xl bg-surface-muted text-sm text-ink border border-black/6 focus:outline-hidden focus:ring-2 focus:ring-accent transition-[border-color,box-shadow]"
           >
             {COMMON_TIMEZONES.map((tz) => (
               <option key={tz} value={tz}>{tz.replace(/_/g, ' ')}</option>
