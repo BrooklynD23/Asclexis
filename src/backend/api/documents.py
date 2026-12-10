@@ -1385,6 +1385,9 @@ async def verify_document(
     # VERIFY-NOOP (a): skip rows the patient already checked; their date and
     # version stay, and the count below is only the rows checked by this request.
     checked_now = 0
+    # VERIFY-ALL-AUDIT: ids and field names of rows the recalculation changed (no values).
+    changed_ids: list[str] = []
+    changed_fields: set[str] = set()
     for obs in observations:
         if obs.user_verified:
             continue
@@ -1401,7 +1404,18 @@ async def verify_document(
                 "flag": obs.flag,
                 "is_abnormal": obs.is_abnormal,
             })
+        # is_abnormal is nullable; NULL and False both mean "not abnormal", so a NULL
+        # that becomes False is not a change worth recording.
+        before_flag, before_abnormal = obs.flag, bool(obs.is_abnormal)
         _plain_verify_recalc(obs)
+        row_fields = set()
+        if before_flag != obs.flag:
+            row_fields.add("flag")
+        if before_abnormal != bool(obs.is_abnormal):
+            row_fields.add("is_abnormal")
+        if row_fields:
+            changed_ids.append(obs.id)
+            changed_fields |= row_fields
         obs.user_verified = True
         obs.verified_at = now
         obs.version += 1
@@ -1412,13 +1426,17 @@ async def verify_document(
     document.status = "verified"
     await profile_db.commit()
 
+    audit_details: dict = {"verified_count": checked_now}
+    if changed_ids:
+        audit_details["observation_ids"] = sorted(changed_ids)
+        audit_details["changed_fields"] = sorted(changed_fields)
     await log_document_event(
         db=master_db,
         event="verify",
         profile_id=session.profile_id,
         document_id=document_id,
         filename=document.source,
-        details={"verified_count": checked_now},
+        details=audit_details,
     )
     await master_db.commit()
 
