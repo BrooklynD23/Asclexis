@@ -42,7 +42,9 @@ BUNDLE_CAP = 2 * 1024 * 1024  # bytes, one bundle including its manifest
 TEXT_NAMES = {"manifest.json", "summary.json"}
 FIXED_NAMES = {"manifest.json", "summary.json"}
 ALLOWED_SUFFIXES = {".log"}
-MASK = "SYNTHETICVALUE"
+# Lowercase on purpose: strict redaction reads a capitalised word after "Patient:" / "Name:" / "Dr." as a name
+# (single_name_after_label, REDACT-STRICT-GAPS), so a capitalised mask would flag every allowlisted value there.
+MASK = "syntheticvalue"
 MANIFEST_KEYS = {"row_id", "git_sha", "mode", "phi_gate", "synthetic_profiles", "files"}
 GATE_KEYS = {"pass", "hits"}
 FILE_ENTRY_KEYS = {"path", "size", "sha256"}
@@ -111,12 +113,14 @@ def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
     ordered = sorted(allowed_values, key=len, reverse=True)
     findings: list[str] = []
     for number, line in enumerate(text.splitlines(), start=1):
-        masked = line
+        # Two maskings, findings from both: every occurrence, and whole occurrences only (a value glued or
+        # hyphenated onto another word then stays in place, so the name it is joined to is scanned with it).
+        plain = whole = line
         for value in ordered:
-            masked = masked.replace(value, MASK)
-        result = _engine().redact(masked)
-        if result.redacted_count:
-            rules = sorted({entry.rule_name for entry in result.metadata})
+            plain = plain.replace(value, MASK)
+            whole = re.sub(rf"(?<![\w-]){re.escape(value)}(?![\w-])", MASK, whole)
+        rules = sorted({entry.rule_name for masked in {plain, whole} for entry in _engine().redact(masked).metadata})
+        if rules:
             findings.append(f"line {number}: {', '.join(rules)}")
     return findings
 
@@ -915,6 +919,23 @@ def test_hc_evb_024_manifest_follows_a_fixed_schema(tmp_path: Path) -> None:
     assert "files[0].sha256 must be 64 lowercase hex" in attempt(lambda m: m["files"][0].update(sha256="abc"))
     assert "phi_gate.hits must be a list" in attempt(lambda m: m["phi_gate"].update(hits="none"))
     assert attempt(lambda m: None) == ""
+
+
+def test_hc_evb_025_masking_an_allowlisted_value_neither_flags_it_nor_hides_a_neighbour() -> None:
+    """The mask must not look like a name to strict redaction, and must not swallow a real name next to it."""
+    allowed = load_allowlist()["values"]
+    for line in ("INFO Patient: Test Patient", "Name: Test Profile", "Dr. Test Patient", "Patient Test Patient DOB 01/15/2024"):
+        assert person_shaped_findings(line, []), f"not person-shaped, proves nothing: {line}"
+        assert person_shaped_findings(line, allowed) == [], line
+    for line in (
+        "Patient: Zebediah",
+        "INFO Patient: Test Patient Quockerwodger",
+        "Patient: Test Patient-Quockerwodger",
+        "Patient: Test PatientQuockerwodger",
+        "Patient: Quockerwodger Test Patient",
+        "Patient 01/15/2024Zebediah Quockerwodger",
+    ):
+        assert person_shaped_findings(line, allowed), line
 
 
 if __name__ == "__main__":
