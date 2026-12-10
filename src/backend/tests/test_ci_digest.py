@@ -13,6 +13,9 @@ HC-CID-010  digest: output order is by PR number, whatever order --prs gives
 HC-CID-011  digest: at most 60 lines, with a final "... N more" line
 HC-CID-012  digest: events count waiting PRs and owner questions
 HC-CID-013  digest: --since filters merged PRs; a gh error is listed, not dropped
+HC-CID-014  wait: slow or hanging gh calls cannot push one wait past the wall-clock budget
+HC-CID-015  wait: a gh timeout counts as pending, never error
+HC-CID-016  wait: no_checks tells "no checks registered" from slow pending checks
 """
 
 from __future__ import annotations
@@ -48,7 +51,7 @@ class FakeGh:
         self.calls = []
         self.check_calls = {}
 
-    def __call__(self, args):
+    def __call__(self, args, timeout=None):
         self.calls.append(list(args))
         if args[:2] == ["pr", "checks"]:
             pr = int(args[2])
@@ -88,7 +91,13 @@ def _wait(gh, max_s=270, clock=None):
 def test_hc_cid_001_green():
     gh = FakeGh([(0, _checks(("a", "SUCCESS"), ("b", "SKIPPED")))])
     result, _ = _wait(gh)
-    assert result == {"pr": 7, "status": "green", "failing": [], "pending": []}
+    assert result == {
+        "pr": 7,
+        "status": "green",
+        "failing": [],
+        "pending": [],
+        "no_checks": False,
+    }
     assert cd.EXIT_CODES["green"] == 0
 
 
@@ -159,7 +168,7 @@ def test_hc_cid_006_gh_error_is_error():
     assert result["status"] == "error"
     assert cd.EXIT_CODES["error"] == 3
 
-    def boom(args):
+    def boom(args, timeout=None):
         raise OSError("gh missing")
 
     clock = Clock()
@@ -195,9 +204,81 @@ def test_hc_cid_009_prints_exactly_one_json_line(capsys):
     out = capsys.readouterr().out
     assert code == 0
     assert out.count("\n") == 1
-    assert json.loads(out) == {"pr": 7, "status": "green", "failing": [], "pending": []}
+    assert json.loads(out) == {
+        "pr": 7,
+        "status": "green",
+        "failing": [],
+        "pending": [],
+        "no_checks": False,
+    }
     # keys in the documented order
-    assert list(json.loads(out)) == ["pr", "status", "failing", "pending"]
+    assert list(json.loads(out)) == ["pr", "status", "failing", "pending", "no_checks"]
+
+
+class SlowGh:
+    """A gh runner that spends fake wall-clock time. delays: seconds each
+    `pr checks` call takes, consumed in order, the last repeats. A call whose
+    delay reaches its timeout burns the whole timeout and reports rc 124, as
+    gh_runner does. hang_after: from this fake time on every call hangs."""
+
+    def __init__(self, clock, delays, out, hang_after=None):
+        self.clock, self.delays, self.out = clock, list(delays), out
+        self.hang_after = hang_after
+        self.timeouts = []
+
+    def __call__(self, args, timeout=None):
+        limit = timeout if timeout is not None else 60
+        self.timeouts.append(limit)
+        delay = self.delays.pop(0) if len(self.delays) > 1 else self.delays[0]
+        if self.hang_after is not None and self.clock.now >= self.hang_after:
+            delay = float("inf")
+        if delay >= limit:
+            self.clock.now += limit
+            return 124, "", "gh timed out"
+        self.clock.now += delay
+        return 8, self.out, ""
+
+
+def test_hc_cid_014_wall_clock_budget_with_slow_gh(capsys):
+    clock = Clock()
+    pending = _checks(("a", "IN_PROGRESS"))
+    # slow calls, then gh hangs from t=200 so a call starts near the deadline
+    gh = SlowGh(clock, [30], pending, hang_after=200)
+    code = cd.main(["wait", "7"], runner=gh, sleep=clock.sleep, clock=clock.time)
+    out = capsys.readouterr().out
+    assert cd.WAIT_BUDGET_S <= 255 < 270
+    assert clock.now <= cd.WAIT_BUDGET_S  # nothing runs past the budget
+    assert clock.now < 270 - 10  # and a caller's `timeout 270` keeps a margin
+    assert out.count("\n") == 1
+    result = json.loads(out)
+    assert result["status"] == "pending"
+    assert code == cd.EXIT_CODES["pending"]
+    assert min(gh.timeouts) >= 1  # every call got a real, bounded timeout
+    assert max(gh.timeouts) <= cd.GH_TIMEOUT_S
+
+
+def test_hc_cid_015_gh_timeout_is_pending_not_error():
+    clock = Clock()
+    pending = _checks(("a", "IN_PROGRESS"))
+    gh = SlowGh(clock, [float("inf"), 1], pending)  # first call hangs, then fine
+    result = cd.wait_for_checks(7, 270, runner=gh, sleep=clock.sleep, clock=clock.time)
+    assert result["status"] == "pending"
+    assert result["pending"] == ["a"]
+    # a hang on every call still ends as pending, not error
+    clock = Clock()
+    gh = SlowGh(clock, [float("inf")], pending)
+    result = cd.wait_for_checks(7, 270, runner=gh, sleep=clock.sleep, clock=clock.time)
+    assert result["status"] == "pending"
+    assert clock.now <= cd.WAIT_BUDGET_S
+
+
+def test_hc_cid_016_no_checks_flag():
+    result, _ = _wait(FakeGh([(0, "[]")]), max_s=30)
+    assert result["status"] == "pending"
+    assert result["no_checks"] is True
+    result, _ = _wait(FakeGh([(8, _checks(("a", "QUEUED")))]), max_s=30)
+    assert result["status"] == "pending"
+    assert result["no_checks"] is False
 
 
 def _view(pr, state="OPEN", merged_at=None, title=None):

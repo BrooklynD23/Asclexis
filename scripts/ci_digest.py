@@ -7,9 +7,18 @@ Usage:
 
 wait: polls `gh pr checks <pr>` about every 20 s until every check has
 completed or the limit passes, then prints exactly one JSON line:
-    {"pr": n, "status": "pending|green|red|error", "failing": [...], "pending": [...]}
+    {"pr": n, "status": "pending|green|red|error", "failing": [...],
+     "pending": [...], "no_checks": false}
 N defaults to 270 and can never exceed 270 (a larger value is clamped and the
 clamp is printed to stderr); a caller that needs longer calls it again.
+The wait is capped on wall-clock time, not just sleep time: it works to an
+internal budget of 255 s (WAIT_BUDGET_S), each gh call gets a timeout of
+min(60 s, time left), and no call starts with under 5 s left. So the JSON line
+prints well inside a caller's `timeout 270`. A gh call that times out counts
+as pending, not error.
+no_checks is true when the last successful poll found no checks registered
+yet (status stays pending); false means checks exist and are slow, or gh
+timed out before any poll answered.
 green means at least one check exists and every check is SUCCESS or SKIPPED.
 Any other completed state is red. An empty check list stays pending and a gh
 error is error: neither is ever green.
@@ -36,8 +45,12 @@ import time
 from datetime import UTC, datetime
 
 MAX_WAIT_S = 270
+WAIT_BUDGET_S = 255  # internal wall-clock budget; leaves 15 s under MAX_WAIT_S
 POLL_S = 20
+MIN_CALL_S = 5  # never start a gh call with less than this left in the budget
 GH_TIMEOUT_S = 60
+GH_TIMEOUT_RC = 124
+TIMED_OUT = "gh timed out"
 MAX_LINES = 60
 
 EXIT_CODES = {"green": 0, "red": 1, "pending": 2, "error": 3}
@@ -60,18 +73,18 @@ _BUCKET_TO_STATE = {
 }
 
 
-def gh_runner(args):
+def gh_runner(args, timeout=GH_TIMEOUT_S):
     """Run `gh <args>`; return (returncode, stdout, stderr). Never raises."""
     try:
         proc = subprocess.run(
             ["gh", *args],
             capture_output=True,
             text=True,
-            timeout=GH_TIMEOUT_S,
+            timeout=timeout,
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return 124, "", "gh timed out"
+        return GH_TIMEOUT_RC, "", TIMED_OUT
     except OSError as exc:
         return 127, "", f"gh could not run: {exc}"
     return proc.returncode, proc.stdout, proc.stderr
@@ -88,13 +101,20 @@ def clamp_max(value):
     return max(value, 0)
 
 
-def fetch_checks(pr, runner):
-    """Return ([(name, state)], None) or (None, error message)."""
+def fetch_checks(pr, runner, timeout=GH_TIMEOUT_S):
+    """Return ([(name, state)], None) or (None, error message).
+    A gh timeout returns the error message TIMED_OUT."""
     try:
-        rc, out, err = runner(["pr", "checks", str(pr), "--json", "name,state,bucket"])
+        rc, out, err = runner(
+            ["pr", "checks", str(pr), "--json", "name,state,bucket"], timeout=timeout
+        )
+    except subprocess.TimeoutExpired:
+        return None, TIMED_OUT
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         return None, f"gh runner failed: {exc}"
     if not out.strip():
+        if rc == GH_TIMEOUT_RC:
+            return None, TIMED_OUT
         if "no checks reported" in (err or "").lower():
             return [], None
         return None, f"gh exit {rc}: {(err or '').strip()[:200] or 'no output'}"
@@ -131,24 +151,45 @@ def classify(checks):
 def wait_for_checks(
     pr, max_s, runner=gh_runner, sleep=time.sleep, clock=time.monotonic
 ):
-    """Poll until all checks complete or max_s passes. Returns the result dict."""
+    """Poll until all checks complete or the budget passes. Returns the result.
+
+    The budget is min(max_s, WAIT_BUDGET_S) of wall-clock time. The first call
+    always runs; later calls only start with MIN_CALL_S or more left.
+    """
     start = clock()
+    deadline = start + min(max_s, WAIT_BUDGET_S)
+    failing, pending, no_checks = [], [], False
+    first = True
     while True:
-        checks, error = fetch_checks(pr, runner)
-        if error is not None:
-            return {"pr": pr, "status": "error", "failing": [], "pending": []}
-        status, failing, pending = classify(checks)
-        if status != "pending":
-            return {"pr": pr, "status": status, "failing": failing, "pending": pending}
-        remaining = max_s - (clock() - start)
-        if remaining <= 0:
-            return {
-                "pr": pr,
-                "status": "pending",
-                "failing": failing,
-                "pending": pending,
-            }
-        sleep(min(POLL_S, remaining))
+        remaining = deadline - clock()
+        if not first and remaining < MIN_CALL_S:
+            break
+        timeout = min(GH_TIMEOUT_S, max(remaining, MIN_CALL_S if first else 0))
+        first = False
+        checks, error = fetch_checks(pr, runner, timeout=timeout)
+        if error is None:
+            status, failing, pending = classify(checks)
+            no_checks = not checks
+            if status != "pending":
+                return _result(pr, status, failing, pending, no_checks)
+        elif error != TIMED_OUT:
+            return _result(pr, "error", [], [], False)
+        # a timed-out call keeps the last known lists and counts as pending
+        wait = min(POLL_S, deadline - clock() - MIN_CALL_S)
+        if wait <= 0:
+            break
+        sleep(wait)
+    return _result(pr, "pending", failing, pending, no_checks)
+
+
+def _result(pr, status, failing, pending, no_checks):
+    return {
+        "pr": pr,
+        "status": status,
+        "failing": failing,
+        "pending": pending,
+        "no_checks": no_checks,
+    }
 
 
 def _parse_time(text):
