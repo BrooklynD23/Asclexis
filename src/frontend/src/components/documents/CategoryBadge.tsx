@@ -32,7 +32,7 @@ export function CategoryBadge({ category, confidence, className }: CategoryBadge
     >
       {style.label}
       {confidence !== undefined && confidence < 0.8 && (
-        <span className="text-[10px] opacity-60" title={`${Math.round(confidence * 100)}% confidence`}>
+        <span className="text-xs opacity-60" title={`${Math.round(confidence * 100)}% confidence`}>
           ?
         </span>
       )}

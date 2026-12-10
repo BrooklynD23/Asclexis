@@ -1,5 +1,4 @@
 import {
-  Bell,
   CheckCircle,
   ClipboardList,
   FileOutput,
@@ -18,8 +17,8 @@ import {
  * Every destination name in the shell lives in this file (plan §3.1, UI-SHELL).
  * The owner may rename them (open question UI-NAV-NAMES); change them here only.
  *
- * Transition entry (plan §3.1): "Reminders" stays under Care until UI-MICRO. "Results" is /results (UI-PG-RESULTS
- * folded Trends and Interpret into it, so there is no Interpret entry; /trends and /interpret redirect).
+ * "Results" is /results (UI-PG-RESULTS folded Trends and Interpret into it, so there is no Interpret entry; /trends
+ * and /interpret redirect). Reminders is a tab of Medications (/medications?tab=reminders); /notifications redirects there.
  */
 
 export interface NavItem {
@@ -66,7 +65,6 @@ export const navGroups: NavGroup[] = [
     label: 'Care',
     items: [
       { label: 'Medications', to: '/medications', icon: Pill },
-      { label: 'Reminders', to: '/notifications', icon: Bell },
       { label: 'Follow-ups', to: '/care-tasks', icon: ClipboardList },
     ],
   },

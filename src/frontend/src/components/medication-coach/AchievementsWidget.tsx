@@ -30,7 +30,7 @@ function BadgeCard({ badge }: { badge: BadgeStatus }) {
   return (
     <div
       className={cn(
-        'flex flex-col items-center gap-1.5 rounded-xl p-3 text-center transition-all duration-300',
+        'flex flex-col items-center gap-1.5 rounded-xl p-3 text-center transition-[box-shadow,transform] duration-300',
         badge.earned
           ? 'bg-accent/5 border border-accent/20 shadow-xs hover:shadow-md hover:-translate-y-0.5'
           : 'bg-surface-muted border border-transparent opacity-40 grayscale'
@@ -46,11 +46,11 @@ function BadgeCard({ badge }: { badge: BadgeStatus }) {
           </div>
         )}
       </div>
-      <p className={cn('text-[10px] font-bold uppercase tracking-tight', badge.earned ? 'text-accent' : 'text-ink-tertiary')}>
+      <p className={cn('text-xs font-bold uppercase tracking-tight', badge.earned ? 'text-accent' : 'text-ink-tertiary')}>
         {badge.name}
       </p>
       {badge.earned && badge.earned_at && (
-        <p className="text-[9px] text-ink-tertiary font-medium">
+        <p className="text-xs text-ink-tertiary font-medium">
           {parseUtc(badge.earned_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
         </p>
       )}

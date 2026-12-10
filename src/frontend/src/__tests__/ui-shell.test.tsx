@@ -48,10 +48,9 @@ describe('UI-SHELL navConfig (HC-UISH-001)', () => {
       },
       {
         label: 'Care',
-        // Transition: Reminders stays listed under Care until UI-MICRO and lands on /notifications.
+        // UI-MICRO: Reminders is a Medications tab now, so it has no nav entry.
         items: [
           ['Medications', '/medications'],
-          ['Reminders', '/notifications'],
           ['Follow-ups', '/care-tasks'],
         ],
       },
