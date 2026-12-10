@@ -8,7 +8,8 @@
  * - TREND-POINT-RANGE: a point that carries its own report's range (ref_low or ref_high, either finite) is placed
  *   against that range, in "this report's range" words. A point with none is placed against the drawn band, in the
  *   chart's words. The table header says which. When any visible own range differs from the series pair the band is
- *   drawn from, a caption says each result is compared with the range on its own report, not the shaded band.
+ *   drawn from, the band is drawn in slices (TPR-STEPPED-BAND), one per run of report dates with the same range, and
+ *   changes halfway between two report dates, so each dot sits inside the band of its own report's range.
  * - The range places each point. A printed flag only gives a direction (H, HH,
  *   HIGH above; L, LL, LOW below). A flag that names no direction (null, A, *,
  *   CRITICAL, Normal) leaves the band's call in place. A directional flag that
@@ -38,6 +39,7 @@
  *   the readout and in the Result cell, for every point, not only the latest.
  */
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -109,8 +111,10 @@ function ownSidePhrase(side: Side, numbers: string): string {
   }
 }
 
+// TPR-STEPPED-BAND: the band is drawn in slices, so the words say the band follows each report's own range.
 const DIFFERENT_RANGES_CAPTION =
-  'Your reports show different ranges. Each result is compared with the range on its own report, not the shaded band, so a point can be inside the band and still be marked above or below.';
+  'Your reports show different ranges, so the shaded band changes from one report to the next. Each result is compared with the range on its own report. The band changes halfway between two report dates.';
+const STEPPED_BAND_CAPTION = 'Shaded band: the reference range printed on each report.';
 
 const SIDE_PHRASE: Record<Side, string> = {
   above: "above this chart's range",
@@ -180,6 +184,63 @@ interface Layout {
   anyOwnRange: boolean;
   /** Some visible own range is not the series pair the shaded band is drawn from. */
   ownRangesDiffer: boolean;
+  /** TPR-STEPPED-BAND: the band in slices, one per run of report dates with the same range. Null when no own range
+   *  differs from the series pair; the one series band above is drawn then. */
+  slices: BandSlice[] | null;
+  /** The slices are more than one range (or none has a band), so the stepped captions apply. */
+  stepped: boolean;
+  /** The one range of a single slice, for today's range caption with that range's numbers. */
+  singleRange: BandRange | null;
+  /** The series range as printed, when a slice with no own range falls back to it. */
+  fallbackNumbers: string | null;
+}
+
+interface BandRange {
+  low: number | null;
+  high: number | null;
+}
+
+interface BandSlice {
+  x1: number;
+  x2: number;
+  band: { top: number; height: number } | null;
+  highY: number | null;
+  lowY: number | null;
+}
+
+interface BandGroup {
+  time: number;
+  range: BandRange | null;
+  /** Some point of this date has no own range and is read against the series pair. */
+  fallback: boolean;
+  /** Points of one date print different ranges, so this date draws no band. */
+  conflict: boolean;
+}
+
+function rangeKey(range: BandRange | null): string {
+  return range ? `${range.low ?? ''}|${range.high ?? ''}` : '';
+}
+
+// One group per date. A point's effective range is its own, else the series pair. Members that disagree leave the
+// date with no band.
+function bandGroupsOf(points: { raw: TrendPoint; time: number }[], low: number | null, high: number | null): BandGroup[] {
+  const series: BandRange | null = low === null && high === null ? null : { low, high };
+  const groups: BandGroup[] = [];
+  for (const p of points) {
+    const own = ownRangeOf(p.raw);
+    const range = own ?? series;
+    const last = groups[groups.length - 1];
+    if (last && last.time === p.time) {
+      if (own === null) last.fallback = true;
+      if (!last.conflict && rangeKey(last.range) !== rangeKey(range)) {
+        last.range = null;
+        last.conflict = true;
+      }
+    } else {
+      groups.push({ time: p.time, range, fallback: own === null, conflict: false });
+    }
+  }
+  return groups;
 }
 
 type BandSide = 'above' | 'below' | 'within' | 'none';
@@ -299,6 +360,10 @@ function buildLayout(trend: TrendData, requestedHeight?: number, hideUnverified 
       band: null,
       anyOwnRange: false,
       ownRangesDiffer: false,
+      slices: null,
+      stepped: false,
+      singleRange: null,
+      fallbackNumbers: null,
     };
   }
   parsed.sort((a, b) => a.time - b.time || a.index - b.index);
@@ -308,10 +373,22 @@ function buildLayout(trend: TrendData, requestedHeight?: number, hideUnverified 
   const xOf = (time: number): number =>
     tMax > tMin ? PAD_X + ((time - tMin) / (tMax - tMin)) * PLOT_W : PAD_X + PLOT_W / 2;
 
+  const seriesKey = `${low ?? ''}|${high ?? ''}`;
+  const ownRanges = parsed.flatMap((p) => {
+    const own = ownRangeOf(p.raw);
+    return own ? [`${own.low ?? ''}|${own.high ?? ''}`] : [];
+  });
+  const anyOwnRange = ownRanges.length > 0;
+  const ownRangesDiffer = ownRanges.some((key) => key !== seriesKey);
+  // Stepped band: the bounds that are drawn (a date whose points disagree draws none), and the series pair only where
+  // a date falls back to it.
+  const groups = ownRangesDiffer ? bandGroupsOf(parsed, low, high) : null;
+
   const domain = [
     ...parsed.map((p) => p.value),
-    ...(low !== null ? [low] : []),
-    ...(high !== null ? [high] : []),
+    ...(groups
+      ? groups.flatMap((g) => (g.range ? [g.range.low, g.range.high] : [])).filter((b): b is number => b !== null)
+      : [...(low !== null ? [low] : []), ...(high !== null ? [high] : [])]),
   ];
   let lo = Math.min(...domain);
   let hi = Math.max(...domain);
@@ -341,21 +418,74 @@ function buildLayout(trend: TrendData, requestedHeight?: number, hideUnverified 
     };
   });
 
-  const seriesKey = `${low ?? ''}|${high ?? ''}`;
-  const ownRanges = parsed.flatMap((p) => {
-    const own = ownRangeOf(p.raw);
-    return own ? [`${own.low ?? ''}|${own.high ?? ''}`] : [];
-  });
-  const anyOwnRange = ownRanges.length > 0;
-  const ownRangesDiffer = ownRanges.some((key) => key !== seriesKey);
-
   const highY = high !== null ? yOf(high) : null;
   const lowY = low !== null ? yOf(low) : null;
   const band =
     highY !== null && lowY !== null
       ? { top: Math.min(highY, lowY), height: Math.abs(lowY - highY) }
       : null;
-  return { viewHeight, plotBottom, points, highY, lowY, band, anyOwnRange, ownRangesDiffer };
+  if (!groups) {
+    return {
+      viewHeight,
+      plotBottom,
+      points,
+      highY,
+      lowY,
+      band,
+      anyOwnRange,
+      ownRangesDiffer,
+      slices: null,
+      stepped: false,
+      singleRange: null,
+      fallbackNumbers: null,
+    };
+  }
+
+  // Slices change at the midpoint between neighbouring dates, so the newest dot (on the plot's right edge) still sits
+  // inside a band that has width. Adjacent slices with the same range merge.
+  const xs = groups.map((g) => xOf(g.time));
+  const merged: { x1: number; x2: number; range: BandRange | null; fallback: boolean }[] = [];
+  groups.forEach((g, i) => {
+    const x1 = i === 0 ? PAD_X : (xs[i - 1] + xs[i]) / 2;
+    const x2 = i === groups.length - 1 ? PAD_X + PLOT_W : (xs[i] + xs[i + 1]) / 2;
+    const prev = merged[merged.length - 1];
+    if (prev && rangeKey(prev.range) === rangeKey(g.range)) {
+      prev.x2 = x2;
+      prev.fallback = prev.fallback || g.fallback;
+    } else {
+      merged.push({ x1, x2, range: g.range, fallback: g.fallback });
+    }
+  });
+  const slices: BandSlice[] = merged.map((m) => {
+    const sliceHighY = m.range && m.range.high !== null ? yOf(m.range.high) : null;
+    const sliceLowY = m.range && m.range.low !== null ? yOf(m.range.low) : null;
+    return {
+      x1: m.x1,
+      x2: m.x2,
+      highY: sliceHighY,
+      lowY: sliceLowY,
+      band:
+        sliceHighY !== null && sliceLowY !== null
+          ? { top: Math.min(sliceHighY, sliceLowY), height: Math.abs(sliceLowY - sliceHighY) }
+          : null,
+    };
+  });
+  const singleRange = merged.length === 1 ? merged[0].range : null;
+  const seriesUsed = merged.some((m) => m.fallback && m.range !== null);
+  return {
+    viewHeight,
+    plotBottom,
+    points,
+    highY,
+    lowY,
+    band,
+    anyOwnRange,
+    ownRangesDiffer,
+    slices,
+    stepped: singleRange === null,
+    singleRange,
+    fallbackNumbers: seriesUsed && (low !== null || high !== null) ? ownRangeNumbers(low, high, trend.unit) : null,
+  };
 }
 
 // No source rule in the words: the backend prefers one observation with both
@@ -585,7 +715,45 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
         style={{ cursor: 'pointer' }}
         className="block h-auto w-full rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
-        {layout.band && (
+        {layout.slices
+          ? layout.slices.map((slice, i) => (
+              <Fragment key={i}>
+                {slice.band && (
+                  <rect
+                    data-band
+                    x={slice.x1}
+                    y={slice.band.top}
+                    width={slice.x2 - slice.x1}
+                    height={slice.band.height}
+                    fill="var(--band)"
+                  />
+                )}
+                {slice.highY !== null && (
+                  <line
+                    data-band-edge="high"
+                    x1={slice.x1}
+                    x2={slice.x2}
+                    y1={slice.highY}
+                    y2={slice.highY}
+                    stroke="var(--line-strong)"
+                    strokeWidth={1}
+                  />
+                )}
+                {slice.lowY !== null && (
+                  <line
+                    data-band-edge="low"
+                    x1={slice.x1}
+                    x2={slice.x2}
+                    y1={slice.lowY}
+                    y2={slice.lowY}
+                    stroke="var(--line-strong)"
+                    strokeWidth={1}
+                  />
+                )}
+              </Fragment>
+            ))
+          : null}
+        {!layout.slices && layout.band && (
           <rect
             data-band
             x={PAD_X}
@@ -595,7 +763,7 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
             fill="var(--band)"
           />
         )}
-        {layout.highY !== null && (
+        {!layout.slices && layout.highY !== null && (
           <line
             data-band-edge="high"
             x1={PAD_X}
@@ -606,7 +774,7 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
             strokeWidth={1}
           />
         )}
-        {layout.lowY !== null && (
+        {!layout.slices && layout.lowY !== null && (
           <line
             data-band-edge="low"
             x1={PAD_X}
@@ -683,13 +851,19 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
       </svg>
 
       <figcaption data-t0 className="text-sm text-ink-secondary">
-        {rangeCaption(
-          finiteOrNull(trend.ref_low),
-          finiteOrNull(trend.ref_high),
-          trend.unit
-        )}
+        {layout.stepped
+          ? `${STEPPED_BAND_CAPTION}${
+              layout.fallbackNumbers !== null ? ` For a report with no range, the chart uses ${layout.fallbackNumbers}.` : ''
+            }`
+          : layout.singleRange
+            ? rangeCaption(layout.singleRange.low, layout.singleRange.high, trend.unit)
+            : rangeCaption(
+                finiteOrNull(trend.ref_low),
+                finiteOrNull(trend.ref_high),
+                trend.unit
+              )}
       </figcaption>
-      {layout.ownRangesDiffer && (
+      {layout.ownRangesDiffer && layout.stepped && (
         <p data-different-ranges className="text-sm text-ink-secondary">
           {DIFFERENT_RANGES_CAPTION}
         </p>
