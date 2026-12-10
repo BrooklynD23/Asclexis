@@ -578,6 +578,41 @@ def test_hc_mq_018b_batch_with_non_md_file_refused_even_with_a_verdict(tmp_path)
     assert r.merge_calls() == [] and "no-queue-row" in codes(recs[-1])
 
 
+OWNER_FILE = "docs/capstone-report/owner-decisions-2026-09-27.md"
+
+
+def test_hc_mq_018e_batch_touching_owner_decisions_is_refused(tmp_path, capsys):
+    """OWNER-ROWS-HUMAN: no queue merges the owner-decisions file, not even a .md-only BATCH PR with a verdict."""
+    d = pr("pr_batch_md.json")
+    d["files"] = [{"filename": f, "status": "modified", "additions": 1, "deletions": 0}
+                  for f in (OWNER_FILE, "docs/INDEX.md")]
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert r.merge_calls() == [] and "owner-decisions" in codes(recs[-1])
+    assert "OWNER-ROWS-HUMAN" in capsys.readouterr().out
+
+
+def test_hc_mq_018f_batch_touching_only_queue_md_still_merges(tmp_path):
+    d = pr("pr_batch_md.json")
+    d["files"] = [{"filename": "docs/plans/2026-10-15-build-program/queue.md", "status": "modified", "additions": 1, "deletions": 0}]
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert rc == 0 and len(r.merge_calls()) == 1
+
+
+def test_hc_mq_018g_row_pr_touching_owner_decisions_is_refused(tmp_path):
+    d = with_files(files=[OWNER_FILE], title="docs: ROW-READY-ONE owner answer")
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert r.merge_calls() == [] and "owner-decisions" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("status", ["renamed", "removed"])
+def test_hc_mq_018h_rename_or_removal_of_owner_decisions_is_refused(tmp_path, status):
+    d = with_files(files=["docs/capstone-report/archive.md"], title="docs: ROW-READY-ONE move")
+    d["files"][0]["status"] = status
+    d["files"][0]["previous_filename"] = OWNER_FILE
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert r.merge_calls() == [] and "owner-decisions" in codes(recs[-1])
+
+
 def test_hc_mq_018c_batch_md_still_needs_clean_green_head(tmp_path):
     d = pr("pr_batch_md.json", headRefOid=OTHER_SHA)
     rc, recs, r = run(tmp_path, ok_runner(d))

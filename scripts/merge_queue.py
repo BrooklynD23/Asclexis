@@ -111,6 +111,7 @@ MESSAGES = {
     "dependency": "L0: adds or bumps a dependency file ({detail}); human verification, ask the owner.",
     "windows-gate": "L0: row {detail} names a Windows check and no WIN-WAIVE-<ID> owner row waives it; ask the owner.",
     "gate-change": "L0: changes the merge gate ({detail}); merge by hand or ask the owner.",
+    "owner-decisions": "L0: changes owner-decisions ({detail}); the owner merges every owner-answer batch (OWNER-ROWS-HUMAN).",
     "wrong-base": "L0: the PR targets {detail}, not main; ask the owner.",
     "bad-check-shape": "L0: a check in the rollup has an unexpected shape ({detail}); nothing was merged, look at `gh pr view`.",
     "checks-missing": "Agent: baseline CI check(s) absent or not SUCCESS/SKIPPED ({detail}); wait for or re-run the CI workflow.",
@@ -299,6 +300,9 @@ def check_files(files: list[dict]) -> list[Reason]:
     hit = [p for p in paths if p in GATE_FILES or GATE_DIR_RE.match(p)]
     if hit:
         out.append(Reason("gate-change", ", ".join(hit)))
+    hit = [p for p in paths if fnmatch.fnmatchcase(p, OWNER_GLOB)]
+    if hit:  # OWNER-ROWS-HUMAN: every path, BATCH included, because evaluate() runs this before the BATCH branch
+        out.append(Reason("owner-decisions", ", ".join(hit)))
     return out
 
 
