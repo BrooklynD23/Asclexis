@@ -72,3 +72,22 @@ export function watchOsTheme(options: WatchOsThemeOptions = {}): () => void {
     return () => {};
   }
 }
+
+/**
+ * Runs `fn` with the root forced to the light theme, then puts the root back as it was, also when `fn` throws. A saved
+ * file is a document, not a screen (owner answer "Always light"): a chart export reads its colours inside this, so
+ * it carries the light token values whatever the app theme is. `fn` must be synchronous and read what it needs
+ * (getComputedStyle forces the style recalculation); nothing is painted while the attribute is light, because no frame
+ * runs between the two writes.
+ */
+export function withLightTheme<T>(fn: () => T): T {
+  const root = document.documentElement;
+  const previous = root.getAttribute('data-theme');
+  root.setAttribute('data-theme', 'light');
+  try {
+    return fn();
+  } finally {
+    if (previous === null) root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', previous);
+  }
+}

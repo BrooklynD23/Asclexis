@@ -6,7 +6,10 @@
  *        page follows an OS change live, with no reload (UI-DARK-LIVE-Q).
  *   003  in dark, no visible element larger than 40 x 40 px has a light background (a leftover white card).
  *   004  in light, every route looks as it did on origin/main before the flip: committed screenshots, taken in CI
- *        with the flag off, compared with a pixel budget.
+ *        with the flag off, compared with a pixel budget (threshold 0: any changed channel value counts as a pixel).
+ *        /trends and /interpret are in 002 and 003 only: no pre-flip baseline exists for them, and both redirect to
+ *        /results, which 004 covers.
+ *   005  print is always light, whatever the OS says (a printed recovery code must not be light ink on white paper).
  *
  * Runs on the dev server with the mock API (no backend), like ui-micro.spec.ts:
  *   npx playwright test e2e/ui-dark-gate.spec.ts --project=chromium
@@ -40,6 +43,8 @@ const AUTH_ROUTES = [
 /** Outside the shell: the profile screens and the public About page. */
 const OPEN_ROUTES = ['/setup', '/recover', '/about'];
 const ROUTES = [...AUTH_ROUTES, ...OPEN_ROUTES];
+/** The two redirect routes (both end on /results). They have no pre-flip baseline, so 004 leaves them out. */
+const DARK_ROUTES = [...ROUTES, '/trends', '/interpret'];
 
 const slug = (route: string): string => route.replace(/^\//, '').replace(/\//g, '-');
 
@@ -68,7 +73,7 @@ async function settle(page: Page): Promise<void> {
 test.describe('HC-UIDRK-002: the OS in dark, every route', () => {
   test.use({ colorScheme: 'dark', viewport: { width: 1440, height: 900 } });
 
-  for (const route of ROUTES) {
+  for (const route of DARK_ROUTES) {
     test(`HC-UIDRK-002: ${route} is data-theme=dark and passes axe`, async ({ page }) => {
       await openRoute(page, route);
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -149,8 +154,8 @@ async function lightSurfaces(page: Page): Promise<LightSurface[]> {
       return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
     };
 
-    // The colour the browser paints under everything: the dark canvas in dark, white in light.
-    const base = document.documentElement.dataset.theme === 'dark' ? '#121212' : '#ffffff';
+    // The colour under everything: --paper, which <body> paints. Dark is the dark --paper in globals.css.
+    const base = document.documentElement.dataset.theme === 'dark' ? '#141412' : '#ffffff';
 
     /** The element's background blended over every background behind it, as [r, g, b]. */
     const blended = (element: Element): [number, number, number] => {
@@ -209,7 +214,7 @@ async function lightSurfaces(page: Page): Promise<LightSurface[]> {
 test.describe('HC-UIDRK-003: dark, no light card', () => {
   test.use({ colorScheme: 'dark', viewport: { width: 1440, height: 900 } });
 
-  for (const route of ROUTES) {
+  for (const route of DARK_ROUTES) {
     test(`HC-UIDRK-003: ${route} has no visible element over 40 x 40 px with a light background`, async ({ page }) => {
       await openRoute(page, route);
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -244,6 +249,35 @@ test.describe('HC-UIDRK-003: dark, no light card', () => {
 });
 
 // ---------------------------------------------------------------------------
+// HC-UIDRK-005: print is always light
+// ---------------------------------------------------------------------------
+
+test.describe('HC-UIDRK-005: print is always light', () => {
+  test.use({ colorScheme: 'dark', viewport: { width: 1280, height: 800 } });
+
+  test('HC-UIDRK-005: under print media in dark, the tokens and the page colours are the light ones; on screen they are dark', async ({
+    page,
+  }) => {
+    await openRoute(page, '/about');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const read = () =>
+      page.evaluate(() => ({
+        ink: getComputedStyle(document.documentElement).getPropertyValue('--ink-1').trim(),
+        text: getComputedStyle(document.body).color,
+        paper: getComputedStyle(document.body).backgroundColor,
+      }));
+    await settle(page);
+    expect(await read()).toEqual({ ink: '#eeece6', text: 'rgb(238, 236, 230)', paper: 'rgb(20, 20, 18)' });
+
+    await page.emulateMedia({ media: 'print', colorScheme: 'dark' });
+    await settle(page);
+    // data-theme is still dark; only the media changed, so this is the CSS keeping print light.
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    expect(await read()).toEqual({ ink: '#1c1b19', text: 'rgb(28, 27, 25)', paper: 'rgb(246, 245, 241)' });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // HC-UIDRK-004: light is unchanged
 // ---------------------------------------------------------------------------
 
@@ -269,7 +303,7 @@ test.describe('HC-UIDRK-004: light looks as it did before the flip', () => {
       // missing or moved, since a snapshot diff alone stays inside test-results.
       mkdirSync(SHOTS, { recursive: true });
       writeFileSync(`${SHOTS}/uidrk-${slug(route)}.png`, shot);
-      expect(shot).toMatchSnapshot(`uidrk-${slug(route)}.png`, { maxDiffPixelRatio: 0.005 });
+      expect(shot).toMatchSnapshot(`uidrk-${slug(route)}.png`, { threshold: 0, maxDiffPixelRatio: 0.005 });
     });
   }
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { DARK_MODE_ENABLED, resolveTheme, currentTheme, watchOsTheme } from '../theme/theme';
+import { DARK_MODE_ENABLED, resolveTheme, currentTheme, watchOsTheme, withLightTheme } from '../theme/theme';
 
 const FRONTEND_ROOT = resolve(__dirname, '..', '..');
 const read = (path: string) => readFileSync(resolve(FRONTEND_ROOT, path), 'utf8');
@@ -129,5 +129,53 @@ describe('UI-DARK-FLIP: the theme follows the OS live (UI-DARK-LIVE-Q)', () => {
     const light = metas.find((m) => !m.includes('media='));
     expect(dark?.toLowerCase()).toContain(`content="${darkPaper}"`);
     expect(light?.toLowerCase()).toContain(`content="${lightPaper}"`);
+  });
+});
+
+describe('UI-DARK-FLIP: print and export are always light', () => {
+  it('HC-UITH-012: withLightTheme runs fn on a light root, returns its value, and restores the theme (also on a throw)', () => {
+    const root = document.documentElement;
+    root.dataset.theme = 'dark';
+    try {
+      expect(withLightTheme(() => root.dataset.theme)).toBe('light');
+      expect(root.dataset.theme).toBe('dark');
+      expect(() =>
+        withLightTheme(() => {
+          throw new Error('boom');
+        }),
+      ).toThrow('boom');
+      expect(root.dataset.theme).toBe('dark');
+      delete root.dataset.theme;
+      expect(withLightTheme(() => root.dataset.theme)).toBe('light');
+      expect(root.hasAttribute('data-theme')).toBe(false);
+    } finally {
+      delete root.dataset.theme;
+    }
+  });
+
+  it('HC-UITH-013: the dark token block sits inside @media screen, so print resolves to the light tokens', () => {
+    const css = read('src/styles/globals.css').replace(/\/\*[\s\S]*?\*\//g, '');
+    const at = css.indexOf(":root[data-theme='dark']");
+    expect(at).toBeGreaterThan(-1);
+    // Walk the text before the block, keeping the stack of open `{` preludes.
+    const stack: string[] = [];
+    let prelude = '';
+    for (const ch of css.slice(0, at)) {
+      if (ch === '{') {
+        stack.push(prelude.trim());
+        prelude = '';
+      } else if (ch === '}') {
+        stack.pop();
+        prelude = '';
+      } else if (ch === ';') {
+        prelude = '';
+      } else {
+        prelude += ch;
+      }
+    }
+    expect(stack).toContain('@media screen');
+    // Only the one dark block, and no @media print rule redefines a token.
+    expect(css.match(/:root\[data-theme='dark'\]\s*\{/g)).toHaveLength(1);
+    expect(css).not.toMatch(/@media\s+print[^{]*\{[^@]*--paper/);
   });
 });

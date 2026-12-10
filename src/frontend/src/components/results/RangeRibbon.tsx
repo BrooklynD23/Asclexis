@@ -52,6 +52,7 @@ import {
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { duration, ease } from '@/motion/tokens';
 import { useAuthStore } from '@/stores/authStore';
+import { withLightTheme } from '@/theme/theme';
 import type { TrendData, TrendPoint } from '@/services/types';
 
 const VIEW_W = 320;
@@ -921,8 +922,8 @@ function viewBoxSize(svg: SVGSVGElement): { width: number; height: number } {
 
 /**
  * Serialises the ribbon SVG for export. A standalone SVG has no page CSS, so each
- * var(--token) is replaced with its computed value (currentColor if the token is
- * unset). The size is fixed to the viewBox, because the on-screen width is 100%.
+ * var(--token) is replaced with its computed light-theme value (currentColor if the
+ * token is unset), also when the page is dark. The size is fixed to the viewBox, because the on-screen width is 100%.
  */
 export function serializeRangeRibbonSvg(svg: SVGSVGElement): string {
   // XMLSerializer adds the SVG namespace itself. A setAttribute('xmlns') here
@@ -937,9 +938,12 @@ export function serializeRangeRibbonSvg(svg: SVGSVGElement): string {
   clone.removeAttribute('aria-label');
   clone.removeAttribute('aria-valuetext');
   clone.querySelectorAll('[data-side]').forEach((el) => el.removeAttribute('data-side'));
-  const computed = window.getComputedStyle(document.documentElement);
   const markup = new XMLSerializer().serializeToString(clone);
-  return markup.replace(/var\((--[\w-]+)\)/g, (_match, token: string) => {
-    return computed.getPropertyValue(token).trim() || 'currentColor';
+  // A saved chart is always light, whatever the app theme (owner answer "Always light").
+  return withLightTheme(() => {
+    const computed = window.getComputedStyle(document.documentElement);
+    return markup.replace(/var\((--[\w-]+)\)/g, (_match, token: string) => {
+      return computed.getPropertyValue(token).trim() || 'currentColor';
+    });
   });
 }

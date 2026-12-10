@@ -61,6 +61,7 @@ import { RangeRibbon, bandOfValue, ownRangeOf, pointDateLabel, serializeRangeRib
 import { DisclaimerBanner } from '@/components/lab-interpreter/DisclaimerBanner';
 import { InterpretedResultCard } from '@/components/lab-interpreter/InterpretedResultCard';
 import { PanelInterpretationDashboard } from '@/components/lab-interpreter/PanelInterpretationDashboard';
+import { withLightTheme } from '@/theme/theme';
 import { formatInterpretationText } from '@/components/lab-interpreter/formatInterpretationText';
 import type { Observation, PanelInterpretationResponse } from '@/services/types';
 
@@ -160,7 +161,10 @@ async function renderSvgToCanvas(svgElement: SVGSVGElement) {
     if (!context) {
       throw new Error('Canvas 2D context is unavailable');
     }
-    const surface = window.getComputedStyle(document.documentElement).getPropertyValue('--surface-1').trim();
+    // A saved chart is always light, whatever the app theme (owner answer "Always light").
+    const surface = withLightTheme(() =>
+      window.getComputedStyle(document.documentElement).getPropertyValue('--surface-1').trim()
+    );
     context.fillStyle = surface || '#ffffff';
     context.fillRect(0, 0, width, height);
     context.drawImage(image, 0, 0, width, height);

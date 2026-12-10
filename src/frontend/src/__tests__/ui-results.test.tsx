@@ -1035,6 +1035,36 @@ describe('HC-UIRES-006 PNG and SVG export come from the ribbon', () => {
     expect(revoke).toHaveBeenCalled();
   });
 
+  // Owner answer UI-DARK-EXPORT "Always light": a saved chart is a document, not a screen, so it renders with the light
+  // tokens whatever the app theme is, and the page is left in its own theme afterwards.
+  it('HC-UIRES-006: in dark, the PNG fill and the SVG colours are the light token values, and data-theme is restored', async () => {
+    const sheet = document.createElement('style');
+    sheet.textContent =
+      ":root{--surface-1:#ffffff;--ink-1:#1c1b19;--band:#dcebe5} :root[data-theme='dark']{--surface-1:#1c1c19;--ink-1:#eeece6;--band:#1f3530}";
+    document.head.appendChild(sheet);
+    document.documentElement.dataset.theme = 'dark';
+    try {
+      await renderPage();
+      await pageLoaded();
+      fireEvent.click(screen.getByRole('button', { name: 'Download chart as PNG' }));
+      await waitFor(() => expect(anchors).toHaveLength(1));
+      expect(fills).toContain('#ffffff');
+      expect(fills).not.toContain('#1c1c19');
+      const png = await readBlob(blobs[0]);
+      expect(png).toContain('#1c1b19');
+      expect(png).not.toContain('#eeece6');
+      fireEvent.click(screen.getByRole('button', { name: 'Download chart as SVG' }));
+      await waitFor(() => expect(anchors).toHaveLength(2));
+      const svg = await readBlob(blobs[1]);
+      expect(svg).toContain('#dcebe5');
+      expect(svg).not.toContain('#1f3530');
+      expect(document.documentElement.dataset.theme).toBe('dark');
+    } finally {
+      sheet.remove();
+      delete document.documentElement.dataset.theme;
+    }
+  });
+
   it('HC-UIRES-006: PNG fill falls back to #ffffff when --surface-1 is unset', async () => {
     await renderPage();
     await pageLoaded();

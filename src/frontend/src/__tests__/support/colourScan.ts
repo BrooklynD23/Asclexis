@@ -59,7 +59,8 @@ const NAMED_COLOURS =
   'whitesmoke|yellow|yellowgreen';
 
 /** The style properties (camelCase in a style object, kebab-case in CSS) whose value is or holds a colour. */
-const STYLE_PROP = '(?:[a-z]*Color|color|background|border[A-Za-z]*|outline[A-Za-z]*|fill|stroke|boxShadow|textShadow)';
+const STYLE_PROP =
+  '(?:[A-Za-z]*Color|color|background|border[A-Za-z]*|outline[A-Za-z]*|fill|stroke|boxShadow|textShadow)';
 const CSS_PROP = '(?:[a-z-]*color|background|border[a-z-]*|outline[a-z-]*|fill|stroke|box-shadow|text-shadow)';
 
 /** Patterns that apply to a class name, a style object, an SVG attribute or a CSS declaration alike. */

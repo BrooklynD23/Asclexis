@@ -15,10 +15,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  appSourceFiles,
   COMMON_PATTERNS,
   CSS_PATTERNS,
   HEX_IN_STYLE,
   NAMED_COLOUR_IN_STYLE,
+  cssFiles,
   scanCss,
   scanSource,
   stripTokenBlocks,
@@ -27,6 +29,16 @@ import {
 const GATE_PATTERNS: Record<string, RegExp> = { ...COMMON_PATTERNS, ...HEX_IN_STYLE, ...NAMED_COLOUR_IN_STYLE };
 
 describe('HC-UIDRK-001: no unmigrated colour in app source or CSS', () => {
+  // A walker that finds nothing would pass the two scans below for the wrong reason.
+  it('the walker sees the app: over 100 ts/tsx files (143 today), none a test, and the stylesheets', () => {
+    const files = appSourceFiles();
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.some((file) => /\.(test|spec)\.tsx?$|__tests__/.test(file))).toBe(false);
+    expect(files.some((file) => file.endsWith('pages/ResultsPage.tsx'))).toBe(true);
+    const css = cssFiles().map((file) => file.split(/[\\/]/).pop());
+    expect(css).toEqual(expect.arrayContaining(['globals.css', 'showcase.css']));
+  });
+
   it('finds none in src/**/*.{ts,tsx}', () => {
     expect(scanSource(GATE_PATTERNS)).toEqual([]);
   });
@@ -64,7 +76,13 @@ describe('HC-UIDRK-001: every pattern fires on a bad sample', () => {
     ['named colour in a style or SVG attribute', '<circle fill="red" stroke="navy" />'],
     ['named colour in a style or SVG attribute', "style={{ border: '1px solid white' }}"],
     ['named colour in a style or SVG attribute', "style={{ boxShadow: '0 0 0 2px gold' }}"],
+    ['named colour in a style or SVG attribute', "style={{ textDecorationColor: 'red' }}"],
+    ['named colour in a style or SVG attribute', "style={{ WebkitTextFillColor: 'white' }}"],
+    ['hex literal in a style or SVG attribute', "style={{ columnRuleColor: '#ccc' }}"],
     ['hex colour in CSS', '  color: #fff;'],
+    ['hex colour in CSS', '  -webkit-text-fill-color: #fff;'],
+    ['named colour in CSS', '  text-decoration-color: red;'],
+    ['named colour in CSS', '  column-rule-color: black;'],
     ['named colour in CSS', '  background-color: white;'],
     ['named colour in CSS', '  border: 1px solid black;'],
     ['colour function', '  background: rgb(255 255 255 / 0.5);'],
