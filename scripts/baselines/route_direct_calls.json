@@ -16,7 +16,6 @@
   "test_observations_audit.py": {"direct_calls": 1, "raises_http_exception": 0},
   "test_ocr_bbox.py": {"direct_calls": 3, "raises_http_exception": 1},
   "test_pinboards.py": {"direct_calls": 16, "raises_http_exception": 4},
-  "test_profile_deletion.py": {"direct_calls": 2, "raises_http_exception": 5},
   "test_profile_recovery.py": {"direct_calls": 2, "raises_http_exception": 0},
   "test_search.py": {"direct_calls": 4, "raises_http_exception": 2},
   "test_source_spans.py": {"direct_calls": 4, "raises_http_exception": 2},
