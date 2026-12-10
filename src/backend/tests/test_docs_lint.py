@@ -159,6 +159,17 @@ def test_doc014_passes_when_docs_agentic_absent(tmp_path: Path) -> None:
     assert _check_agentic_raw_logs(tmp_path) == []
 
 
+def test_doc014_suffix_check_ignores_case(tmp_path: Path) -> None:
+    _plant_agentic(tmp_path, "rsi-runs/x/RUN.JSONL", 10)
+    assert len(docs_lint._check_agentic_raw_logs(tmp_path)) == 1
+
+
+def test_doc014_is_registered_in_lint_docs(tmp_path: Path) -> None:
+    """Removing the check from lint_docs() must fail a test."""
+    _plant_agentic(tmp_path, "rsi-runs/x/session-log.jsonl", 10)
+    assert any("(DOC-014)" in e for e in docs_lint.lint_docs(tmp_path))
+
+
 def test_doc014_passes_on_the_real_repo() -> None:
     assert _check_agentic_raw_logs(REPO_ROOT) == []
 

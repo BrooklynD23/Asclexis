@@ -486,7 +486,7 @@ def _check_agentic_raw_logs(repo_root: Path) -> list[str]:
         if not path.is_file():
             continue
         rel_path = path.relative_to(repo_root).as_posix()
-        if path.suffix in AGENTIC_RAW_LOG_SUFFIXES or path.stat().st_size > AGENTIC_MAX_BYTES:
+        if path.suffix.lower() in AGENTIC_RAW_LOG_SUFFIXES or path.stat().st_size > AGENTIC_MAX_BYTES:
             errors.append(
                 f"{rel_path}: raw agent logs stay off-repo (owner Q2 2026-12-09, "
                 f"DOCS-TRANSCRIPTS-OUT; see docs/archive/evidence-manifest.md) (DOC-014)"
