@@ -25,10 +25,10 @@ const buttonVariants = cva(
       variant: {
         primary: ['bg-accent text-[var(--on-accent)] shadow-soft', 'hover:bg-accent-hover'],
         secondary: [
-          'bg-surface-elevated border border-black/8 text-ink shadow-soft',
+          'bg-surface-elevated border border-tint/8 text-ink shadow-soft',
           'hover:bg-surface-muted',
         ],
-        ghost: ['text-ink-secondary', 'hover:bg-black/4 hover:text-ink'],
+        ghost: ['text-ink-secondary', 'hover:bg-tint/4 hover:text-ink'],
         danger: [
           'bg-status-attention text-[var(--on-status)] shadow-soft',
           'hover:bg-status-attention/90',

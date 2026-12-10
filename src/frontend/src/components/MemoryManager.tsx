@@ -131,30 +131,36 @@ export const MemoryManager: FC = () => {
 
       {/* Category filter */}
       <div className="flex gap-2 flex-wrap">
-        <button
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
           onClick={() => setCategoryFilter(undefined)}
           className={cn(
-            'px-3 py-1 rounded-lg text-xs font-medium transition-colors',
+            'rounded-lg text-xs',
             !categoryFilter
-              ? 'bg-accent text-[var(--on-accent)]'
+              ? 'bg-accent text-[var(--on-accent)] hover:bg-accent-hover hover:text-[var(--on-accent)]'
               : 'bg-surface-muted text-ink-secondary hover:bg-surface-sunken'
           )}
         >
           All
-        </button>
+        </Button>
         {CATEGORIES.map((cat) => (
-          <button
+          <Button
             key={cat}
+            type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => setCategoryFilter(cat)}
             className={cn(
-              'px-3 py-1 rounded-lg text-xs font-medium transition-colors capitalize',
+              'rounded-lg text-xs capitalize',
               categoryFilter === cat
-                ? 'bg-accent text-[var(--on-accent)]'
+                ? 'bg-accent text-[var(--on-accent)] hover:bg-accent-hover hover:text-[var(--on-accent)]'
                 : 'bg-surface-muted text-ink-secondary hover:bg-surface-sunken'
             )}
           >
             {cat}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -170,7 +176,7 @@ export const MemoryManager: FC = () => {
                 value={formKey}
                 onChange={(e) => setFormKey(e.target.value)}
                 placeholder="e.g., allergy, preference"
-                className="w-full px-3 py-2 text-sm border border-black/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent"
+                className="w-full px-3 py-2 text-sm border border-tint/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent"
                 maxLength={255}
               />
             </div>
@@ -181,7 +187,7 @@ export const MemoryManager: FC = () => {
                 value={formValue}
                 onChange={(e) => setFormValue(e.target.value)}
                 placeholder="Enter memory content..."
-                className="w-full px-3 py-2 text-sm border border-black/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent resize-none"
+                className="w-full px-3 py-2 text-sm border border-tint/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent resize-none"
                 rows={3}
                 maxLength={10000}
               />
@@ -192,7 +198,7 @@ export const MemoryManager: FC = () => {
                 id="memory-category"
                 value={formCategory}
                 onChange={(e) => setFormCategory(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-black/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent bg-white"
+                className="w-full px-3 py-2 text-sm border border-tint/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent bg-surface-elevated"
               >
                 <option value="">None</option>
                 {CATEGORIES.map((cat) => (

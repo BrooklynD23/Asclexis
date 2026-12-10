@@ -1,0 +1,6 @@
+# Fixture owner decisions
+
+| Row | Question | Answer |
+|---|---|---|
+| WIN-WAIVE-9001 (2026-12-07, L0 AskUserQuestion) | "Waive the Windows check?" | **Yes** |
+| OTHER-ROW (2026-12-07) | "Mentions WIN-WAIVE-7777 in text only" | **No** |

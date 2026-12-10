@@ -252,7 +252,7 @@ const ObservationRow = memo(function ObservationRow({
       id={`observation-row-${observation.id}`}
       role="row"
       className={cn(
-        'block border-b border-black/4 py-2 transition-colors cursor-pointer sm:table-row sm:py-0',
+        'block border-b border-tint/4 py-2 transition-colors cursor-pointer sm:table-row sm:py-0',
         selected
           ? 'bg-accent-subtle'
           : 'hover:bg-surface-muted/50'
@@ -277,16 +277,9 @@ const ObservationRow = memo(function ObservationRow({
               // The sheet toasts for itself and keeps focus, so this holds the row and nothing else.
               onVerified={(saved) => onVerified(observation, saved, index, filterKey)}
               trigger={
-                <button
-                  type="button"
-                  className={cn(
-                    'inline-flex h-11 items-center rounded-sm px-1 text-sm font-medium text-accent',
-                    'underline underline-offset-4 hover:text-accent-hover transition-colors',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2'
-                  )}
-                >
+                <Button type="button" variant="link" className="h-11 rounded-sm px-1">
                   Show source
-                </button>
+                </Button>
               }
             />
           </span>
@@ -790,7 +783,7 @@ export function VerificationWorkbench() {
               There are no lab values waiting in the verification queue. These imports still need
               follow-up (OCR, extraction, or document-level review).
             </p>
-            <ul className="divide-y divide-black/6 rounded-xl border border-black/6 bg-surface-muted/30">
+            <ul className="divide-y divide-tint/6 rounded-xl border border-tint/6 bg-surface-muted/30">
               {attentionDocuments.map((doc) => (
                 <li key={doc.id} className="p-4 flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between gap-3">
                   <div className="min-w-0">
@@ -863,7 +856,7 @@ export function VerificationWorkbench() {
         <div className="space-y-6">
           <div>
             <h1 className="font-display text-2xl font-semibold text-ink tracking-tight">
-              Verification Workbench
+              Review values
             </h1>
             <p className="text-ink-secondary mt-1">
               {selectedDocument?.source
@@ -907,7 +900,7 @@ export function VerificationWorkbench() {
         <div className="space-y-6">
           <div>
             <h1 className="font-display text-2xl font-semibold text-ink tracking-tight">
-              Verification Workbench
+              Review values
             </h1>
             <p className="text-ink-secondary mt-1">
               Review and correct extracted values from your documents
@@ -956,7 +949,7 @@ export function VerificationWorkbench() {
       <div className="space-y-6">
         <div>
           <h1 className="font-display text-2xl font-semibold text-ink tracking-tight">
-            Verification Workbench
+            Review values
           </h1>
           <p className="text-ink-secondary mt-1">
             Review and correct extracted values from your documents
@@ -973,7 +966,7 @@ export function VerificationWorkbench() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold text-ink tracking-tight">
-            Verification Workbench
+            Review values
           </h1>
           <p className="text-ink-secondary mt-1">
             Review and correct extracted values from your documents
@@ -1053,7 +1046,7 @@ export function VerificationWorkbench() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2">
           <Card>
-            <CardHeader className="border-b border-black/4">
+            <CardHeader className="border-b border-tint/4">
               <CardTitle className="flex items-center gap-3">
                 <FileText className="w-5 h-5 text-ink-secondary" />
                 Lab Results
@@ -1063,7 +1056,7 @@ export function VerificationWorkbench() {
               <div className="overflow-x-auto">
                 <table role="table" className="block w-full sm:table">
                   <thead role="rowgroup" className="hidden sm:table-header-group">
-                    <tr role="row" className="border-b border-black/4 bg-surface-muted/50">
+                    <tr role="row" className="border-b border-tint/4 bg-surface-muted/50">
                       <th role="columnheader" className="text-left text-xs font-medium text-ink-secondary uppercase tracking-wide px-4 py-3">
                         Test Name
                       </th>

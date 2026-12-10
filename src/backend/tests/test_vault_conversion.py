@@ -71,7 +71,7 @@ def _make_plain_vault(path: Path, *, user_version: int = 7) -> None:
         conn.executescript(
             f"""
             CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL);
-            INSERT INTO alembic_version VALUES ('019_export_artifacts');
+            INSERT INTO alembic_version VALUES ('{PROFILE_HEAD}');
             CREATE TABLE documents (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
             CREATE TABLE observations (
                 id INTEGER PRIMARY KEY,
@@ -138,7 +138,7 @@ def test_hc_sqlc_001_plain_vault_is_converted_and_keeps_its_data(tmp_path):
         assert conn.execute("SELECT count(*) FROM observations").fetchone()[0] == 4
         assert conn.execute("SELECT count(*) FROM search_records_fts").fetchone()[0] == 2
         assert conn.execute("SELECT note FROM v_obs WHERE id = 1").fetchone()[0] == CANARY
-        assert conn.execute("SELECT version_num FROM alembic_version").fetchall() == [("019_export_artifacts",)]
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchall() == [(PROFILE_HEAD,)]
         assert conn.execute("PRAGMA cipher_integrity_check").fetchall() == []
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     finally:

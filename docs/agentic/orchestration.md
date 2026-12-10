@@ -69,4 +69,5 @@ Codex reviews the decisions that are expensive to reverse. The phases below are 
 
 - **L1 wave report:** `audit/<date>/waves/wave-<N>.md`. It lists each phase with its PR link, commands and output, collected delta, gates used, findings not fixed, and merge order.
 - **Ledger:** L0 appends a dated section per wave with a RESUME POINT. A session can end at any time (a usage limit ended the 2026-09-27 swarm), so the ledger must always say what to do next.
+- **L0 ledger and rollover:** the ledger format, the automatic rollover rule and the digest rule are in [l0-ledger.md](l0-ledger.md); the empty ledger is [l0-ledger-template.md](l0-ledger-template.md).
 - **Stakeholder view:** the artifact "Asclexis Delivery Map" shows the waves. L0 republishes it after each wave.

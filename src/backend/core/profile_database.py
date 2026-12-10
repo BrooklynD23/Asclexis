@@ -441,6 +441,7 @@ class PerProfileDatabaseManager:
             interpretation,  # Lab interpretations
             medication,      # Medication adherence
             model_settings,  # Model tier settings (Phase 0.3)
+            wearable,        # Wearable summaries (WEAR-02)
         )
 
         async with engine.begin() as conn:

@@ -48,6 +48,25 @@ async def test_hc_fka_002_finds_seeded_orphan(profile_db):
 
 
 @pytest.mark.asyncio
+async def test_hc_fka_002b_wearable_orphans_are_found_including_the_composite_key_table(profile_db):
+    """wearable_metric_reviews has no `id`; P20 names its orphans by import_id (WEAR-02)."""
+    await profile_db.execute(text(
+        "INSERT INTO wearable_metric_reviews (import_id, metric, include_in_packet) "
+        "VALUES ('ghost-import', 'step_count', 0)"
+    ))
+    await profile_db.execute(text(
+        "INSERT INTO wearable_daily_metrics (id, profile_id, import_id, source_vendor, metric, "
+        "local_date, value, unit, utc_offset_minutes, tz_changed, n_records, device_class, "
+        "source_name, duplicate_sources, created_at) VALUES ('m1', 'p', 'ghost-import', 'apple', "
+        "'step_count', '2026-07-01', 1, 'count', 0, 0, 1, 'iphone', 'n', 0, datetime('now'))"
+    ))
+    await profile_db.commit()
+    findings = {f.check_id: f for f in await find_orphans(profile_db, PROFILE_CHECKS)}
+    assert findings["P19"].sample_ids == ["m1"]
+    assert findings["P20"].sample_ids == ["ghost-import"]
+
+
+@pytest.mark.asyncio
 async def test_hc_fka_003_logical_checks_flagged_not_enforced(profile_db):
     await profile_db.execute(text(
         "INSERT INTO response_feedback (id, profile_id, session_id, turn_id, "

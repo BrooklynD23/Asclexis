@@ -117,6 +117,6 @@ describeRealPdfSuite('UI full verification (real PDF)', () => {
     await page.getByText(/review extracted values/i).first().click();
 
     await expect(page).toHaveURL(/\/verify\?doc=.*mode=all/, { timeout: 30_000 });
-    await expect(page.getByText(/verification workbench/i)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { level: 1, name: 'Review values' })).toBeVisible({ timeout: 30_000 });
   });
 });

@@ -22,7 +22,7 @@ export function BrandMark({
         aria-hidden="true"
         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-linear-to-br from-accent to-accent/80 shadow-soft"
       >
-        <Heart className="h-5 w-5 text-white" strokeWidth={2.5} />
+        <Heart className="h-5 w-5 text-[var(--on-accent)]" strokeWidth={2.5} />
       </span>
       {wordmark ? (
         <span className="min-w-0">

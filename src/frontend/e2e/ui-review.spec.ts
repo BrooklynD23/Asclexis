@@ -392,7 +392,7 @@ const INK_OPEN = /circle\(75%/;
 
 async function openReview(page: Page, path = REVIEW_ALL, readyId = GLUCOSE_ID) {
   await page.goto(path);
-  await expect(page.getByRole('heading', { name: 'Verification Workbench' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Review values' })).toBeVisible();
   await expect(row(page, readyId)).toBeVisible();
   await settle(page);
 }
