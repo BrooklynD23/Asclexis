@@ -39,7 +39,7 @@ export interface DocumentHighlightSummary {
 
 /** Neutral, non-alarming labels — organizational tags, not clinical alerts. */
 export const HIGHLIGHT_LABELS: Record<HighlightType, string> = {
-  abnormal_value: 'Abnormal lab',
+  abnormal_value: "Outside the report's range",
   medication_started: 'Medication started',
   medication_stopped: 'Medication stopped',
   medication_changed: 'Medication changed',
