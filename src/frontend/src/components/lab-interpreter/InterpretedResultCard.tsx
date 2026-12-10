@@ -92,6 +92,13 @@ const severityVariant: Record<string, 'verified' | 'caution' | 'attention' | 'in
   informational: 'info',
 };
 
+// The badge prints the raw severity value, except where the value reads as a verdict: "abnormal" becomes the
+// report's own reference range (UI-MICRO copy rule; the backend value and the badge colour are unchanged).
+const severityLabel: Record<string, string> = {
+  abnormal_low: 'Low, outside the reference range (per report)',
+  abnormal_high: 'High, outside the reference range (per report)',
+};
+
 export function InterpretedResultCard({
   interpretation,
   analyteName,
@@ -120,7 +127,7 @@ export function InterpretedResultCard({
             </CardTitle>
             <div className="flex items-center gap-2">
               <Badge variant={variant}>
-                {interpretation.severity_level}
+                {severityLabel[interpretation.severity_level] ?? interpretation.severity_level}
               </Badge>
               {interpretation.requires_physician_review && (
                 <Badge variant="attention">
@@ -184,16 +191,14 @@ export function InterpretedResultCard({
                   <ObservationSourceTrace
                     observation={observation}
                     trigger={
-                      <button
+                      <Button
                         type="button"
-                        className={cn(
-                          'inline-flex h-11 items-center rounded-sm px-1 text-sm font-medium text-accent',
-                          'underline underline-offset-4 hover:text-accent-hover transition-colors',
-                          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2'
-                        )}
+                        variant="link"
+                        size="sm"
+                        className="h-11 rounded-sm px-1 py-0"
                       >
                         Show source
-                      </button>
+                      </Button>
                     }
                   />
                 ) : null}
@@ -215,14 +220,12 @@ export function InterpretedResultCard({
           {/* Expandable Advice Section */}
           {interpretation.advice_text && (
             <>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 onClick={() => setExpanded(!expanded)}
-                className={cn(
-                  'flex items-center gap-1.5 text-sm font-medium text-accent',
-                  'hover:text-accent-hover transition-colors',
-                  'focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 rounded-sm'
-                )}
+                className="gap-1.5 rounded-sm px-1 text-accent hover:bg-transparent hover:text-accent-hover"
               >
                 {expanded ? (
                   <ChevronUp className="w-4 h-4" />
@@ -230,7 +233,7 @@ export function InterpretedResultCard({
                   <ChevronDown className="w-4 h-4" />
                 )}
                 {expanded ? 'Hide' : 'Show'} questions to ask
-              </button>
+              </Button>
               {expanded && (
                 <AdviceSection adviceText={interpretation.advice_text} />
               )}

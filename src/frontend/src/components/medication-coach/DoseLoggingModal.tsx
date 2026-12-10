@@ -112,34 +112,34 @@ export function DoseLoggingModal({
 
             {/* Taken / Skipped Toggle */}
             <div className="grid grid-cols-2 gap-2 p-1 bg-surface-muted rounded-2xl">
-              <button
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={() => setMode('taken')}
                 className={cn(
-                  'flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium transition-all relative',
-                  'focus:outline-hidden focus:ring-2 focus:ring-accent focus:ring-offset-2',
+                  'relative',
                   mode === 'taken'
-                    ? 'bg-surface-elevated text-status-verified shadow-xs'
+                    ? 'bg-surface-elevated text-status-verified shadow-xs hover:bg-surface-elevated hover:text-status-verified'
                     : 'text-ink-secondary hover:text-ink'
                 )}
               >
                 <CheckCircle className={cn('w-4 h-4', mode === 'taken' ? 'text-status-verified' : 'text-ink-tertiary')} />
                 Taken
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
+                variant="ghost"
                 onClick={() => setMode('skipped')}
                 className={cn(
-                  'flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-medium transition-all relative',
-                  'focus:outline-hidden focus:ring-2 focus:ring-accent focus:ring-offset-2',
+                  'relative',
                   mode === 'skipped'
-                    ? 'bg-surface-elevated text-status-caution shadow-xs'
+                    ? 'bg-surface-elevated text-status-caution shadow-xs hover:bg-surface-elevated hover:text-status-caution'
                     : 'text-ink-secondary hover:text-ink'
                 )}
               >
                 <SkipForward className={cn('w-4 h-4', mode === 'skipped' ? 'text-status-caution' : 'text-ink-tertiary')} />
                 Skipped
-              </button>
+              </Button>
             </div>
 
             {/* Skip Reason */}
@@ -154,20 +154,21 @@ export function DoseLoggingModal({
                   <label className="inline-block text-sm font-medium text-ink">Reason</label>
                   <div className="flex flex-wrap gap-2">
                     {skipReasons.map((reason) => (
-                      <button
+                      <Button
                         key={reason.value}
                         type="button"
+                        variant="ghost"
+                        size="sm"
                         onClick={() => setSkipReason(reason.value)}
                         className={cn(
-                          'px-3 py-1.5 rounded-full text-xs font-medium transition-all',
-                          'focus:outline-hidden focus:ring-2 focus:ring-accent focus:ring-offset-1',
+                          'rounded-full text-xs',
                           skipReason === reason.value
-                            ? 'bg-status-caution text-[var(--on-status)] shadow-xs'
+                            ? 'bg-status-caution text-[var(--on-status)] shadow-xs hover:bg-status-caution hover:text-[var(--on-status)]'
                             : 'bg-surface-sunken text-ink-secondary hover:bg-black/8'
                         )}
                       >
                         {reason.label}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </m.div>
@@ -189,7 +190,7 @@ export function DoseLoggingModal({
                   'flex w-full rounded-xl border border-black/8 bg-surface-elevated',
                   'px-3 py-2 text-sm text-ink placeholder:text-ink-tertiary',
                   'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-0 focus:border-accent',
-                  'resize-none transition-all'
+                  'resize-none transition-[border-color,box-shadow]'
                 )}
               />
             </div>

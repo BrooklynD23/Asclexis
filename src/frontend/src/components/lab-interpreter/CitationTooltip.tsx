@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { ObservationSourceTrace, SourceTrace, type TraceSource } from '@/components/results/SourceTrace';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
 import { Popover } from '@/components/ui/Popover';
 import { cn } from '@/utils/cn';
 import type { Citation, Observation } from '@/services/types';
@@ -29,9 +31,8 @@ export interface CitationTooltipProps {
   title?: string;
 }
 
-// min-h-target: on a phone this is the only way to the source, so it is a 44 px target like "Show source".
-const OPEN_SOURCE_CLASS =
-  'inline-flex min-h-target items-center text-sm font-medium text-accent underline underline-offset-4';
+// Button keeps the 44 px target (min-h-target): on a phone this is the only way to the source, like "Show source".
+const OPEN_SOURCE_CLASS = 'px-0';
 
 /**
  * A citation chip. Click, tap or Enter opens its quote; hover alone does not
@@ -61,26 +62,24 @@ export function CitationTooltip({ citation, index, source, traceObservation, tit
         label={`Citation ${index + 1}`}
         className="w-64 text-sm"
         trigger={
-          <button
+          <IconButton
             ref={chipRef}
             type="button"
+            variant="ghost"
             aria-label={`Citation ${index + 1}: ${citation.text}`}
-            className={cn(
-              // 44 px hit area around the 20 px chip (UI-PROVENANCE, HC-UIPV-002).
-              'inline-flex h-11 w-11 items-center justify-center rounded-full',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1'
-            )}
+            // 44 px hit area around the 20 px chip (UI-PROVENANCE, HC-UIPV-002).
+            className="h-11 w-11 rounded-full p-0"
           >
             <span
               data-t0=""
               className={cn(
                 'inline-flex h-5 w-5 items-center justify-center rounded-full',
-                'bg-accent-subtle text-[10px] font-semibold text-accent'
+                'bg-accent-subtle text-xs font-semibold text-accent'
               )}
             >
               {index + 1}
             </span>
-          </button>
+          </IconButton>
         }
       >
         <div className="flex items-start gap-2">
@@ -105,8 +104,10 @@ export function CitationTooltip({ citation, index, source, traceObservation, tit
               </p>
             ) : null}
             {source ? (
-              <button
+              <Button
                 type="button"
+                variant="link"
+                size="sm"
                 onClick={() => {
                   setOpen(false);
                   setSourceOpen(true);
@@ -114,16 +115,16 @@ export function CitationTooltip({ citation, index, source, traceObservation, tit
                 className={OPEN_SOURCE_CLASS}
               >
                 Open source
-              </button>
+              </Button>
             ) : traceObservation ? (
               // Rendered inside the popover so the sheet has a trigger to return focus to. The popover stays open
               // under the modal sheet: Escape closes the sheet (focus back on this button), the next Escape the popover.
               <ObservationSourceTrace
                 observation={traceObservation}
                 trigger={
-                  <button type="button" className={OPEN_SOURCE_CLASS}>
+                  <Button type="button" variant="link" size="sm" className={OPEN_SOURCE_CLASS}>
                     Open source
-                  </button>
+                  </Button>
                 }
               />
             ) : null}

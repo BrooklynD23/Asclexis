@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Search } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
 import { BrandMark } from './BrandMark';
 import { openPalette, usePaletteShortcuts } from './paletteEvents';
 import { ProfileMenu } from './ProfileMenu';
@@ -21,20 +22,21 @@ export function TopBar() {
         <BrandMark wordmark={false} />
       </span>
 
-      <button
+      <Button
         type="button"
+        variant="secondary"
         data-palette-trigger=""
         onClick={openPalette}
         aria-haspopup="dialog"
         aria-keyshortcuts="Control+K Meta+K /"
-        className="relative hidden h-10 min-w-0 flex-1 items-center rounded-xl border border-border bg-surface-elevated pl-10 pr-3 text-left text-sm text-ink-secondary hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-hidden lg:flex lg:max-w-md"
+        className="relative hidden h-10 min-w-0 flex-1 items-center justify-start border-border py-0 pl-10 pr-3 text-left font-normal text-ink-secondary shadow-none lg:flex lg:max-w-md"
       >
         <Search
           aria-hidden="true"
           className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-secondary"
         />
         Search health records
-      </button>
+      </Button>
 
       <Link
         to="/search"

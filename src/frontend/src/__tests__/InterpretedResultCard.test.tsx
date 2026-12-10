@@ -120,7 +120,13 @@ describe('InterpretedResultCard', () => {
   });
 
   // The backend sends only these seven severity values (models/interpretation.py, interpret.py _classify_severity).
-  // The badge keeps printing the raw value; only its colour class is pinned here (BADGE-STYLE-MAP).
+  // The badge prints the raw value, except abnormal_* (UI-MICRO copy rule: "outside the reference range (per report)");
+  // its colour class is pinned here (BADGE-STYLE-MAP).
+  const badgeText = (level: string) =>
+    ({
+      abnormal_low: 'Low, outside the reference range (per report)',
+      abnormal_high: 'High, outside the reference range (per report)',
+    })[level] ?? level;
   const severityBadgeCases: Array<[string, string, string]> = [
     ['HC-BSM-001', 'normal', 'bg-status-verified-subtle'],
     ['HC-BSM-002', 'borderline_low', 'bg-status-caution-subtle'],
@@ -132,7 +138,7 @@ describe('InterpretedResultCard', () => {
   ];
   it.each(severityBadgeCases)('%s: severity_level %s styles the badge %s', (_id, level, expectedClass) => {
     render(<InterpretedResultCard interpretation={makeInterpretation({ severity_level: level })} />);
-    const badge = screen.getByText(level);
+    const badge = screen.getByText(badgeText(level));
     expect(badge).toHaveClass(expectedClass);
   });
 
