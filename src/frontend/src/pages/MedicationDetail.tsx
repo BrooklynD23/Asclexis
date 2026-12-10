@@ -294,7 +294,7 @@ export function MedicationDetail() {
                   }
                 />
               ) : (
-                <div className="divide-y divide-black/4">
+                <div className="divide-y divide-tint/4">
                   {doses.map((dose) => (
                     <div
                       key={dose.id}
@@ -374,7 +374,7 @@ export function MedicationDetail() {
                   </Button>
                 </div>
               ) : (
-                <div className="divide-y divide-black/4" data-testid="related-labs-list">
+                <div className="divide-y divide-tint/4" data-testid="related-labs-list">
                   {relatedObservations.slice(0, 8).map((obs) => (
                     <Link
                       key={obs.id}

@@ -380,7 +380,7 @@ export function DocumentInbox() {
                   <div
                     className={cn(
                       'w-14 h-14 mx-auto rounded-2xl flex items-center justify-center mb-4 transition-colors',
-                      isDragging ? 'bg-accent text-white' : 'bg-surface-muted text-ink-secondary'
+                      isDragging ? 'bg-accent text-[var(--on-accent)]' : 'bg-surface-muted text-ink-secondary'
                     )}
                   >
                     <Upload className="w-6 h-6" />

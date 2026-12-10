@@ -262,7 +262,7 @@ export function RemindersPanel({ onAddMedication }: RemindersPanelProps) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
           <Card>
-            <CardHeader className="border-b border-black/4">
+            <CardHeader className="border-b border-tint/4">
               <CardTitle className="flex items-center gap-2">
                 <Bell className="w-5 h-5 text-ink-secondary" />
                 Per-Medication Settings
@@ -272,7 +272,7 @@ export function RemindersPanel({ onAddMedication }: RemindersPanelProps) {
               <label className="block text-sm font-medium text-ink">
                 Medication
                 <select
-                  className="mt-1.5 h-11 w-full rounded-xl border border-black/8 bg-surface-elevated px-3 text-sm text-ink focus:outline-hidden focus:ring-2 focus:ring-accent focus:border-accent transition-[border-color,box-shadow]"
+                  className="mt-1.5 h-11 w-full rounded-xl border border-tint/8 bg-surface-elevated px-3 text-sm text-ink focus:outline-hidden focus:ring-2 focus:ring-accent focus:border-accent transition-[border-color,box-shadow]"
                   value={selectedMedicationId}
                   onChange={(e) => handleMedicationChange(e.target.value)}
                 >
@@ -303,7 +303,7 @@ export function RemindersPanel({ onAddMedication }: RemindersPanelProps) {
               ) : (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="flex items-center justify-between rounded-xl border border-black/8 p-3 hover:bg-surface-muted transition-colors cursor-pointer group">
+                    <label className="flex items-center justify-between rounded-xl border border-tint/8 p-3 hover:bg-surface-muted transition-colors cursor-pointer group">
                       <span className="text-sm text-ink">Reminders enabled</span>
                       <input
                         type="checkbox"
@@ -316,7 +316,7 @@ export function RemindersPanel({ onAddMedication }: RemindersPanelProps) {
                       />
                     </label>
 
-                    <label className="flex items-center justify-between rounded-xl border border-black/8 p-3 hover:bg-surface-muted transition-colors cursor-pointer group">
+                    <label className="flex items-center justify-between rounded-xl border border-tint/8 p-3 hover:bg-surface-muted transition-colors cursor-pointer group">
                       <span className="text-sm text-ink">Weekend reminders</span>
                       <input
                         type="checkbox"
@@ -329,7 +329,7 @@ export function RemindersPanel({ onAddMedication }: RemindersPanelProps) {
                       />
                     </label>
 
-                    <label className="flex items-center justify-between rounded-xl border border-black/8 p-3 hover:bg-surface-muted transition-colors cursor-pointer group">
+                    <label className="flex items-center justify-between rounded-xl border border-tint/8 p-3 hover:bg-surface-muted transition-colors cursor-pointer group">
                       <span className="text-sm text-ink">Celebration messages</span>
                       <input
                         type="checkbox"
@@ -425,7 +425,7 @@ export function RemindersPanel({ onAddMedication }: RemindersPanelProps) {
                       variant="secondary"
                       disabled={!selectedMedicationId || sendMedicationTest.isPending}
                       onClick={() => selectedMedicationId && sendMedicationTest.mutate(selectedMedicationId)}
-                      className="gap-2 border-black/6"
+                      className="gap-2 border-tint/6"
                     >
                       {sendMedicationTest.isPending ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -447,7 +447,7 @@ export function RemindersPanel({ onAddMedication }: RemindersPanelProps) {
           </Card>
 
           <Card>
-            <CardHeader className="border-b border-black/4">
+            <CardHeader className="border-b border-tint/4">
               <CardTitle className="flex items-center gap-2">
                 <Activity className="w-5 h-5 text-ink-secondary" />
                 Notification History
@@ -480,7 +480,7 @@ export function RemindersPanel({ onAddMedication }: RemindersPanelProps) {
                   Unable to load notification history.
                 </p>
               ) : !historyQuery.data || historyQuery.data.reminders.length === 0 ? (
-                <div className="flex flex-col items-center gap-3 py-10 text-center border-2 border-dashed border-black/4 rounded-2xl">
+                <div className="flex flex-col items-center gap-3 py-10 text-center border-2 border-dashed border-tint/4 rounded-2xl">
                   <p className="text-sm text-ink-secondary">
                     No reminder history for the selected filters.
                   </p>
@@ -497,7 +497,7 @@ export function RemindersPanel({ onAddMedication }: RemindersPanelProps) {
                 </div>
               ) : (
                 <>
-                  <div className="overflow-x-auto rounded-xl border border-black/4">
+                  <div className="overflow-x-auto rounded-xl border border-tint/4">
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="text-left text-ink-tertiary bg-surface-muted">
@@ -508,9 +508,9 @@ export function RemindersPanel({ onAddMedication }: RemindersPanelProps) {
                           <th className="py-3 px-4 font-medium">Status</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-black/4">
+                      <tbody className="divide-y divide-tint/4">
                         {historyQuery.data.reminders.map((reminder) => (
-                          <tr key={reminder.id} className="hover:bg-black/1 transition-colors">
+                          <tr key={reminder.id} className="hover:bg-tint/1 transition-colors">
                             <td className="py-3 px-4 text-ink-secondary whitespace-nowrap" data-t0="">
                               {new Date(reminder.sent_at).toLocaleString()}
                             </td>

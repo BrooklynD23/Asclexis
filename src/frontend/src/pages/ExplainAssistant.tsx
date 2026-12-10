@@ -716,7 +716,7 @@ export function ExplainAssistant() {
         </div>
 
         {message.citations && message.citations.length > 0 && (
-          <div className="mt-3 pt-3 border-t border-black/8">
+          <div className="mt-3 pt-3 border-t border-tint/8">
             <p className="text-xs text-ink-secondary mb-2">Sources:</p>
             <AskCitations
               citations={message.citations}
@@ -727,7 +727,7 @@ export function ExplainAssistant() {
         )}
 
         {message.verification && message.verification.enabled && (
-          <div className="mt-3 pt-3 border-t border-black/8">
+          <div className="mt-3 pt-3 border-t border-tint/8">
             <div className="flex items-center gap-2 text-xs">
               <CheckCircle2 className="w-3 h-3 text-status-success" />
               <span className="text-ink-secondary">
@@ -759,7 +759,7 @@ export function ExplainAssistant() {
         {message.role === 'assistant' && !message.error && (() => {
           const fs = getFeedbackState(message.id);
           return (
-            <div className="mt-3 pt-2 border-t border-black/6">
+            <div className="mt-3 pt-2 border-t border-tint/6">
               <div className="flex items-center gap-1">
                 <span className="text-xs text-ink-tertiary mr-1">Was this helpful?</span>
                 <IconButton
@@ -893,7 +893,7 @@ export function ExplainAssistant() {
             'lg:h-[calc(100dvh-var(--shell-top-h,4rem)-var(--shell-bottom-h,3rem)-4rem)]'
           )}
         >
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-black/4 px-4 py-3 lg:px-6 lg:py-4">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-tint/4 px-4 py-3 lg:px-6 lg:py-4">
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-lg bg-accent-subtle flex items-center justify-center">
                 <Sparkles className="w-4 h-4 text-accent" />
@@ -916,7 +916,7 @@ export function ExplainAssistant() {
               <Badge variant="info" className="gap-1.5 max-w-[min(20rem,55vw)]" title={modelChipText}>
                 <FileText className="w-3 h-3 shrink-0" />
                 {modelSettingsLoading ? (
-                  <span className="inline-block h-3.5 w-28 bg-white/50 animate-pulse rounded-sm" aria-hidden />
+                  <span className="inline-block h-3.5 w-28 bg-surface-elevated/50 animate-pulse rounded-sm" aria-hidden />
                 ) : (
                   <span className="truncate">{modelChipText}</span>
                 )}
@@ -1029,7 +1029,7 @@ export function ExplainAssistant() {
             </div>
           </div>
 
-          <div className="shrink-0 border-t border-black/4 p-4">
+          <div className="shrink-0 border-t border-tint/4 p-4">
             <div className="mb-3 flex items-center gap-2 max-lg:overflow-x-auto max-lg:pb-1 lg:flex-wrap">
               <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-ink-tertiary max-lg:sr-only">
                 <History className="w-3 h-3" />
@@ -1112,7 +1112,7 @@ export function ExplainAssistant() {
                     type="date"
                     value={fromDate}
                     onChange={(e) => setFromDate(e.target.value)}
-                    className="w-full min-w-0 px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-black/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
+                    className="w-full min-w-0 px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-tint/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
                   />
                 </div>
                 <div className="min-w-[8.5rem] flex-1">
@@ -1124,7 +1124,7 @@ export function ExplainAssistant() {
                     type="date"
                     value={toDate}
                     onChange={(e) => setToDate(e.target.value)}
-                    className="w-full min-w-0 px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-black/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
+                    className="w-full min-w-0 px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-tint/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
                   />
                 </div>
               </div>
@@ -1137,7 +1137,7 @@ export function ExplainAssistant() {
                 id="document-category-select"
                 value={selectedDocumentCategory}
                 onChange={(e) => setSelectedDocumentCategory(e.target.value as DocumentCategoryFilterValue)}
-                className="w-full px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-black/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
+                className="w-full px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-tint/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
               >
                 <option value="">All documents</option>
                 {DOCUMENT_CATEGORIES.map((category) => (
@@ -1168,7 +1168,7 @@ export function ExplainAssistant() {
                         'w-full justify-start rounded-lg px-2 py-1.5 text-left text-xs',
                         selectedAnalytes.includes(analyte)
                           ? 'bg-accent-subtle text-accent hover:bg-accent-subtle hover:text-accent'
-                          : 'font-normal text-ink-secondary hover:bg-white'
+                          : 'font-normal text-ink-secondary hover:bg-surface-elevated'
                       )}
                     >
                       {analyte}
@@ -1189,7 +1189,7 @@ export function ExplainAssistant() {
                 id="panel-select"
                 value={selectedPanel}
                 onChange={(e) => setSelectedPanel(e.target.value)}
-                className="w-full px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-black/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
+                className="w-full px-2 py-1.5 rounded-lg bg-surface-muted text-xs text-ink border border-tint/6 focus:outline-hidden focus:ring-2 focus:ring-accent"
               >
                 <option value="">All panels</option>
                 <option value="Lipid Panel">Lipid Panel</option>

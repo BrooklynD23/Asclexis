@@ -176,7 +176,7 @@ export const MemoryManager: FC = () => {
                 value={formKey}
                 onChange={(e) => setFormKey(e.target.value)}
                 placeholder="e.g., allergy, preference"
-                className="w-full px-3 py-2 text-sm border border-black/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent"
+                className="w-full px-3 py-2 text-sm border border-tint/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent"
                 maxLength={255}
               />
             </div>
@@ -187,7 +187,7 @@ export const MemoryManager: FC = () => {
                 value={formValue}
                 onChange={(e) => setFormValue(e.target.value)}
                 placeholder="Enter memory content..."
-                className="w-full px-3 py-2 text-sm border border-black/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent resize-none"
+                className="w-full px-3 py-2 text-sm border border-tint/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent resize-none"
                 rows={3}
                 maxLength={10000}
               />
@@ -198,7 +198,7 @@ export const MemoryManager: FC = () => {
                 id="memory-category"
                 value={formCategory}
                 onChange={(e) => setFormCategory(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-black/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent bg-white"
+                className="w-full px-3 py-2 text-sm border border-tint/10 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-accent bg-surface-elevated"
               >
                 <option value="">None</option>
                 {CATEGORIES.map((cat) => (

@@ -102,7 +102,7 @@ function startLift(panel: HTMLElement | null, reduced: boolean): void {
         ghost.setAttribute('data-lift-ghost', '');
         ghost.setAttribute('aria-hidden', 'true');
         // The plain Card surface (border, no shadow: plan E1).
-        ghost.className = 'rounded-2xl border border-black/4 bg-surface-elevated';
+        ghost.className = 'rounded-2xl border border-tint/4 bg-surface-elevated';
         Object.assign(ghost.style, {
           position: 'fixed',
           top: `${rect.top}px`,
