@@ -7,9 +7,9 @@
 
 Privacy rule: the ledger holds numbers and allow-listed labels only. Message text, prompts, tool inputs, tool
 results and file contents are read in memory to classify a turn or find a PR number and are never stored or
-printed. Model, effort, tool name and agent role are kept only when they match a strict pattern, else "other".
-The agent description in .meta.json is written by the spawning model, so it is NOT stored unless the run is
-given --with-descriptions (then cut to 80 chars).
+printed. Model, effort, tool name and agent role are kept only when they equal a known value, else "other"; an MCP
+tool is stored as "mcp". session_id must be a UUID and agent_id must look like agent-a<hex>, else the transcript is
+skipped. The agent description in .meta.json is written by the spawning model and is never read or stored.
 
 Ported from the agent-architecture audit scripts (common.py, ingest.py, a2_waste.py, a4_savings.py in
 ~/hc-quiet-logs/agent-arch-2026-12-08/): the price table, the wait/peek/work classifier, and the waste
@@ -74,7 +74,6 @@ BIG_CTX = 200_000  # W1: prompt tokens per turn above which a turn counts as lar
 REWRITE_MIN_PROMPT = 30_000  # W3: a turn re-writes the cache when >= 60% of a >= 30k prompt is cache-write
 REWRITE_FRACTION = 0.6
 LONG_AGENT_TURNS = 60  # W6: subagents with this many requests or more
-DESC_MAX = 80
 
 PR_PATTERNS = (
     re.compile(r"\bgh\s+pr\s+\w+\s+(\d+)\b"),
@@ -82,8 +81,11 @@ PR_PATTERNS = (
 )
 PR_HASH = re.compile(r"(?<![\w&])#(\d+)\b")
 PR_MAX = 99_999
-MODEL_OK = re.compile(r"^claude-[a-z0-9.-]+(\[\w+\])?$")
-MCP_TOOL_OK = re.compile(r"^mcp__[A-Za-z0-9_-]{1,40}__[A-Za-z0-9_-]{1,60}$")
+MCP_TOOL_OK = re.compile(r"^mcp__[A-Za-z0-9_-]{1,40}__[A-Za-z0-9_-]{1,60}$")  # stored as "mcp", never by name
+# Names of files and directories are untrusted too: a session is a UUID, a subagent is "a" plus lowercase hex (real
+# ones are 17 characters, a + 16 hex). Anything else is not read.
+SESSION_OK = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+AGENT_OK = re.compile(r"^a[0-9a-f]{1,32}$")
 # Allow-lists by known value: a value outside them is stored as "other", so no free text can ride in a label.
 KNOWN_ROLES = {
     "general-purpose", "Explore", "Plan", "claude", "statusline-setup", "claude-code-guide", "codex:codex-rescue",
@@ -137,12 +139,10 @@ def prs_in_command(cmd):
 
 
 def clean_model(x):
-    """Model id kept only when it is a price-table model or looks like claude-...; else "other"; None stays None."""
+    """Price-table model id (a trailing "[1m]"-style suffix is dropped); anything else is "other"; None stays None."""
     if x is None:
         return None
-    if isinstance(x, str) and len(x) <= 64 and (MODEL_OK.match(x) or _canon(x)):
-        return x
-    return "other"
+    return _canon(x) or "other"
 
 
 def clean_effort(x):
@@ -159,9 +159,12 @@ def clean_role(x):
 
 
 def clean_tool(x):
-    """Tool name kept only when it is a known built-in tool or a well-formed MCP tool name, else "other"."""
-    if isinstance(x, str) and (x in KNOWN_TOOLS or MCP_TOOL_OK.match(x)):
-        return x
+    """Tool name kept only when it is a known built-in tool; a well-formed MCP tool is "mcp"; else "other"."""
+    if isinstance(x, str):
+        if x in KNOWN_TOOLS:
+            return x
+        if MCP_TOOL_OK.match(x):
+            return "mcp"
     return "other"
 
 
@@ -391,6 +394,8 @@ def _agents(projects_dir):
         return
     sids = sorted({p.stem for p in root.glob("*.jsonl")} | {p.name for p in root.iterdir() if p.is_dir()})
     for sid in sids:
+        if not SESSION_OK.match(sid):
+            continue
         main = root / f"{sid}.jsonl"
         if main.exists():
             yield sid, f"main-{sid}", main, None, True
@@ -398,6 +403,8 @@ def _agents(projects_dir):
             if sub.name == "journal.jsonl":
                 continue
             aid = sub.stem[len("agent-"):] if sub.stem.startswith("agent-") else sub.stem
+            if not AGENT_OK.match(aid):
+                continue
             meta = sub.with_suffix(".meta.json")
             yield sid, aid, sub, meta if meta.exists() else None, False
 
@@ -427,7 +434,7 @@ def _load_ledger(path):
     return rows
 
 
-def ingest(projects_dir, ledger_path, dry_run=False, with_descriptions=False):
+def ingest(projects_dir, ledger_path, dry_run=False):
     """Append one ledger line per agent not already recorded at the same (agent_id, last_ts). Returns counts only."""
     seen = {(r.get("session_id"), r["agent_id"], r["last_ts"]) for r in _load_ledger(ledger_path)}
     new = []
@@ -445,8 +452,6 @@ def ingest(projects_dir, ledger_path, dry_run=False, with_descriptions=False):
         effort = parsed.pop("effort") or clean_effort(meta.get("effort"))
         role = "main" if is_main else clean_role(meta.get("agentType"))
         line = {"session_id": sid, "agent_id": aid, "role": role, "model": model, "effort": effort}
-        if with_descriptions and not is_main and isinstance(meta.get("description"), str):
-            line["description"] = meta["description"][:DESC_MAX]
         line.update(parsed)
         new.append(line)
     if new and not dry_run:
@@ -635,8 +640,6 @@ def main(argv=None):
     ap.add_argument("--projects-dir", type=Path, default=DEFAULT_PROJECTS)
     ap.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
     ap.add_argument("--dry-run", action="store_true", help="count what would be appended; write nothing")
-    ap.add_argument("--with-descriptions", action="store_true",
-                    help="also store each subagent's meta description (written by the spawning model), cut to 80 chars")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--statusline", action="store_true")
     ap.add_argument("--merged-prs-file", type=Path, help="JSON list of merged PR numbers (or {number, merged_at} objects)")
@@ -650,7 +653,7 @@ def main(argv=None):
         if a.statusline:
             print(statusline(a.ledger, now, merged))
         return 0
-    s = ingest(a.projects_dir, a.ledger, dry_run=a.dry_run, with_descriptions=a.with_descriptions)
+    s = ingest(a.projects_dir, a.ledger, dry_run=a.dry_run)
     print(f"{'dry-run ' if a.dry_run else ''}ledger: agents={s['agents']} appended={s['appended']} skipped={s['skipped']} total_tokens={s['total_tokens']}")
     return 0
 

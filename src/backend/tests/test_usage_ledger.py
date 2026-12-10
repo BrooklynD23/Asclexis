@@ -26,6 +26,11 @@ SESSION = "11111111-aaaa-4bbb-8ccc-000000000001"
 NOW = "2026-12-08T12:00:00Z"
 
 
+def _sid(i):
+    """A well-formed session id; the ledger skips session files whose names are not UUIDs."""
+    return f"aaaaaaaa-0000-4000-8000-{i:012d}"
+
+
 def _load(name):
     spec = importlib.util.spec_from_file_location(name, REPO_ROOT / "scripts" / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
@@ -86,7 +91,7 @@ def test_hc_usage_003_subagent_meta_effort_and_nested_workflow_agents(ingested):
     _, summary, rows = ingested
     s = rows["a0b1"]
     assert s["role"] == "general-purpose"
-    assert "description" not in s  # the spawning model writes descriptions: off unless --with-descriptions
+    assert "description" not in s  # the spawning model writes descriptions: never stored
     assert s["model"] == "claude-sonnet-5-5"
     assert s["effort"] == "high"
     assert (s["input_tokens"], s["cache_read_tokens"], s["cache_write_tokens"], s["output_tokens"]) == (58, 20200, 10200, 200)
@@ -190,7 +195,7 @@ def test_hc_usage_010_second_run_appends_nothing(tmp_path):
 def test_hc_usage_011_grown_transcript_appends_a_new_snapshot_and_report_uses_latest(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
-    f = proj / "s1.jsonl"
+    f = proj / f"{_sid(1)}.jsonl"
     rec = lambda ts, mid, inp: json.dumps(  # noqa: E731
         {"type": "assistant", "timestamp": ts, "message": {"id": mid, "model": "claude-opus-5-5",
          "content": [], "usage": {"input_tokens": inp, "output_tokens": 0}}}) + "\n"
@@ -213,19 +218,18 @@ def test_hc_usage_012_dry_run_writes_nothing(tmp_path):
     assert not ledger.exists()
 
 
-def test_hc_usage_013_description_is_opt_in_and_truncated_to_80_chars(tmp_path):
+def test_hc_usage_013_descriptions_are_never_stored_and_the_option_is_gone(tmp_path):
     proj = tmp_path / "proj"
-    (proj / "s1" / "subagents").mkdir(parents=True)
-    (proj / "s1" / "subagents" / "agent-a9.jsonl").write_text(json.dumps(
+    (proj / SESSION / "subagents").mkdir(parents=True)
+    (proj / SESSION / "subagents" / "agent-a9.jsonl").write_text(json.dumps(
         {"type": "assistant", "timestamp": "2026-12-07T10:00:00Z", "message": {"id": "a", "model": "claude-opus-5-5",
          "content": [], "usage": {"input_tokens": 1, "output_tokens": 1}}}) + "\n")
-    (proj / "s1" / "subagents" / "agent-a9.meta.json").write_text(json.dumps({"description": "x" * 200}))
+    (proj / SESSION / "subagents" / "agent-a9.meta.json").write_text(json.dumps({"description": CANARY + " " + "x" * 200}))
     ledger = tmp_path / "l.jsonl"
     ul.ingest(proj, ledger)
-    assert "description" not in _read(ledger)[0]
-    ledger2 = tmp_path / "l2.jsonl"
-    ul.ingest(proj, ledger2, with_descriptions=True)
-    assert _read(ledger2)[0]["description"] == "x" * 80
+    assert "description" not in _read(ledger)[0] and CANARY not in ledger.read_text()
+    with pytest.raises(SystemExit):
+        ul.main(["--projects-dir", str(proj), "--ledger", str(tmp_path / "l2.jsonl"), "--with-descriptions"])
 
 
 # ---- report ---------------------------------------------------------------------------------------
@@ -365,7 +369,7 @@ def test_hc_usage_021_canary_never_reaches_ledger_report_statusline_or_stderr(tm
         seen_out += cap.out
         seen_err += cap.err
     text = ledger.read_text()
-    assert text.strip() and "a0b1" in text and "ah1" in text
+    assert text.strip() and "a0b1" in text and "ae1" in text
     for blob in (text, seen_out, seen_err):
         assert CANARY not in blob
         assert "subagent brief" not in blob and "thinking aloud" not in blob and "prompt text" not in blob
@@ -401,14 +405,14 @@ def test_hc_usage_024_untrusted_model_effort_tool_and_role_fall_back_to_other(tm
     assert (m["model"], m["effort"]) == ("other", "other")
     assert m["tool_calls"] == {"other": 3}
     assert m["est_cost_usd"] == 0.0 and m["turns"] == 3 and m["input_tokens"] == 60
-    s = rows["ah1"]
+    s = rows["ae1"]
     assert (s["model"], s["effort"], s["role"]) == ("other", "other", "other")
     assert "description" not in s
 
 
 @pytest.mark.parametrize("raw, want", [
-    ("claude-opus-5-5", "claude-opus-5-5"), ("claude-opus-5-5[1m]", "claude-opus-5-5[1m]"),
-    ("claude-future-model-9.1", "claude-future-model-9.1"),
+    ("claude-opus-5-5", "claude-opus-5-5"), ("claude-opus-5-5[1m]", "claude-opus-5-5"),
+    ("claude-future-model-9.1", "other"), ("claude-hunter2-password-0123abcd", "other"),
     ("a b", "other"), ("x" * 65, "other"), ({"a": 1}, "other"), (7, "other"), (None, None),
     ("CANARY-SECRET-7f3a", "other"), ("claude-CANARY-SECRET-7f3a", "other"), ("claude-x[a b]", "other"),
 ])
@@ -431,8 +435,9 @@ def test_hc_usage_037_role_allow_list(raw, want):
 
 
 @pytest.mark.parametrize("raw, want", [
-    ("Bash", "Bash"), ("SubagentHandback", "SubagentHandback"), ("mcp__claude-artifacts__get_artifact", "mcp__claude-artifacts__get_artifact"),
+    ("Bash", "Bash"), ("SubagentHandback", "SubagentHandback"), ("mcp__claude-artifacts__get_artifact", "mcp"),
     ("CANARY-SECRET-7f3a", "other"), ("mcp__x", "other"), ("mcp__" + "a" * 41 + "__b", "other"), (123, "other"), (None, "other"),
+    ("mcp__Patient_JaneDoe__chartnote", "mcp"),
 ])
 def test_hc_usage_038_tool_allow_list(raw, want):
     assert ul.clean_tool(raw) == want
@@ -440,6 +445,58 @@ def test_hc_usage_038_tool_allow_list(raw, want):
 
 def test_hc_usage_027_cost_of_non_string_model_is_zero_not_a_crash():
     assert ul.cost_usd({"x": 1}, 10, 10, 10, 10, False) == 0.0
+
+
+def _usage_line(model="claude-opus-5-5", tools=None):
+    return json.dumps({"type": "assistant", "timestamp": "2026-12-07T10:00:00Z", "message": {
+        "id": "m1", "model": model, "content": [{"type": "tool_use", "id": f"t{i}", "name": n, "input": {}} for i, n in enumerate(tools or [])],
+        "usage": {"input_tokens": 1, "output_tokens": 1}}}) + "\n"
+
+
+def test_hc_usage_040_session_and_agent_ids_from_file_names_are_kept_only_when_well_formed(tmp_path):
+    proj = tmp_path / "proj"
+    (proj / "my-private-note" / "subagents").mkdir(parents=True)
+    (proj / "my-private-note.jsonl").write_text(_usage_line())
+    (proj / "my-private-note" / "subagents" / "agent-aok1.jsonl").write_text(_usage_line())
+    (proj / SESSION / "subagents").mkdir(parents=True)
+    (proj / f"{SESSION}.jsonl").write_text(_usage_line())
+    for name in ("agent-secretname", "agent-a0b1-secret", "agent-AEF", "agent-a" + "0" * 33, "notanagent"):
+        (proj / SESSION / "subagents" / f"{name}.jsonl").write_text(_usage_line())
+    (proj / SESSION / "subagents" / "agent-a0b1.jsonl").write_text(_usage_line())
+    ledger = tmp_path / "l.jsonl"
+    summary = ul.ingest(proj, ledger)
+    rows = _read(ledger)
+    assert sorted((r["session_id"], r["agent_id"]) for r in rows) == [(SESSION, "a0b1"), (SESSION, f"main-{SESSION}")]
+    assert summary["appended"] == 2
+    text = ledger.read_text()
+    for leak in ("my-private-note", "secretname", "aok1", "notanagent", "agent-AEF"):
+        assert leak not in text
+
+
+def test_hc_usage_041_model_and_mcp_tool_names_with_secrets_are_not_stored(tmp_path):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / f"{SESSION}.jsonl").write_text(
+        _usage_line("claude-hunter2-password-0123abcd", ["mcp__Patient_JaneDoe__chartnote", "Bash"]))
+    ledger = tmp_path / "l.jsonl"
+    ul.ingest(proj, ledger)
+    row = _read(ledger)[0]
+    assert row["model"] == "other" and row["tool_calls"] == {"mcp": 1, "Bash": 1}
+    text = ledger.read_text()
+    for leak in ("hunter2", "JaneDoe", "Patient_", "chartnote"):
+        assert leak not in text
+
+
+def test_hc_usage_042_meta_model_with_a_secret_is_not_stored(tmp_path):
+    proj = tmp_path / "proj"
+    (proj / SESSION / "subagents").mkdir(parents=True)
+    line = json.loads(_usage_line())
+    del line["message"]["model"]
+    (proj / SESSION / "subagents" / "agent-a1.jsonl").write_text(json.dumps(line) + "\n")
+    (proj / SESSION / "subagents" / "agent-a1.meta.json").write_text(json.dumps({"model": "claude-hunter2-password-0123abcd"}))
+    ledger = tmp_path / "l.jsonl"
+    ul.ingest(proj, ledger)
+    assert _read(ledger)[0]["model"] == "other" and "hunter2" not in ledger.read_text()
 
 
 # ---- per-day buckets and windows -------------------------------------------------------------------
@@ -455,7 +512,7 @@ def test_hc_usage_028_multi_day_session_is_split_by_message_day(tmp_path):
     # At 2026-12-08 the first is in the previous four weeks and the second is this week; today (12-08) is empty.
     proj = tmp_path / "proj"
     proj.mkdir()
-    (proj / "s1.jsonl").write_text(_msg("2026-11-20T10:00:00Z", "a", 1000) + _msg("2026-12-07T10:00:00Z", "b", 500))
+    (proj / f"{_sid(1)}.jsonl").write_text(_msg("2026-11-20T10:00:00Z", "a", 1000) + _msg("2026-12-07T10:00:00Z", "b", 500))
     ledger = tmp_path / "l.jsonl"
     ul.ingest(proj, ledger)
     row = _read(ledger)[0]
@@ -475,7 +532,7 @@ def test_hc_usage_029_window_edges_use_whole_utc_days(tmp_path):
     proj.mkdir()
     days = ["2026-11-03", "2026-11-04", "2026-12-01", "2026-12-02", "2026-12-08", "2026-12-09"]
     for i, d in enumerate(days):
-        (proj / f"s{i}.jsonl").write_text(_msg(f"{d}T10:00:00Z", f"m{i}", 10 ** i))
+        (proj / f"{_sid(i)}.jsonl").write_text(_msg(f"{d}T10:00:00Z", f"m{i}", 10 ** i))
     ledger = tmp_path / "l.jsonl"
     ul.ingest(proj, ledger)
     rep = ul.build_report(ledger, NOW)
@@ -486,7 +543,7 @@ def test_hc_usage_029_window_edges_use_whole_utc_days(tmp_path):
 def test_hc_usage_030_naive_timestamps_are_utc(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
-    (proj / "s1.jsonl").write_text(_msg("2026-12-07T23:30:00", "a", 100) + _msg("2026-12-08T00:30:00", "b", 50))
+    (proj / f"{_sid(1)}.jsonl").write_text(_msg("2026-12-07T23:30:00", "a", 100) + _msg("2026-12-08T00:30:00", "b", 50))
     ledger = tmp_path / "l.jsonl"
     ul.ingest(proj, ledger)
     row = _read(ledger)[0]
@@ -528,11 +585,11 @@ def test_hc_usage_033_haiku_price_jumps_fivefold_above_100k_prompt():
 def test_hc_usage_034_first_turn_is_never_a_cache_rewrite(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
-    (proj / "s1.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 0, cc=60000))
+    (proj / f"{_sid(1)}.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 0, cc=60000))
     ledger = tmp_path / "l.jsonl"
     ul.ingest(proj, ledger)
     assert _read(ledger)[0]["waste"]["cache_rewrite"]["turns"] == 0
-    (proj / "s1.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 0, cc=60000) + _msg("2026-12-07T10:05:00Z", "b", 0, cc=60000))
+    (proj / f"{_sid(1)}.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 0, cc=60000) + _msg("2026-12-07T10:05:00Z", "b", 0, cc=60000))
     ledger2 = tmp_path / "l2.jsonl"
     ul.ingest(proj, ledger2)
     assert _read(ledger2)[0]["waste"]["cache_rewrite"]["turns"] == 1
@@ -542,7 +599,7 @@ def test_hc_usage_035_repeated_tool_use_id_counts_once(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
     blk = [{"type": "tool_use", "id": "tu_1", "name": "Read", "input": {"file_path": "/x"}}]
-    (proj / "s1.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 1, tools=blk) + _msg("2026-12-07T10:00:01Z", "a", 1, tools=blk))
+    (proj / f"{_sid(1)}.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 1, tools=blk) + _msg("2026-12-07T10:00:01Z", "a", 1, tools=blk))
     ledger = tmp_path / "l.jsonl"
     ul.ingest(proj, ledger)
     assert _read(ledger)[0]["tool_calls"] == {"Read": 1} and _read(ledger)[0]["turns"] == 1
@@ -555,7 +612,7 @@ def test_hc_usage_036_lookup_probe_uses_only_the_first_non_empty_key(tmp_path):
     proj.mkdir()
     grep = [{"type": "tool_use", "id": "t1", "name": "Grep", "input": {"path": "/src", "pattern": "queue.md"}}]
     read = [{"type": "tool_use", "id": "t2", "name": "Read", "input": {"file_path": "/docs/queue.md"}}]
-    (proj / "s1.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 1, tools=grep) + _msg("2026-12-07T10:00:01Z", "b", 1, tools=read))
+    (proj / f"{_sid(1)}.jsonl").write_text(_msg("2026-12-07T10:00:00Z", "a", 1, tools=grep) + _msg("2026-12-07T10:00:01Z", "b", 1, tools=read))
     ledger = tmp_path / "l.jsonl"
     ul.ingest(proj, ledger)
     assert _read(ledger)[0]["waste"]["lookup"]["turns"] == 1
@@ -567,7 +624,7 @@ def test_hc_usage_039_offset_now_is_converted_to_utc_before_taking_the_day(tmp_p
     proj = tmp_path / "proj"
     proj.mkdir()
     for i, d in enumerate(["2026-12-01", "2026-12-02", "2026-12-08", "2026-12-09"]):
-        (proj / f"s{i}.jsonl").write_text(_msg(f"{d}T10:00:00Z", f"m{i}", 10 ** i))
+        (proj / f"{_sid(i)}.jsonl").write_text(_msg(f"{d}T10:00:00Z", f"m{i}", 10 ** i))
     ledger = tmp_path / "l.jsonl"
     ul.ingest(proj, ledger)
     now = "2026-12-09T01:00:00+05:00"
