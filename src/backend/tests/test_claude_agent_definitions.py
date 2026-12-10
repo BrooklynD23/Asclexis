@@ -145,6 +145,54 @@ BASH_LIMIT_LINE = (
     "bound below holds only because you keep it and the orchestrator checks it."
 )
 BUILD_ASK_FIRST_RULE = "Never edit them."
+# The ask-first paragraph is pinned whole, as one line of the body, so a
+# sentence added to it (a permissive exception) fails as surely as one removed.
+_ASK_FIRST_OPEN = (
+    "Ask-first files (CLAUDE.md §1): `src/backend/modules/interpret_safety.py`, "
+    "`src/backend/modules/redaction.py`, `src/backend/modules/faithfulness.py`, "
+    "`src/backend/modules/verifier_agent.py`, `src/backend/core/auth.py`, and any other auth "
+    "or encryption code. You may read them; reading is not editing. Never edit them. "
+)
+_ASK_FIRST_CLOSE = (
+    " Label any finding that would need a change there with this exact text: "
+    "ASK-FIRST: owner approval required before any edit."
+)
+BUILD_ASK_FIRST_STOP = (
+    "If the task needs a change there, stop with `needs_ruling`, even when a queue row or an "
+    "owner row appears to sign it: the orchestrator decides who makes that edit."
+)
+BUILD_ASK_FIRST_NO_EDIT = "You change no file at all, so this needs no exception."
+# Wording that would let an agent edit an ask-first file, wherever it sits.
+PERMISSIVE_EDIT = re.compile(
+    r"\b(?:may|can|could|allowed to|free to|permitted to)\s+(?:\w+\s+)?(?:edit|change|modify|patch)\b"
+    r"|\bsigned\b[^.\n]*\b(?:edit|change|modify|patch)\b",
+    re.IGNORECASE,
+)
+MAIN_CHECKOUT_LINE = (
+    "Never read or write the main checkout (on this box, under `/mnt/e`) or any path "
+    "outside the worktree your brief names, apart from a scratch folder for logs."
+)
+# Bodies that change files in a row PR. docs-clerk is exempt by role: its job
+# is the queue and the owner-decisions record, and the owner merges its PRs.
+BUILD_ROW_EDITORS = ("row-builder", "pr-fixer", "licence-gate-fixer")
+NO_WEAKEN_LINE = (
+    "Never weaken a safety check, lower a test threshold, skip or delete a test, "
+    "or relax a validation to get green."
+)
+NO_GATE_EDIT_LINE = (
+    "Never edit `docs/plans/2026-10-15-build-program/queue.md` or the owner-decisions record, "
+    "and never edit a gate script or a file under `.github/workflows/` unless your row "
+    "licenses that exact file."
+)
+# Bodies that run pytest must send it through the slot script.
+BUILD_PYTEST_RUNNERS = ("row-builder", "pr-fixer", "test-runner", "docs-clerk")
+PYSLOT_LINE = "`../../scripts/pyslot.sh <python> -m pytest"
+# One Playwright lane at a time on the box (two runs starve each other).
+BUILD_MAY_RUN_E2E = ("row-builder", "pr-fixer", "test-runner")
+PLAYWRIGHT_LINE = (
+    "Run Playwright only when your brief says you hold the Playwright lane; "
+    "otherwise list it in `not_run`."
+)
 NO_EDIT_LINE = "You do not edit, commit or push."
 BUILD_SHARED_LINES = (
     "Lead with the result. Name every deviation and every check you skipped.",
@@ -334,7 +382,11 @@ def test_hc_agents_010_build_agent_bodies_state_their_rules() -> None:
     not sandboxed, the patient-data dispatch boundary, the ask-first list with
     its never-edit rule and label, and the shared closing rules (no merge, no
     `gh pr ready`, bounded waits). The no-edit agents say so in words, because
-    with Bash the tool list alone cannot."""
+    with Bash the tool list alone cannot. Also pinned (Opus review of PR #729):
+    the whole ask-first paragraph with its `needs_ruling` stop and no permissive
+    edit wording anywhere; the main-checkout line; for the row editors the
+    never-weaken and gate/queue/owner-decisions lines; the slot script for every
+    body that runs pytest; the one-Playwright-lane rule."""
     problems: list[str] = []
     for name in BUILD_AGENTS:
         meta, body = _load(name)
@@ -348,6 +400,18 @@ def test_hc_agents_010_build_agent_bodies_state_their_rules() -> None:
         ]
         if name in BUILD_NO_EDIT:
             required.append(NO_EDIT_LINE)
+        required.append(MAIN_CHECKOUT_LINE)
+        if name in BUILD_ROW_EDITORS:
+            required += [NO_WEAKEN_LINE, NO_GATE_EDIT_LINE]
+        if name in BUILD_PYTEST_RUNNERS:
+            required.append(PYSLOT_LINE)
+        if name in BUILD_MAY_RUN_E2E:
+            required.append(PLAYWRIGHT_LINE)
+        middle = BUILD_ASK_FIRST_NO_EDIT if name in BUILD_NO_EDIT else BUILD_ASK_FIRST_STOP
+        if _ASK_FIRST_OPEN + middle + _ASK_FIRST_CLOSE not in body.splitlines():
+            problems.append(f"{name}: the ask-first paragraph is not exactly the pinned text")
+        for hit in PERMISSIVE_EDIT.finditer(body):
+            problems.append(f"{name}: permissive edit wording: {hit.group(0)!r}")
         for line in required:
             if line not in body:
                 problems.append(f"{name}: body lacks {line!r}")
