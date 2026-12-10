@@ -1553,6 +1553,9 @@
     "docs/plans/2026-12-08-batch-1208b-agent-arch-plan.md": [
       "docs/plans/2026-10-15-build-program/queue.md"
     ],
+    "docs/plans/2026-12-08-batch-1208c-agentic-upgrade-plan.md": [
+      "docs/plans/2026-10-15-build-program/queue.md"
+    ],
     "docs/plans/archive/HUMAN-BLOCKERS.md": [
       "docs/plans/archive/README.md"
     ],
@@ -4137,6 +4140,7 @@
       "docs/plans/2026-10-15-build-program/lane-C-schema-lifecycle.md",
       "docs/plans/2026-10-23-frontend-revamp-plan.md",
       "docs/plans/2026-12-08-batch-1208b-agent-arch-plan.md",
+      "docs/plans/2026-12-08-batch-1208c-agentic-upgrade-plan.md",
       "docs/plans/2026-12-08-batch-1208a-plan.md",
       "docs/plans/archive/README.md",
       "docs/plans/2026-11-07-seven-rows-plan.md",
