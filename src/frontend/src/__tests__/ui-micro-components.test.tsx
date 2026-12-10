@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { cn } from '@/utils/cn';
 import { InterpretedResultCard } from '@/components/lab-interpreter/InterpretedResultCard';
 import { MobileTabBar } from '@/components/layout/MobileTabBar';
 import { IconRail } from '@/components/layout/IconRail';
@@ -56,6 +57,23 @@ describe('UI-MICRO components sweep', () => {
     expect(container.textContent).toMatch(/outside the reference range \(per report\)/i);
   });
 
+  it('HC-UIMIC-C-004: a min-h or min-w class passed after min-h-target / min-w-target replaces it (the tab bar stays 56 px)', () => {
+    expect(cn('min-h-target min-w-target', 'min-h-[56px]')).toBe('min-w-target min-h-[56px]');
+    expect(cn('min-h-target', 'min-w-[72px]')).toBe('min-h-target min-w-[72px]');
+    expect(cn('min-w-target', 'min-w-[72px]')).toBe('min-w-[72px]');
+  });
+
+  it('HC-UIMIC-C-005: the MobileTabBar More tab keeps the 56 px minimum, not min-h-target', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <MobileTabBar />
+      </MemoryRouter>
+    );
+    const more = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('More'));
+    expect(more?.className).toContain('min-h-[56px]');
+    expect(more?.className).not.toContain('min-h-target');
+  });
+
   it.each([
     ['MobileTabBar', <MobileTabBar key="m" />],
     ['IconRail', <IconRail key="i" />],
@@ -64,7 +82,7 @@ describe('UI-MICRO components sweep', () => {
     const buttons = container.querySelectorAll('button');
     expect(buttons.length).toBeGreaterThan(0);
     for (const b of buttons) {
-      expect(b.className).toContain('min-h-target');
+      expect(b.className).toMatch(/min-h-target|min-h-\[56px\]/);
       expect(b.className).toContain('min-w-target');
     }
   });
