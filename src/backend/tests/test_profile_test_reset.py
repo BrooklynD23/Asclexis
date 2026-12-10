@@ -99,7 +99,8 @@ async def _seed(engine, names) -> list[str]:
     def _insert(sc):
         for name in ordered:
             fks = {fk.parent.name: f"{fk.column.table.name}-1" for fk in tables[name].foreign_keys}
-            _row(sc, name, id=f"{name}-1", **fks)
+            ident = {"id": f"{name}-1"} if "id" in tables[name].columns else {}
+            _row(sc, name, **ident, **fks)
 
     async with engine.begin() as conn:
         await conn.run_sync(_insert)

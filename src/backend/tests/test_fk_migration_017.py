@@ -134,8 +134,13 @@ def _insert(conn, table: str, **values) -> str:
 
 
 # Tables created by a revision after 017_fk_cascade_alignment. 017 neither reads nor
-# rewrites them, so the before/after comparison leaves them out (C-GC1, 019).
-_TABLES_AFTER_017 = {"export_artifact"}
+# rewrites them, so the before/after comparison leaves them out (C-GC1, 019; WEAR-02, 020).
+_TABLES_AFTER_017 = {
+    "export_artifact",
+    "wearable_imports",
+    "wearable_daily_metrics",
+    "wearable_metric_reviews",
+}
 
 
 def _snapshot(conn) -> dict[str, list[tuple]]:

@@ -197,7 +197,7 @@ def _row(sc, table: str, **values) -> str:
         f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' for _ in row)})",
         tuple(row.values()),
     )
-    return row["id"]
+    return row.get("id")  # a composite-key table (wearable_metric_reviews) has no id
 
 
 async def _count(conn, table: str, where: str = "1=1") -> int:
