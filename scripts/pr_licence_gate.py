@@ -58,8 +58,10 @@ Files with other extensions (.txt, .diff fixtures, docs) are never read. Product
 
 The queue, queue-archive and owner-decisions files are found by glob (git ls-tree), never named here: a
 docs file named by a tracked script stops being docs-only for scripts/change_scope.py (HC-SLG-012 guards
-this). Every match is read (DOCS-GATE-ARCHIVE): the queue plus every queue-archive file beside it, and
-every owner-decisions file, all from the live ref. A file whose name contains "changelog" is never read.
+this). DOCS-GATE-ARCHIVE: the queue is the last-sorted match, and it is the only queue read. Every
+queue-archive file in that queue's own folder is read with it, and so is every owner-decisions match, all
+from the live ref. Another program folder's queue or archives are never read. A file whose name contains
+"changelog" is never read.
 """
 
 from __future__ import annotations
@@ -702,14 +704,16 @@ def _show(root: str, ref: str, path: str) -> str | None:
 def load_live(root: str, ref: str) -> tuple[str, str, str]:
     """(queue text, queue path, owner-decisions text), all read from `ref` and never from the PR head.
 
-    The queue text is every queue-archive file and then the queue, each whole (headings kept) under a
-    SOURCE_RE line. The queue comes last, so its row is the one used when an id is in two files. The
+    The queue is the last-sorted match, and the only queue read. The queue text is every queue-archive
+    file in that queue's own folder and then the queue, each whole (headings kept) under a SOURCE_RE
+    line. The queue comes last, so its row is the one used when an id is in two files. The
     owner-decisions text is every match, joined.
     """
     queues = _find_all(root, ref, QUEUE_GLOB)
     if not queues:
         raise SystemExit(f"no build queue found at {ref}")
-    sources = _find_all(root, ref, ARCHIVE_GLOB) + queues
+    folder = posixpath.dirname(queues[-1])
+    sources = [p for p in _find_all(root, ref, ARCHIVE_GLOB) if posixpath.dirname(p) == folder] + queues[-1:]
     text = "\n".join(f"<!-- licence-gate source: {p} -->\n{_show(root, ref, p) or ''}\n" for p in sources)
     owner = "\n".join(_show(root, ref, p) or "" for p in _find_all(root, ref, OWNER_GLOB))
     return text, queues[-1], owner

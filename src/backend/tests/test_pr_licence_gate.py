@@ -19,6 +19,7 @@ HC-SLG-016  a row id in both the queue and an archive: WARN, and the queue row i
 HC-SLG-017  a file named like a changelog is never read, as queue, archive or owner-decisions
 HC-SLG-018  every owner-decisions match is read, not only the last-sorted one
 HC-SLG-019  a PR cannot license itself: a row only on the PR head (queue or archive) licenses nothing
+HC-SLG-020  two program folders: only the last-sorted queue and the archives in its own folder are read
 
 Self-reference rule (HC-SCOPE-015): this file never holds the queue file's path or quoted basename.
 It finds the queue by glob, and the fixtures use other names.
@@ -483,3 +484,32 @@ def test_hc_slg_019_a_pr_cannot_license_itself(tmp_path):
     for rid in ("SELF-Q", "SELF-A"):
         res = _run_cli(repo, f"fix(x): t ({rid})")
         assert res.returncode == 0, rid + res.stdout + res.stderr
+
+
+def test_hc_slg_020_older_program_folder_licenses_nothing(tmp_path):
+    repo, env = _make_repo(tmp_path)  # the older folder: 2026-01-01-build-program
+    row = "| %s | B | P | none | none | — | `be/api/widgets.py` | 1 | claude | **READY** |\n"
+    old_q = _qdir(repo) / ("queue" + ".md")
+    old_q.write_text(old_q.read_text(encoding="utf-8") + row % "OLD-Q", encoding="utf-8")
+    (_qdir(repo) / ("queue" + "-archive-2026.md")).write_text(ARCHIVE.replace("ARCH-ROW", "OLD-A"), encoding="utf-8")
+    new = repo / "docs" / "plans" / "2026-02-01-build-program"
+    new.mkdir()
+    (new / ("queue" + ".md")).write_text(QUEUE + row % "NEW-Q", encoding="utf-8")
+    (new / ("queue" + "-archive-2026.md")).write_text(ARCHIVE.replace("ARCH-ROW", "NEW-A"), encoding="utf-8")
+    (new / "fixture_plan.md").write_text(PLAN, encoding="utf-8")
+    _advance_main(repo, env)
+    text, path, _ = gate.load_live(str(repo), "origin/main")
+    assert path == "docs/plans/2026-02-01-build-program/" + "queue" + ".md"
+    assert "OLD-Q" not in text and "OLD-A" not in text
+    assert "2026-01-01-build-program" not in text  # no source line names the older folder
+    _touch(repo, env, "widgets.py")
+    for rid in ("OLD-Q", "OLD-A"):
+        res = _run_cli(repo, f"fix(x): t ({rid})")
+        assert res.returncode == 1 and "no-queue-id" in res.stdout, rid + res.stdout
+    for rid in ("NEW-Q", "NEW-A"):
+        res = _run_cli(repo, f"fix(x): t ({rid})")
+        assert res.returncode == 0 and "0 FAIL, 0 WARN" in res.stdout, rid + res.stdout + res.stderr
+    # ROW-ONE is in both queues: the older folder is not read, so there is no cross-folder duplicate WARN
+    # (the newer folder's own archive also holds ROW-ONE, which is the one WARN)
+    res = _run_cli(repo, "fix(x): t (ROW-ONE)")
+    assert "2026-01-01-build-program" not in res.stdout and "0 FAIL, 1 WARN" in res.stdout, res.stdout

@@ -13,6 +13,7 @@ HC-QDR-010  compare reports missing, extra and bucket changes
 HC-QDR-011  main exits 0 with no drift and 1 with drift
 HC-QDR-012  the queue path is required: no path is a usage error (2)
 HC-QDR-013  several queue paths: rows from every file, each with its own section; a shared id is a duplicate
+HC-QDR-014  an id in two given paths: the first path's row is the one compared (no false drift)
 """
 
 from __future__ import annotations
@@ -199,3 +200,25 @@ def test_hc_qdr_013_several_queue_paths(tmp_path, monkeypatch, capsys):
     assert "missing from artifact: ['C']" in capsys.readouterr().out
     # one path still works, and a flag is never taken for a path
     assert qd.main([str(html), "origin/main", "q.md", "--no-prs"]) == 0
+
+
+def test_hc_qdr_014_shared_id_first_path_row_is_compared(tmp_path, monkeypatch, capsys):
+    texts = {
+        "q.md": "## Live\n\n| ID | Status |\n|---|---|\n| A | ready |\n| B | ready |\n",
+        "arch.md": "## Old\n\n| ID | Status |\n|---|---|\n| B | done |\n| C | done |\n",
+    }
+    monkeypatch.setattr(qd, "read_queue", lambda ref, path: texts[path])
+    html = tmp_path / "dash.html"
+
+    def run(arts):
+        html.write_text("<script>\nconst DATA=" + json.dumps({"rows": arts}) + ";\n</script>\n")
+        code = qd.main([str(html), "origin/main", "q.md", "arch.md", "--no-prs"])
+        return code, capsys.readouterr().out
+
+    # the dashboard shows the live row (B ready): that is not drift
+    code, out = run([{"i": "A", "b": "ready"}, {"i": "B", "b": "ready"}, {"i": "C", "b": "done"}])
+    assert code == 0, out
+    assert "duplicate ids in queue: ['B']" in out and "bucket changes: 0" in out
+    # the dashboard shows the archived copy (B done): that is drift against the live row
+    code, out = run([{"i": "A", "b": "ready"}, {"i": "B", "b": "done"}, {"i": "C", "b": "done"}])
+    assert code == 1 and "-> ready" in out, out
