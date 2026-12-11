@@ -146,6 +146,37 @@ function recordApiRequests(page: Page): { readonly seen: string[] } {
   return { seen };
 }
 
+/**
+ * Watches what the page does from now on: every request it sends or finishes and every navigation of its main frame.
+ * `quietFor(ms)` polls until none of that has happened for `ms`, counted from the call or from the last event,
+ * whichever is later: an event inside the window starts it again. `waitForLoadState('networkidle')` cannot do this: once fired, only a navigation resets it, so after a click
+ * that stays on the page it returns at once.
+ */
+function watchActivity(page: Page): { readonly navigations: string[]; quietFor(ms: number): Promise<void> } {
+  let last = Date.now();
+  const navigations: string[] = [];
+  const touch = () => {
+    last = Date.now();
+  };
+  page.on('request', touch);
+  page.on('requestfinished', touch);
+  page.on('requestfailed', touch);
+  page.on('framenavigated', (frame) => {
+    if (frame !== page.mainFrame()) return;
+    navigations.push(new URL(frame.url()).pathname);
+    touch();
+  });
+  return {
+    navigations,
+    quietFor: (ms) => {
+      const asked = Date.now();
+      return expect
+        .poll(() => Date.now() - Math.max(last, asked), { message: `no request and no navigation for ${ms} ms` })
+        .toBeGreaterThanOrEqual(ms);
+    },
+  };
+}
+
 async function settle(page: Page): Promise<void> {
   await page.waitForLoadState('networkidle');
   await expect
@@ -207,6 +238,8 @@ test.describe('HC-UISEC-001 delete with a wrong password', () => {
 
     await deleteButton(page).click();
     await fillDelete(page, WRONG_PASSWORD);
+    const { seen } = recordApiRequests(page);
+    const activity = watchActivity(page);
     const deleteResponse = page.waitForResponse(
       (r) => r.request().method() === 'DELETE' && new URL(r.url()).pathname.endsWith(`/profiles/${session.profile_id}`),
       { timeout: 60_000 } // PBKDF2 key derivation is slow
@@ -215,18 +248,28 @@ test.describe('HC-UISEC-001 delete with a wrong password', () => {
     expect((await deleteResponse).status()).toBe(401);
 
     await expect(page.getByRole('alert').filter({ hasText: 'Incorrect password' })).toBeVisible();
-    // A redirect is asynchronous and the alert can flash before it lands: give a bad fix time to show itself.
-    await page.waitForTimeout(1000);
+    // A redirect is asynchronous and the alert can flash before it lands. A bad fix ends the session and lands on the
+    // sign-in screen, which asks for GET /profiles/ (RESTORE_SEQUENCE below). So wait until the page has sent nothing
+    // and gone nowhere for 1 s, then the DELETE must be the only request, no navigation may have happened and the
+    // alert must still be there.
+    await activity.quietFor(1000);
+    expect(seen, 'the refused DELETE is the only request: nothing loaded a sign-in screen').toEqual(['DELETE /profiles/:profile']);
+    expect(activity.navigations, 'the page went nowhere after the refused DELETE').toEqual([]);
     await expect(page.getByRole('alert').filter({ hasText: 'Incorrect password' })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe('/settings');
     expect(await storedAuth(page)).toEqual(before);
     // Still signed in: a reload still lands on /settings with the page's own data loaded, and the stored session is the
     // same one. A data query that answered 401 a moment after first paint would clear it, so wait for the network to
-    // go idle before reading it, and ask the backend that the token still opens a protected route.
+    // go idle, check that no request of the reloaded page answered 401, and ask the backend that the token still opens
+    // a protected route.
+    const unauthorized: string[] = [];
+    page.on('response', (response) => {
+      if (response.status() === 401) unauthorized.push(`${response.request().method()} ${new URL(response.url()).pathname}`);
+    });
     await page.reload();
     await expectSettingsLoaded(page);
     await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(500);
+    expect(unauthorized, 'no request of the reloaded page answered 401').toEqual([]);
     expect(new URL(page.url()).pathname).toBe('/settings');
     expect(await storedAuth(page)).toEqual(before);
     const stillValid = await request.get(`${E2E_API_URL}/backup/`, {
@@ -273,10 +316,14 @@ test.describe('HC-UISEC-002 request sequence of backup, restore and delete', () 
       await page.waitForLoadState('networkidle');
 
       const { seen } = recordApiRequests(page);
+      const activity = watchActivity(page);
       await page.getByRole('button', { name: 'Back up now' }).click();
       await expect(page.getByRole('status').filter({ hasText: /^Backed up \d+ file\(s\)\.$/ })).toBeVisible({ timeout: 60_000 });
       await page.waitForLoadState('networkidle');
-      await page.waitForTimeout(500);
+      // A request the list is still short of is waited for. Then the page must stay quiet for 500 ms, so a request
+      // too many is in the list before it is read below.
+      await expect.poll(() => seen, { message: 'the backup flow sent its whole sequence' }).toEqual(BACKUP_SEQUENCE);
+      await activity.quietFor(500);
 
       console.log(`HC-UISEC-002 backup: ${JSON.stringify(seen)}`);
       expect(seen).toEqual(BACKUP_SEQUENCE);
@@ -296,6 +343,7 @@ test.describe('HC-UISEC-002 request sequence of backup, restore and delete', () 
       await page.waitForLoadState('networkidle');
 
       const { seen } = recordApiRequests(page);
+      const activity = watchActivity(page);
       await restoreButton(page).click();
       await fillRestore(page, E2E_PROFILE_PASSWORD);
       const restoreResponse = page.waitForResponse(
@@ -307,7 +355,10 @@ test.describe('HC-UISEC-002 request sequence of backup, restore and delete', () 
       // The restore ends the session: the stored auth is cleared.
       await expect.poll(async () => (await storedAuth(page))?.isAuthenticated ?? false, { timeout: 30_000 }).toBe(false);
       await page.waitForLoadState('networkidle');
-      await page.waitForTimeout(500);
+      // A request the list is still short of is waited for. Then the page must stay quiet for 500 ms, so a request
+      // too many is in the list before it is read below.
+      await expect.poll(() => seen, { message: 'the restore flow sent its whole sequence' }).toEqual(RESTORE_SEQUENCE);
+      await activity.quietFor(500);
 
       console.log(`HC-UISEC-002 restore: ${JSON.stringify(seen)}`);
       expect(seen).toEqual(RESTORE_SEQUENCE);
@@ -325,6 +376,7 @@ test.describe('HC-UISEC-002 request sequence of backup, restore and delete', () 
       await page.waitForLoadState('networkidle');
 
       const { seen } = recordApiRequests(page);
+      const activity = watchActivity(page);
       await deleteButton(page).click();
       await page.getByRole('button', { name: 'Back up and download' }).click();
       await expect(page.getByText(/downloaded the archive/)).toBeVisible({ timeout: 60_000 });
@@ -338,7 +390,10 @@ test.describe('HC-UISEC-002 request sequence of backup, restore and delete', () 
       await expect.poll(async () => (await storedAuth(page))?.isAuthenticated ?? false, { timeout: 30_000 }).toBe(false);
       await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).not.toBe('/settings');
       await page.waitForLoadState('networkidle');
-      await page.waitForTimeout(500);
+      // A request the list is still short of is waited for. Then the page must stay quiet for 500 ms, so a request
+      // too many is in the list before it is read below.
+      await expect.poll(() => seen, { message: 'the delete flow sent its whole sequence' }).toEqual(DELETE_SEQUENCE);
+      await activity.quietFor(500);
 
       console.log(`HC-UISEC-002 delete: ${JSON.stringify(seen)}`);
       expect(seen).toEqual(DELETE_SEQUENCE);

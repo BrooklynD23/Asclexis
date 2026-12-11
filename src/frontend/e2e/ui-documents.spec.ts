@@ -915,12 +915,12 @@ test.describe('HC-UIDOC end to end', () => {
     });
     const { docs } = await setup(page);
     await openInbox(page);
-    await page.waitForTimeout(500);
+    await page.waitForLoadState('networkidle');
     expect(asked, 'requested on an idle /inbox').toEqual([]);
 
     await page.goto('/results');
     await expect(page.locator('main')).toBeVisible();
-    await page.waitForTimeout(500);
+    await page.waitForLoadState('networkidle');
     expect(asked, 'requested on /results').toEqual([]);
 
     await openInbox(page);
@@ -1404,6 +1404,36 @@ test.describe('Gate G10 and HC-UIDOC-006 on /inbox', () => {
     duplicate_warning: { match_type: 'content_hash', document_id: 'doc-third-0003', title: THIRD_NAME },
   };
 
+  /**
+   * Counts the page's 3 s import-result timers (IMPORT_RESULT_WAIT_MS in DocumentInbox.tsx) as they are set and as they
+   * fire, so a test waits for the timer itself and not for a length of time. Call it before the page is opened. The
+   * returned reader gives both counts; one import sets one timer.
+   */
+  async function watchImportTimers(page: Page): Promise<() => Promise<{ set: number; fired: number }>> {
+    await page.addInitScript(() => {
+      const counts = { set: 0, fired: 0 };
+      (window as unknown as { __hcImportTimers: typeof counts }).__hcImportTimers = counts;
+      const original = window.setTimeout.bind(window);
+      window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+        if (delay !== 3000 || typeof handler !== 'function') return original(handler, delay, ...args);
+        counts.set += 1;
+        return original(() => {
+          try {
+            handler(...args);
+          } finally {
+            counts.fired += 1;
+          }
+        }, delay);
+      }) as typeof window.setTimeout;
+    });
+    return () => page.evaluate(() => ({ ...(window as unknown as { __hcImportTimers: { set: number; fired: number } }).__hcImportTimers }));
+  }
+
+  /** Two animation frames: a state change made by a timer that has just fired is committed and painted by then. */
+  async function twoFrames(page: Page): Promise<void> {
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  }
+
   async function openDeleteDialog(page: Page, name: string): Promise<void> {
     await rowByName(page, name).getByRole('button', { name: 'More options' }).click();
     await page.getByRole('menuitem', { name: /delete/i }).click();
@@ -1771,13 +1801,15 @@ test.describe('Gate G10 and HC-UIDOC-006 on /inbox', () => {
     page,
   }) => {
     // Would not notice: a timer that fires early, in the first 300 ms: the card would then show before its row and the
-    // rows would hold three positions, which is what this reads. The window runs 3.5 s after the import, past the timer.
+    // rows would hold three positions, which is what this reads. The window runs until the timer itself has fired, and
+    // STILLNESS_WINDOW_MS past it.
+    const importTimers = await watchImportTimers(page);
     const { release } = await inboxWithHeldImport(page);
     await expectOneJump(page, 'import completed, then the timer fires', async () => {
       release();
       await expect(page.locator(HANDOFF)).toBeVisible();
       await expect(rowByName(page, NEW_NAME)).toBeVisible();
-      await page.waitForTimeout(3_500);
+      await expect.poll(importTimers, { message: 'the one 3 s import timer has fired' }).toEqual({ set: 1, fired: 1 });
     });
   });
 
@@ -1803,7 +1835,9 @@ test.describe('Gate G10 and HC-UIDOC-006 on /inbox', () => {
     page,
   }) => {
     // Would not notice: a card that returns for less than a frame (HC-UIDOC-006 (q) to (t) sample at frame rate; this
-    // reads the settled page 3.5 s after the Remove). Recurring failure 17's chain, with the timer in it.
+    // reads the page once the timer has fired and its state change is painted). Recurring failure 17's chain, with the
+    // timer in it.
+    const importTimers = await watchImportTimers(page);
     const { docs, release } = await inboxWithHeldImport(page);
     release();
     await expect(page.locator(HANDOFF)).toBeVisible();
@@ -1812,13 +1846,15 @@ test.describe('Gate G10 and HC-UIDOC-006 on /inbox', () => {
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
     await expect(rowByName(page, NEW_NAME)).toHaveCount(0);
     await expect(page.locator(HANDOFF)).toHaveCount(0);
-    await page.waitForTimeout(3_500);
+    await expect.poll(importTimers, { message: 'the one 3 s import timer has fired' }).toEqual({ set: 1, fired: 1 });
+    await twoFrames(page);
     await expect(page.locator(HANDOFF)).toHaveCount(0);
     await expect(page.getByText(`Document imported: ${NEW_NAME}`)).toHaveCount(0);
     await openDeleteDialog(page, SECOND_NAME);
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
     await expect(rowByName(page, SECOND_NAME)).toHaveCount(0);
     await expect(page.getByText(`Document imported: ${NEW_NAME}`)).toHaveCount(0);
+    await expect(page.locator(HANDOFF)).toHaveCount(0);
     expect(docs.deletes).toEqual(['doc-new-0004', 'doc-second-0002']);
   });
 
