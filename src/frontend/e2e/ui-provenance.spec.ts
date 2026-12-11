@@ -28,7 +28,7 @@ import {
   measureCls,
   noHorizontalScroll,
   reducedMotionSnapshot,
-  setTheme,
+  settleTheme,
   stillnessProbe,
   type Theme,
   WCAG_TAGS,
@@ -306,7 +306,8 @@ async function assertOwnMatched(page: Page, selectors: string[], phase: string):
 
 /** G1 scoped: serious or critical axe violations inside each own node, in one theme. */
 async function ownAxeBlocking(page: Page, selectors: string[], theme: Theme): Promise<string[]> {
-  await setTheme(page, theme);
+  // Not setTheme: a colour transition on an own node would be read mid-blend (AXE-SETTHEME-SETTLE).
+  await settleTheme(page, theme);
   const found: string[] = [];
   for (const selector of selectors) {
     const result = await new AxeBuilder({ page }).withTags(WCAG_TAGS).include(selector).analyze();
@@ -838,6 +839,42 @@ test('HC-STW-009 verify on /interpret sends one verify POST and leaves the inter
   expect(writes.filter((write) => write.includes('/interpretations'))).toEqual([]);
   expect(await cardText.textContent()).toBe(textBefore);
   expect(unmocked, 'every API request was mocked').toEqual([]);
+});
+
+// ---------------------------------------------------------------------------
+// AXE-SETTHEME-SETTLE: ownAxeBlocking builds its own AxeBuilder, so axeGate's settle does not cover it. The chip's
+// colour transition is stretched here so the blend outlasts the start of the scan: the scan must wait for it to end.
+// ---------------------------------------------------------------------------
+test('Gate G1 /interpret, dark: the own-node axe never reads a colour transition mid-blend', async ({ page }) => {
+  await mockApi(page);
+  await seedSession(page);
+  await GATE_ROUTES[0].ready(page);
+  await assertOwnMatched(page, [CHIP], 'before the flip');
+  await page.addStyleTag({
+    content: `${CHIP} { transition: color 2000ms linear, background-color 2000ms linear, border-color 2000ms linear !important; }`,
+  });
+  // Positive control: record each transition the flip starts on the chip, with its duration and when it ended.
+  await page.evaluate((selector) => {
+    const chip = document.querySelector(selector)!;
+    const log = { started: [] as number[], ended: 0 };
+    (window as unknown as { __chipFlip: typeof log }).__chipFlip = log;
+    chip.addEventListener('transitionrun', (event) => {
+      if (event.target !== chip) return;
+      const transition = chip.getAnimations().find((a) => (a as CSSTransition).transitionProperty === (event as TransitionEvent).propertyName);
+      log.started.push(Number(transition?.effect?.getComputedTiming().duration ?? -1));
+    });
+    chip.addEventListener('transitionend', (event) => {
+      if (event.target === chip) log.ended += 1;
+    });
+  }, CHIP);
+
+  const violations = await ownAxeBlocking(page, [CHIP], 'dark');
+
+  const flip = await page.evaluate(() => (window as unknown as { __chipFlip: { started: number[]; ended: number } }).__chipFlip);
+  expect(flip.started.length, 'the flip started a colour transition on the chip (or this test proves nothing)').toBeGreaterThan(0);
+  expect(new Set(flip.started), 'each one ran for the stretched 2000 ms').toEqual(new Set([2000]));
+  expect(flip.ended, 'every transition the flip started had ended before the scan returned').toBe(flip.started.length);
+  expect(violations, 'dark axe serious/critical on the chip').toEqual([]);
 });
 
 // ---------------------------------------------------------------------------
