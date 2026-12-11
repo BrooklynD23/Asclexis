@@ -21,18 +21,9 @@ import pytest
 from fastapi import HTTPException
 
 import api.backup as backup_api
-from core.auth import Session
 from core.sqlcipher_driver import get_sqlcipher_module
 from modules.backup_scheduler import ScheduleRunOutcome, is_due, run_due_backups
-
-
-def _session(profile_id: str = "profile-a") -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="T",
-        expires_at=datetime(2099, 1, 1, tzinfo=timezone.utc),
-        token_jti="jti-1",
-    )
+from tests.support.routes import route_client
 
 
 @pytest.fixture
@@ -65,11 +56,19 @@ def data_dir(tmp_path, monkeypatch):
     return tmp_path
 
 
+def _client(profile_id="profile-a", master_db=None):
+    """The backup router over HTTP as `profile_id`, so Depends(...) runs."""
+    return route_client(
+        backup_api.router, "/backup", profile_id=profile_id, master_db=master_db
+    )
+
+
 async def _create(profile_id="profile-a"):
-    with patch.object(backup_api, "audit_and_commit", AsyncMock()):
-        return await backup_api.create_backup(
-            session=_session(profile_id), master_db=AsyncMock()
-        )
+    with patch.object(backup_api, "audit_and_commit", AsyncMock()), \
+            _client(profile_id) as client:
+        response = client.post("/backup/")
+    assert response.status_code == 201, response.text
+    return backup_api.CreateBackupResponse(**response.json())
 
 
 # ---------------------------------------------------------------------------
@@ -91,14 +90,15 @@ async def test_hc_bkup_010_list_returns_only_this_profiles_backups(data_dir):
     await _create("profile-a")
     await _create("profile-b")
 
-    with patch.object(backup_api, "audit_and_commit", AsyncMock()):
-        listing = await backup_api.list_backups(
-            session=_session("profile-a"), master_db=AsyncMock()
-        )
+    with patch.object(backup_api, "audit_and_commit", AsyncMock()), \
+            _client("profile-a") as client:
+        response = client.get("/backup/")
 
-    assert len(listing.backups) == 1
-    assert "profile-a" in listing.backup_directory
-    assert "profile-b" not in listing.backup_directory
+    assert response.status_code == 200, response.text
+    listing = response.json()
+    assert len(listing["backups"]) == 1
+    assert "profile-a" in listing["backup_directory"]
+    assert "profile-b" not in listing["backup_directory"]
 
 
 @pytest.mark.asyncio
@@ -106,10 +106,18 @@ async def test_hc_bkup_011_cannot_reach_another_profiles_backup(data_dir):
     """The isolation assertion. Profile B's backup must be unreachable from
     profile A's session, even knowing its exact id."""
     other = await _create("profile-b")
+    assert (data_dir / "backups" / "profile-b" / other.backup_id).is_dir()
 
-    with pytest.raises(HTTPException) as exc:
-        backup_api._resolve_backup_dir("profile-a", other.backup_id)
-    assert exc.value.status_code == 404
+    with patch.object(backup_api, "audit_and_commit", AsyncMock()), \
+            _client("profile-a") as client:
+        verify = client.post(f"/backup/{other.backup_id}/verify")
+        download = client.get(f"/backup/{other.backup_id}/download")
+
+    # The handler's own 404, not the router's "Not Found" for an unmatched path.
+    assert verify.status_code == 404, verify.text
+    assert verify.json()["detail"] == "Backup not found"
+    assert download.status_code == 404
+    assert download.json()["detail"] == "Backup not found"
 
 
 @pytest.mark.parametrize("hostile", ["../profile-b", "../../etc", "..", "a/../../b"])
@@ -118,6 +126,23 @@ def test_hc_bkup_012_path_traversal_in_backup_id_is_refused(data_dir, hostile):
     with pytest.raises(HTTPException) as exc:
         backup_api._resolve_backup_dir("profile-a", hostile)
     assert exc.value.status_code in (400, 404)
+
+
+@pytest.mark.parametrize("encoded", ["%2E%2E", "%2E"])
+@pytest.mark.parametrize("route", ["verify", "download"])
+def test_hc_bkup_012b_dot_ids_are_refused_over_http(data_dir, encoded, route):
+    """HC-BKUP-012 and 041 call the guard directly because an id holding a slash never
+    reaches a `/{backup_id}/...` route: the router answers 404 first. `..` and `.` do fit
+    in one path segment, so these go over HTTP and must be the guard's own 400."""
+    (data_dir / "backups" / "profile-a").mkdir(parents=True, exist_ok=True)
+
+    with patch.object(backup_api, "audit_and_commit", AsyncMock()), \
+            _client("profile-a") as client:
+        method = "POST" if route == "verify" else "GET"
+        response = client.request(method, f"/backup/{encoded}/{route}")
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "Invalid backup id"
 
 
 # ---------------------------------------------------------------------------
@@ -129,19 +154,17 @@ async def test_hc_bkup_013_verify_detects_a_tampered_backup(data_dir):
     created = await _create()
     path = data_dir / "backups" / "profile-a" / created.backup_id
 
-    with patch.object(backup_api, "audit_and_commit", AsyncMock()):
-        good = await backup_api.verify_backup(
-            created.backup_id, session=_session(), master_db=AsyncMock()
-        )
-    assert good.valid is True
+    with patch.object(backup_api, "audit_and_commit", AsyncMock()), \
+            _client() as client:
+        good = client.post(f"/backup/{created.backup_id}/verify")
+        (path / "asclexis.db").write_bytes(b"corrupted")
+        bad = client.post(f"/backup/{created.backup_id}/verify")
 
-    (path / "asclexis.db").write_bytes(b"corrupted")
-    with patch.object(backup_api, "audit_and_commit", AsyncMock()):
-        bad = await backup_api.verify_backup(
-            created.backup_id, session=_session(), master_db=AsyncMock()
-        )
-    assert bad.valid is False
-    assert bad.errors
+    assert good.status_code == 200, good.text
+    assert good.json()["valid"] is True
+    assert bad.status_code == 200, bad.text
+    assert bad.json()["valid"] is False
+    assert bad.json()["errors"]
 
 
 @pytest.mark.asyncio
@@ -149,20 +172,17 @@ async def test_hc_bkup_014_download_streams_a_complete_zip(data_dir):
     """A backup that cannot leave the device does not survive device loss."""
     created = await _create()
 
-    with patch.object(backup_api, "audit_and_commit", AsyncMock()):
-        response = await backup_api.download_backup(
-            created.backup_id, session=_session(), master_db=AsyncMock()
-        )
+    with patch.object(backup_api, "audit_and_commit", AsyncMock()), \
+            _client() as client:
+        response = client.get(f"/backup/{created.backup_id}/download")
 
-    assert response.media_type == "application/zip"
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "application/zip"
     assert created.backup_id in response.headers["content-disposition"]
 
     # Consume the actual response body rather than rebuilding the archive —
     # otherwise this asserts on the test's own zip, not the route's.
-    chunks = []
-    async for chunk in response.body_iterator:
-        chunks.append(chunk if isinstance(chunk, bytes) else chunk.encode())
-    names = zipfile.ZipFile(BytesIO(b"".join(chunks))).namelist()
+    names = zipfile.ZipFile(BytesIO(response.content)).namelist()
 
     assert "manifest.json" in names
     # The sealed key must be in the archive, or a restore is unopenable.
@@ -186,11 +206,12 @@ async def test_hc_bkup_015_download_leaves_no_temp_file_behind(data_dir):
     created = await _create()
     before = {p for p in data_dir.rglob("*") if p.is_file()}
 
-    with patch.object(backup_api, "audit_and_commit", AsyncMock()):
-        await backup_api.download_backup(
-            created.backup_id, session=_session(), master_db=AsyncMock()
-        )
+    with patch.object(backup_api, "audit_and_commit", AsyncMock()), \
+            _client() as client:
+        response = client.get(f"/backup/{created.backup_id}/download")
 
+    assert response.status_code == 200, response.text
+    assert zipfile.ZipFile(BytesIO(response.content)).namelist()
     after = {p for p in data_dir.rglob("*") if p.is_file()}
     assert after == before
 
@@ -202,8 +223,10 @@ async def test_hc_bkup_015_download_leaves_no_temp_file_behind(data_dir):
 async def _restore(
     backup_id, *, password="CorrectHorse1",
     confirmation=backup_api.BACKUP_RESTORE_CONFIRMATION,
-    authenticates=True, profile_exists=True, client_host="127.0.0.1",
+    authenticates=True, profile_exists=True, expected_status=200,
 ):
+    """POST the restore over HTTP. The status is asserted here, so a caller that ignores
+    the response still fails when the restore does."""
     master_db = AsyncMock()
     profile = SimpleNamespace(id="profile-a") if profile_exists else None
     master_db.execute.return_value = SimpleNamespace(
@@ -212,33 +235,34 @@ async def _restore(
     with patch.object(backup_api, "authenticate_profile",
                       AsyncMock(return_value=profile if authenticates else None)), \
          patch.object(backup_api, "close_profile_database_on_logout", AsyncMock()) as closed, \
-         patch.object(backup_api, "audit_and_commit", AsyncMock()):
-        result = await backup_api.restore_backup(
-            backup_id,
-            payload=backup_api.RestoreRequest(
-                password=password, confirmation_phrase=confirmation
-            ),
-            request=SimpleNamespace(client=SimpleNamespace(host=client_host)),
-            session=_session(),
-            master_db=master_db,
+         patch.object(backup_api, "audit_and_commit", AsyncMock()), \
+         _client(master_db=master_db) as client:
+        response = client.post(
+            f"/backup/{backup_id}/restore",
+            json={"password": password, "confirmation_phrase": confirmation},
         )
-    return result, closed
+    assert response.status_code == expected_status, response.text
+    return response, closed
 
 
 @pytest.mark.asyncio
 async def test_hc_bkup_016_restore_requires_password_reauth(data_dir):
     created = await _create()
-    with pytest.raises(HTTPException) as exc:
-        await _restore(created.backup_id, authenticates=False)
-    assert exc.value.status_code == 401
+    response, closed = await _restore(
+        created.backup_id, authenticates=False, expected_status=401
+    )
+    assert response.json()["detail"] == "Incorrect password"
+    closed.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_hc_bkup_017_restore_requires_the_confirmation_phrase(data_dir):
     created = await _create()
-    with pytest.raises(HTTPException) as exc:
-        await _restore(created.backup_id, confirmation="yes please")
-    assert exc.value.status_code == 400
+    response, closed = await _restore(
+        created.backup_id, confirmation="yes please", expected_status=400
+    )
+    assert "Confirmation phrase must be exactly" in response.json()["detail"]
+    closed.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -249,10 +273,9 @@ async def test_hc_bkup_018_restore_refuses_a_corrupt_backup(data_dir):
     path = data_dir / "backups" / "profile-a" / created.backup_id
     (path / "asclexis.db").write_bytes(b"corrupted")
 
-    with pytest.raises(HTTPException) as exc:
-        await _restore(created.backup_id)
-    assert exc.value.status_code == 400
-    assert "verification" in exc.value.detail.lower()
+    response, closed = await _restore(created.backup_id, expected_status=400)
+    assert "verification" in response.json()["detail"].lower()
+    closed.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -260,10 +283,10 @@ async def test_hc_bkup_019_restore_closes_the_profile_session_first(data_dir):
     """Nothing may hold a handle to a file being replaced, and the in-memory
     key must be cleared before the vault underneath it changes."""
     created = await _create()
-    result, closed = await _restore(created.backup_id)
+    response, closed = await _restore(created.backup_id)
 
     closed.assert_awaited_once()
-    assert result.files_restored > 0
+    assert response.json()["files_restored"] > 0
 
 
 # ---------------------------------------------------------------------------
@@ -493,10 +516,10 @@ async def test_hc_bkup_028_restore_returns_vault_files(data_dir):
     original = vault_db.read_bytes()
     vault_db.write_bytes(b"clobbered-since-backup")
 
-    result, _ = await _restore(created.backup_id)
+    response, _ = await _restore(created.backup_id)
 
     assert vault_db.read_bytes() == original
-    assert result.files_restored > 0
+    assert response.json()["files_restored"] > 0
 
 
 def test_hc_bkup_029_unscoped_restore_still_replaces_the_master(data_dir):
@@ -560,14 +583,12 @@ async def test_hc_bkup_031_prune_route_honours_retention_zero(data_dir):
     payload["created_at"] = "2020-01-01T00:00:00Z"
     manifest.write_text(json.dumps(payload))
 
-    with patch.object(backup_api, "audit_and_commit", AsyncMock()):
-        response = await backup_api.prune_backups(
-            payload=backup_api.PruneRequest(retention_days=0),
-            session=_session("profile-a"),
-            master_db=AsyncMock(),
-        )
+    with patch.object(backup_api, "audit_and_commit", AsyncMock()), \
+            _client("profile-a") as client:
+        response = client.post("/backup/prune", json={"retention_days": 0})
 
-    assert response.removed == 0
+    assert response.status_code == 200, response.text
+    assert response.json()["removed"] == 0
     assert backup_path.is_dir()
 
 
@@ -588,13 +609,14 @@ async def test_hc_bkup_032_successful_reauth_resets_the_restore_limiter(data_dir
 
     created = await _create("profile-a")
 
-    key = "restore:1.2.3.4:profile-a"
+    # The limiter keys on the client address; over HTTP that is the TestClient's.
+    key = "restore:testclient:profile-a"
     auth_rate_limiter.reset(key)
     try:
         for _ in range(auth_rate_limiter._max_attempts - 1):
             auth_rate_limiter.add_failure(key)
 
-        await _restore(created.backup_id, client_host="1.2.3.4")
+        await _restore(created.backup_id)
 
         auth_rate_limiter.add_failure(key)
         assert auth_rate_limiter.check(key).allowed is True
