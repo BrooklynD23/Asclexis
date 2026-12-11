@@ -426,7 +426,7 @@ test.describe('HC-UIRES-003 first paint', () => {
     const explainButton = page.getByRole('button', { name: /explain this result/i });
     await explainButton.scrollIntoViewIfNeeded();
     // The probe's stillness before its trigger: the scroll has 150 ms to end (a gate window, unchanged in length).
-    await gateWindow(page, 150);
+    await gateWindow(page, 'probeScrollSettle');
     const explain = await stillnessProbe(page, {
       trigger: () => explainButton.click(),
       expected: [`${DISCLAIMER}[data-t0]`, '[data-readout]', RAIL],
@@ -796,8 +796,11 @@ test.describe('the ribbon in the page (real browser)', () => {
     await expect(slider(page)).toHaveAttribute('aria-valuenow', '0');
     const after = await page.locator('[data-cursor]').getAttribute('x1');
     expect(after).not.toBe(before);
-    // The glide is a Web Animation on the cursor, started in the render that moved it. Wait for it to end, then read.
-    await page.locator('[data-cursor]').evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
+    // The glide is a Web Animation on the cursor, started in the render that moved it. Wait for it to end, finished
+    // or cancelled (a cancelled glide rejects `finished`, and that is not this test's failure), then read.
+    await page.locator('[data-cursor]').evaluate(async (el) => {
+      await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));
+    });
     expect(await page.locator('[data-cursor]').evaluate((el) => getComputedStyle(el).transform)).toBe('none');
   });
 

@@ -722,8 +722,8 @@ test('UI-PG-SETTINGS report-only: bare 20 ms timer gap through /inbox -> /settin
     await page.getByRole('button', { name: 'Profile and settings' }).click();
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
-    // The time the timer is sampled for after the page is up (a gate window, unchanged in length).
-    await gateWindow(page, 800);
+    // The time the timer is sampled for after the page is up: 800 ms (a gate window, unchanged in length).
+    await gateWindow(page, 'bareTimerSample');
     const gaps = await page.evaluate(() => {
       const w = window as unknown as { __bareGaps: number[]; __bareTimer: number };
       window.clearInterval(w.__bareTimer);
