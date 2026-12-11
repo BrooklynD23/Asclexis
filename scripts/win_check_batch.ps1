@@ -10,9 +10,17 @@
       3. starts that checkout's dev.ps1 once, in its own window (it installs, then runs the app);
       4. records PASS, FAIL or SKIP and a one-line note per step;
       5. writes windows-check-<yyyy-ww>.md beside this script, for L0.
-    It deletes nothing, stops nothing and resets nothing. It refuses a check folder that is, holds
-    or sits inside the run folder, or that has asclexis-316 anywhere in its path. The check folder
-    gets its own data folders from dev.ps1; the run folder's data is not read or written.
+    This script itself deletes nothing, stops no process and resets nothing. It refuses a check
+    folder that is, holds or sits inside the run folder, or that has asclexis-316 anywhere in its
+    path. The check folder gets its own data folders from dev.ps1; the run folder's data is not
+    read or written.
+
+    Ports: dev.ps1 frees ports 8000 and 3000 by force-killing whatever listens on them (and may
+    ask for an elevated kill). So this script refuses, with nothing started, when anything
+    listens on 8000 or 3000: close every running Asclexis first. It checks at the start and again
+    right before it starts dev.ps1. It cannot see an app started after that: dev.ps1 reads the
+    ports only after its install steps, so do not start another Asclexis until the check window
+    is closed. With -WhatIf a busy port is reported and the dry run goes on.
     Windows PowerShell 5.1 compatible.
 .PARAMETER Week
     The batch week, <yyyy-ww>, as printed by win_check_batch.sh.
@@ -57,6 +65,27 @@ function Get-OwnerGateSteps {
     return $null
 }
 
+# dev.ps1 (Stop-ProcessOnPort) force-kills any listener on its two default ports, which would take
+# down the owner's own running app with a vault open. Refuse instead of letting it get that far.
+function Assert-PortsFree {
+    $busy = @()
+    try {
+        $listeners = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+        foreach ($port in @(8000, 3000)) {
+            if (@($listeners | Where-Object { $_.Port -eq $port }).Count -gt 0) { $busy += $port }
+        }
+    } catch {
+        Stop-Batch "could not read the listening ports ($($_.Exception.Message)), so it is not known whether an app is running. Nothing was started."
+    }
+    if ($busy.Count -eq 0) { return }
+    $message = "something is listening on port $($busy -join ' and '). The check folder's dev.ps1 would force-kill it. Close every running Asclexis (run folder and asclexis-316 alike), then run this again. Nothing was started."
+    if ($WhatIfPreference) {
+        Write-Host "Dry run: a real run would stop here: $message" -ForegroundColor Yellow
+        return
+    }
+    Stop-Batch $message
+}
+
 function Test-PathInside {
     param([string]$Child, [string]$Parent)
     $c = $Child.TrimEnd("\") + "\"
@@ -87,6 +116,8 @@ Write-Host "  run folder   : $runFolder (not changed)"
 Write-Host "  check folder : $CheckFolder"
 Write-Host "  branch       : $branch"
 Write-Host ""
+
+Assert-PortsFree
 
 # --- 1. Check the branch out in the separate folder ---------------------------------------------
 $hasCheckout = Test-Path (Join-Path $CheckFolder ".git")
@@ -133,10 +164,12 @@ foreach ($row in $Rows) {
 $devPs1 = Join-Path $CheckFolder "dev.ps1"
 if ($PSCmdlet.ShouldProcess($devPs1, "start in a new window (installs, then runs the app from the check folder)")) {
     if (-not (Test-Path $devPs1)) { Stop-Batch "dev.ps1 not found in the checkout: $devPs1" }
+    Assert-PortsFree
     Start-Process -FilePath "powershell.exe" -WorkingDirectory $CheckFolder `
         -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$devPs1`"")
     Write-Host "dev.ps1 is starting in its own window. Wait until the app opens, then answer below."
-    Write-Host "Close that window yourself when the checks are finished; this script stops nothing."
+    Write-Host "Do not start another Asclexis until that window is closed: dev.ps1 force-kills whatever holds ports 8000 and 3000." -ForegroundColor Yellow
+    Write-Host "Close that window yourself when the checks are finished; this script does not stop it."
 }
 
 # --- 4. Walk the steps --------------------------------------------------------------------------

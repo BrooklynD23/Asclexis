@@ -14,6 +14,10 @@ owner walks one checklist script on Windows.
 - HC-WCB-006: a closed PR is refused.
 - HC-WCB-007: a PR without a full pinned SHA, or a bad week, is a usage error.
 - HC-WCB-008: an existing ``wincheck/<yyyy-ww>`` branch is never overwritten.
+- HC-WCB-009: a ``wincheck/<yyyy-ww>`` branch that exists only locally is
+  refused and is still there afterwards.
+- HC-WCB-010: the ``.ps1`` refuses when ports 8000 or 3000 have a listener,
+  before it starts ``dev.ps1`` (which force-kills whatever holds those ports).
 
 Every case runs the real script against a throwaway clone of a throwaway bare
 ``origin`` in ``tmp_path``; ``gh`` is a stub on ``PATH`` that answers only the
@@ -205,12 +209,19 @@ def test_hc_wcb_004_moved_head_refused(box: Sandbox) -> None:
 
 def test_hc_wcb_005_workflow_change_refused(box: Sandbox) -> None:
     clean = box.pr(668, "one.txt", "one\n")
-    sneaky = box.pr(677, ".github/workflows/ci.yml", "name: CI\n# changed\n")
+    # A new file name: the filter is the directory, not the one workflow main already has.
+    sneaky = box.pr(677, ".github/workflows/e2e.yml", "name: E2E\n")
 
     done = box.run(WEEK, f"668:{clean}", f"677:{sneaky}")
 
     assert done.returncode != 0
-    assert "REFUSED PR #677" in done.stderr and ".github/workflows/" in done.stderr
+    assert "REFUSED PR #677" in done.stderr and ".github/workflows/e2e.yml" in done.stderr
+    box.assert_nothing_left()
+
+    edited = box.pr(677, ".github/workflows/ci.yml", "name: CI\n# changed\n")
+    done = box.run(WEEK, f"668:{clean}", f"677:{edited}")
+    assert done.returncode != 0
+    assert "REFUSED PR #677" in done.stderr and ".github/workflows/ci.yml" in done.stderr
     box.assert_nothing_left()
 
 
@@ -255,3 +266,44 @@ def test_hc_wcb_008_existing_branch_never_overwritten(box: Sandbox) -> None:
     assert again.returncode != 0
     assert "already exists" in again.stderr
     assert _git(box.origin, "rev-parse", BRANCH) == before
+
+
+def test_hc_wcb_009_local_only_branch_refused_and_kept(box: Sandbox) -> None:
+    sha = box.pr(668, "one.txt", "one\n")
+    _git(box.work, "branch", BRANCH, "main")
+    before = _git(box.work, "rev-parse", f"refs/heads/{BRANCH}")
+
+    done = box.run(WEEK, f"668:{sha}")
+
+    assert done.returncode != 0
+    assert "already exists" in done.stderr
+    assert _git(box.work, "rev-parse", f"refs/heads/{BRANCH}") == before, (
+        "the local branch must survive"
+    )
+    assert not box.origin_has_branch()
+    assert len(_git(box.work, "worktree", "list", "--porcelain").split("worktree ")) == 2
+    assert _git(box.work, "status", "--porcelain") == ""
+
+
+def test_hc_wcb_010_ps1_refuses_busy_ports_before_starting_dev_ps1() -> None:
+    """Static pin (the .ps1 cannot run on CI): the port guard exists and sits before every Start-Process."""
+    ps1 = PS1.read_text(encoding="utf-8")
+    assert "GetActiveTcpListeners" in ps1
+    assert "@(8000, 3000)" in ps1, (
+        "dev.ps1 frees exactly these two ports by killing their listeners"
+    )
+    body = ps1.split("#>", 1)[1]
+    assert body.count("Start-Process") == 1
+    guard_calls = [i for i in range(len(body)) if body.startswith("Assert-PortsFree", i)]
+    assert len(guard_calls) >= 3, (
+        "defined once, called before the checkout and again right before dev.ps1"
+    )
+    start = body.index("Start-Process")
+    between = body[max(i for i in guard_calls if i < start) : start]
+    assert "git" not in between and "Read-Host" not in between, (
+        "nothing slow between the last guard and the start"
+    )
+    guard = body[body.index("function Assert-PortsFree") : body.index("function Test-PathInside")]
+    assert "Stop-Batch" in guard and "catch" in guard, (
+        "a busy port or an unreadable listener list is a refusal"
+    )
