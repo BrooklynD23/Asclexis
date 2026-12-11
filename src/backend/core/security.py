@@ -74,6 +74,23 @@ def revoke_jwt_token(jti: str, exp_timestamp: int) -> None:
     _get_jwt_revocation_list().revoke(jti=jti, exp=exp_timestamp)
 
 
+def end_profile_sessions(profile_id: str) -> None:
+    """End every session of a profile (LOCK-REVOKE-ALL, owner ruling 2026-12-10).
+
+    Lock and logout call this: a second login of the same profile must not outlive them.
+    """
+    if not settings.jwt_revocation_enabled or not profile_id:
+        return
+    _get_jwt_revocation_list().end_profile_sessions(profile_id)
+
+
+def profile_session_generation(profile_id: str) -> int:
+    """The generation a session token of this profile must carry to be accepted."""
+    if not settings.jwt_revocation_enabled:
+        return 0
+    return _get_jwt_revocation_list().profile_generation(profile_id)
+
+
 def is_jwt_token_revoked(jti: str) -> bool:
     """Return True if a token `jti` is revoked."""
     if not settings.jwt_revocation_enabled:

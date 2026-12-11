@@ -16,13 +16,13 @@ After every transition it asserts:
 * a valid token aimed at the other profile's id or backup id is refused (403 / 404);
 * a deleted profile leaves no file and no master row, only one anonymous tombstone.
 
-The model follows the product in two places a reader might expect otherwise. Lock and
-logout revoke only the token that made the call: a second valid token of that profile
-keeps passing the token check (its vault is closed) and can still list, create and
-download backups. The model treats such a token as live because that is what the
-product does, not because anyone ruled that it should; the question is raised in the
-AGU-SM-PROFILE pull request. And two transitions write two audit rows, not one (see
-`AUDIT`).
+Lock and logout end every session of the profile: a second valid token of the same
+profile is dead from then on, and stays dead after the next unlock (owner ruling
+2026-12-10, LOCK-REVOKE-ALL; `test_hc_smp_002` pins the same thing without Hypothesis).
+Restore closes the vault but ends no session.
+
+The model follows the product in one place a reader might expect otherwise: two
+transitions write two audit rows, not one (see `AUDIT`).
 
 Would NOT notice: patient rows leaking between vaults (the vaults hold schema only, so
 isolation is judged on bytes and on the plaintext master copy inside a backup); a route
@@ -287,6 +287,15 @@ class ProfileLifecycle(RuleBasedStateMachine):
         slot.live.remove(token)
         self.dead.append((token, slot.pid, slot.backups[-1] if slot.backups else "backup_none"))
 
+    def _end_sessions(self, slot: Slot) -> None:
+        """Lock and logout end every session of the profile, not only the caller's
+        (owner ruling 2026-12-10, LOCK-REVOKE-ALL)."""
+        if len(slot.live) > 1:
+            SEEN["sibling token ended"] += 1
+        for token in list(slot.live):
+            self._kill(slot, token)
+        slot.open = False
+
     def _pick(self, data, predicate) -> Slot:
         return data.draw(
             st.sampled_from([s for s in self.slots.values() if s is not None and predicate(s)])
@@ -385,8 +394,7 @@ class ProfileLifecycle(RuleBasedStateMachine):
         )
         self._check_audit("lock", slot.pid, new, gone)
         assert response.json()["is_locked"] is True
-        self._kill(slot, token)
-        slot.open = False
+        self._end_sessions(slot)
 
     def logout(self, data) -> None:
         slot = self._pick(data, lambda s: s.live)
@@ -398,8 +406,7 @@ class ProfileLifecycle(RuleBasedStateMachine):
             200,
         )
         self._check_audit("logout", slot.pid, new, gone)
-        self._kill(slot, token)
-        slot.open = False
+        self._end_sessions(slot)
 
     def reissue_recovery_code(self, data) -> None:
         slot = self._pick(data, lambda s: s.live)
@@ -696,6 +703,74 @@ def test_hc_smp_001_profile_lifecycle_isolation_state_machine():
     # The bounded run must have walked every transition and check, or it proved nothing
     # about the ones it missed. The run is derandomized, so a changed rule or Hypothesis
     # version can move it: raise max_examples then, never drop a name from this list.
-    for name in (*AUDIT, "delete", "delete beside a survivor with backups",
+    for name in (*AUDIT, "delete", "delete beside a survivor with backups", "sibling token ended",
                  "cross-profile path", "cross-profile backup", "dead token refused"):
         assert SEEN[name] > 0, f"the state machine never exercised: {name} ({dict(SEEN)})"
+
+
+
+SIBLING_ROUTES = (
+    ("GET", "/profiles/me"),
+    ("GET", "/backup/"),
+    ("POST", "/backup/"),
+    ("GET", "/backup/{backup_id}/download"),
+    ("GET", "/backup/schedule"),
+)
+
+
+@pytest.mark.parametrize("ending", ["lock", "logout"])
+def test_hc_smp_002_lock_and_logout_end_every_session_of_the_profile(ending):
+    """LOCK-REVOKE-ALL: after one token locks or logs out, a second valid token of the
+    same profile is refused too, the other profile's token is not, and a new unlock or
+    login works without reviving the old tokens.
+    Would NOT notice: tokens that outlive a restart of the process (one process here)."""
+    machine = ProfileLifecycle()
+    try:
+        machine.two_profiles()
+        client, a, b = machine.client, machine.slots["a"], machine.slots["b"]
+        first = a.live[0]
+
+        def login(slot: Slot) -> str:
+            response = client.post(
+                "/profiles/login", json={"profile_id": slot.pid, "password": PASSWORD}
+            )
+            assert response.status_code == 200, response.text
+            return response.json()["access_token"]
+
+        def statuses(token: str, slot: Slot) -> list[int]:
+            return [
+                client.request(
+                    method, path.format(backup_id=slot.backups[0]), headers=_auth(token)
+                ).status_code
+                for method, path in SIBLING_ROUTES
+            ]
+
+        sibling, bystander = login(a), login(b)
+        # Positive control: before the lock, both of A's tokens are accepted.
+        assert client.get("/profiles/me", headers=_auth(first)).status_code == 200
+        assert client.get("/profiles/me", headers=_auth(sibling)).status_code == 200
+        backups_before = _tree(machine.root / "backups")
+
+        path = f"/profiles/{a.pid}/lock" if ending == "lock" else "/profiles/logout"
+        assert client.post(path, headers=_auth(first)).status_code == 200
+
+        assert statuses(first, a) == [401] * 5
+        assert statuses(sibling, a) == [401] * 5, "a sibling token outlived the " + ending
+        assert _tree(machine.root / "backups") == backups_before, "a refused token made a backup"
+        # The other profile's session is untouched (its POST makes a backup: 201).
+        assert statuses(bystander, b) == [200, 200, 201, 200, 200]
+
+        unlocked = client.post(f"/profiles/{a.pid}/unlock", json={"password": PASSWORD})
+        assert unlocked.status_code == 200, unlocked.text
+        fresh = [unlocked.json()["access_token"], login(a)]
+        for token in fresh:
+            assert client.get("/profiles/me", headers=_auth(token)).status_code == 200
+        # A new session does not bring the ended ones back.
+        assert statuses(first, a) == [401] * 5
+        assert statuses(sibling, a) == [401] * 5
+        assert client.get("/profiles/me", headers=_auth(bystander)).status_code == 200
+    finally:
+        machine.teardown()
+        if _TEMPLATE:
+            shutil.rmtree(_TEMPLATE["dir"], ignore_errors=True)
+            _TEMPLATE.clear()

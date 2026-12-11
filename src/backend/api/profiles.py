@@ -31,6 +31,7 @@ from core.security import (
     seal_key_with_dpapi,
     unseal_key_with_dpapi,
     revoke_jwt_token,
+    end_profile_sessions,
     KeySealingError,
 )
 from core.rate_limiter import auth_rate_limiter, recovery_rate_limiter
@@ -581,6 +582,7 @@ async def logout(
     """
     if session.token_jti:
         revoke_jwt_token(session.token_jti, int(session.expires_at.timestamp()))
+    end_profile_sessions(session.profile_id)
 
     result = await db.execute(select(Profile).where(Profile.id == session.profile_id))
     profile = result.scalar_one_or_none()
@@ -1226,6 +1228,7 @@ async def lock_profile(
         # when the export purge or the close raised (the error still propagates).
         if session.token_jti:
             revoke_jwt_token(session.token_jti, int(session.expires_at.timestamp()))
+        end_profile_sessions(profile_id)
 
     logger.info(f"Profile locked: {profile_id}")
 

@@ -46,6 +46,9 @@ class TokenRevocationList:
         self._lock = threading.Lock()
         self._loaded = False
         self._revoked: dict[str, int] = {}
+        # profile id -> session generation (LOCK-REVOKE-ALL). A session token carries
+        # the generation it was minted under; lock and logout raise it.
+        self._generations: dict[str, int] = {}
 
     def _now_ts(self) -> int:
         return int(datetime.now(timezone.utc).timestamp())
@@ -67,6 +70,12 @@ class TokenRevocationList:
         if not isinstance(data, dict) or data.get("schema_version") != self._SCHEMA_VERSION:
             logger.warning(f"Token revocation list schema mismatch at {self._path}")
             return
+
+        generations = data.get("profile_generations", {})
+        if isinstance(generations, dict):
+            self._generations = {
+                k: v for k, v in generations.items() if isinstance(k, str) and isinstance(v, int)
+            }
 
         revoked = data.get("revoked", [])
         if not isinstance(revoked, list):
@@ -91,6 +100,7 @@ class TokenRevocationList:
         payload = {
             "schema_version": self._SCHEMA_VERSION,
             "revoked": [{"jti": jti, "exp": exp} for jti, exp in self._revoked.items()],
+            "profile_generations": self._generations,
         }
 
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -124,3 +134,18 @@ class TokenRevocationList:
             except Exception as e:
                 logger.warning(f"Failed to persist revoked token list at {self._path}: {e}")
 
+    def profile_generation(self, profile_id: str) -> int:
+        """Return the profile's current session generation (0 until its first lock or logout)."""
+        with self._lock:
+            self._load_if_needed()
+            return self._generations.get(profile_id, 0)
+
+    def end_profile_sessions(self, profile_id: str) -> None:
+        """Raise the profile's session generation: every token minted before now stops verifying."""
+        with self._lock:
+            self._load_if_needed()
+            self._generations[profile_id] = self._generations.get(profile_id, 0) + 1
+            try:
+                self._persist()
+            except OSError as e:
+                logger.warning(f"Failed to persist revoked token list at {self._path}: {e}")
