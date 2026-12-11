@@ -26,22 +26,12 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core.auth import Session
 from core.time import utcnow
 from modules.export import ExportModule
 from tests.test_export_redaction import (  # noqa: F401  (weasyprint_renders is a fixture)
     _install_capturing_weasyprint,
     weasyprint_renders,
 )
-
-
-def _make_session(profile_id: str = "test-profile") -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="Test Profile",
-        expires_at=utcnow() + timedelta(hours=1),
-        token_jti="jti-test",  # C-GC1: route_client's constant jti; any live login of the profile is served (EXPORT-LIVE-LOGIN)
-    )
 
 
 @pytest.fixture
@@ -259,12 +249,7 @@ class TestPacketRedaction:
 # Route level: POST /export/visit-prep + download flow
 # ---------------------------------------------------------------------------
 
-from api.export import (  # noqa: E402
-    VisitPrepRequest,
-    _packet_store,
-    download_visit_prep,
-    generate_visit_prep,
-)
+from api.export import _packet_store  # noqa: E402
 
 
 def _vault() -> AsyncMock:
@@ -297,27 +282,65 @@ def _patch_fetchers(monkeypatch, observations=None, meds=None, mentions=None,
     )
 
 
-class TestVisitPrepRoute:
-    @pytest.mark.asyncio
-    async def test_hc_pkt_009_confirm_required_400(self):
-        from fastapi import HTTPException
+def _generate(body: dict, profile_id: str = "test-profile", real_auth: bool = False):
+    """POST /export/visit-prep over HTTP (AGU-W1-VISIT-DOCS), so `RequireAuth`, body
+    validation and the response model run. The profile vault is the `_vault()` double."""
+    vault = _vault()
+    with route_client(
+        export_api.router, "/export", profile_id=profile_id, real_auth=real_auth
+    ) as client:
 
-        request = VisitPrepRequest(confirm=False)
-        with pytest.raises(HTTPException) as exc_info:
-            await generate_visit_prep(
-                request, _make_session(), AsyncMock(), AsyncMock()
-            )
-        assert exc_info.value.status_code == 400
+        async def _override_profile_db():
+            return vault
+
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        return client.post("/export/visit-prep", json=body)
+
+
+def _download(
+    packet_id: str,
+    fmt: str = "markdown",
+    profile_id: str = "test-profile",
+    real_auth: bool = False,
+):
+    """GET the packet download over HTTP with no vault session, so only the in-process
+    entry can answer (the direct calls these tests replaced passed no vault either)."""
+    with route_client(
+        export_api.router, "/export", profile_id=profile_id, real_auth=real_auth
+    ) as client:
+
+        async def _no_vault():
+            return None
+
+        client.app.dependency_overrides[get_profile_db_session] = _no_vault
+        return client.get(
+            f"/export/visit-prep/{packet_id}/download", params={"format": fmt}
+        )
+
+
+def _generated(body: dict) -> dict:
+    """The JSON of a successful generate; fails loudly on any other status."""
+    response = _generate(body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+class TestVisitPrepRoute:
+    def test_hc_pkt_009_confirm_required_400(self):
+        stored_before = set(_packet_store)
+
+        response = _generate({"confirm": False})
+        assert response.status_code == 400, response.text
+        assert "confirm=true" in response.json()["detail"]
 
         # Default (field omitted) is also rejected.
-        with pytest.raises(HTTPException) as exc_info:
-            await generate_visit_prep(
-                VisitPrepRequest(), _make_session(), AsyncMock(), AsyncMock()
-            )
-        assert exc_info.value.status_code == 400
+        response = _generate({})
+        assert response.status_code == 400, response.text
+        assert "confirm=true" in response.json()["detail"]
 
-    @pytest.mark.asyncio
-    async def test_hc_pkt_010_generate_returns_packet_and_audits(self, monkeypatch):
+        assert set(_packet_store) == stored_before, "a refused request stored a packet"
+
+    def test_hc_pkt_010_generate_returns_packet_and_audits(self, monkeypatch):
         _patch_fetchers(
             monkeypatch,
             observations=[_obs()],
@@ -329,62 +352,54 @@ class TestVisitPrepRoute:
         audit_mock = AsyncMock()
         monkeypatch.setattr("api.export.log_export_event", audit_mock)
 
-        request = VisitPrepRequest(
-            reason_for_visit="Annual check-in",
-            selected_doc_ids=[str(uuid.uuid4())],
-            confirm=True,
+        response = _generate(
+            {
+                "reason_for_visit": "Annual check-in",
+                "selected_doc_ids": [str(uuid.uuid4())],
+                "confirm": True,
+            }
         )
-        response = await generate_visit_prep(
-            request, _make_session(), _vault(), AsyncMock()
-        )
+        assert response.status_code == 200, response.text
+        body = response.json()
 
-        assert response.packet_id
-        assert "Annual check-in" in response.markdown
-        assert "Lisinopril" in response.markdown
-        assert "Current Medications" in response.section_titles
-        assert response.packet_id in _packet_store
+        assert body["packet_id"]
+        assert body["profile_id"] == "test-profile"
+        assert "Annual check-in" in body["markdown"]
+        assert "Lisinopril" in body["markdown"]
+        assert "Current Medications" in body["section_titles"]
+        assert body["packet_id"] in _packet_store
 
         audit_mock.assert_awaited_once()
         assert audit_mock.await_args.kwargs["export_type"] == "visit_prep"
         assert audit_mock.await_args.kwargs["profile_id"] == "test-profile"
 
-    @pytest.mark.asyncio
-    async def test_hc_pkt_011_include_flags_omit_sections(self, monkeypatch):
+    def test_hc_pkt_011_include_flags_omit_sections(self, monkeypatch):
         _patch_fetchers(monkeypatch, observations=[_obs()], meds=[_med()])
         monkeypatch.setattr("api.export.log_export_event", AsyncMock())
 
-        request = VisitPrepRequest(
-            include_medications=False,
-            include_visits=False,
-            include_tasks=False,
-            include_questions=False,
-            confirm=True,
+        body = _generated(
+            {
+                "include_medications": False,
+                "include_visits": False,
+                "include_tasks": False,
+                "include_questions": False,
+                "confirm": True,
+            }
         )
-        response = await generate_visit_prep(
-            request, _make_session(), _vault(), AsyncMock()
-        )
-        assert "Current Medications" not in response.section_titles
-        assert "Recent Abnormal Lab Results (verified)" in response.section_titles
+        assert "Current Medications" not in body["section_titles"]
+        assert "Recent Abnormal Lab Results (verified)" in body["section_titles"]
 
-    @pytest.mark.asyncio
-    async def test_hc_pkt_012_download_markdown_flow(self, monkeypatch):
+    def test_hc_pkt_012_download_markdown_flow(self, monkeypatch):
         _patch_fetchers(monkeypatch, observations=[_obs()])
         audit_mock = AsyncMock()
         monkeypatch.setattr("api.export.log_export_event", audit_mock)
 
-        response = await generate_visit_prep(
-            VisitPrepRequest(confirm=True), _make_session(), _vault(), AsyncMock()
-        )
+        packet_id = _generated({"confirm": True})["packet_id"]
 
-        download = await download_visit_prep(
-            packet_id=response.packet_id,
-            session=_make_session(),
-            format="markdown",
-            master_db=no_logout_cutoff(AsyncMock()),
-        )
-        assert download.media_type == "text/markdown"
-        body = bytes(download.body).decode("utf-8")
-        assert body.startswith("# Visit Prep Packet")
+        download = _download(packet_id, "markdown")
+        assert download.status_code == 200, download.text
+        assert download.headers["content-type"].split(";")[0] == "text/markdown"
+        assert download.text.startswith("# Visit Prep Packet")
         assert "attachment" in download.headers["Content-Disposition"]
 
         # Download is audited too.
@@ -394,58 +409,44 @@ class TestVisitPrepRoute:
         ]
         assert len(download_calls) == 1
 
-    @pytest.mark.asyncio
-    async def test_hc_pkt_013_download_html_reuses_summary_renderer(self, monkeypatch):
+    def test_hc_pkt_013_download_html_reuses_summary_renderer(self, monkeypatch):
         _patch_fetchers(monkeypatch, observations=[_obs()])
         monkeypatch.setattr("api.export.log_export_event", AsyncMock())
 
-        response = await generate_visit_prep(
-            VisitPrepRequest(confirm=True), _make_session(), _vault(), AsyncMock()
-        )
-        download = await download_visit_prep(
-            packet_id=response.packet_id,
-            session=_make_session(),
-            format="html",
-            master_db=no_logout_cutoff(AsyncMock()),
-        )
-        assert download.media_type == "text/html"
-        html = bytes(download.body).decode("utf-8")
-        assert "hemoglobin_a1c" in html
+        packet_id = _generated({"confirm": True})["packet_id"]
+        download = _download(packet_id, "html")
+        assert download.status_code == 200, download.text
+        assert download.headers["content-type"].split(";")[0] == "text/html"
+        assert "hemoglobin_a1c" in download.text
 
-    @pytest.mark.asyncio
-    async def test_hc_pkt_014_download_denied_for_other_profile(self, monkeypatch):
-        from fastapi import HTTPException
-
+    def test_hc_pkt_014_download_denied_for_other_profile(self, monkeypatch):
         _patch_fetchers(monkeypatch, observations=[_obs()])
-        monkeypatch.setattr("api.export.log_export_event", AsyncMock())
+        audit_mock = AsyncMock()
+        monkeypatch.setattr("api.export.log_export_event", audit_mock)
 
-        response = await generate_visit_prep(
-            VisitPrepRequest(confirm=True), _make_session(), _vault(), AsyncMock()
-        )
-        with pytest.raises(HTTPException) as exc_info:
-            await download_visit_prep(
-                packet_id=response.packet_id,
-                session=_make_session("another-profile"),
-                format="markdown",
-                master_db=no_logout_cutoff(AsyncMock()),
-            )
-        assert exc_info.value.status_code == 403
+        packet_id = _generated({"confirm": True})["packet_id"]
 
-    @pytest.mark.asyncio
-    async def test_hc_pkt_015_download_404_for_unknown_packet(self):
-        from fastapi import HTTPException
+        denied = _download(packet_id, "markdown", profile_id="another-profile")
+        assert denied.status_code == 403, denied.text
+        assert denied.json() == {"detail": "Access denied to this packet"}
+        assert "hemoglobin_a1c" not in denied.text
+        assert not [
+            c for c in audit_mock.await_args_list
+            if c.kwargs.get("export_type") == "visit_prep_download"
+        ], "a refused download was audited as served"
 
-        with pytest.raises(HTTPException) as exc_info:
-            await download_visit_prep(
-                packet_id=str(uuid.uuid4()),
-                session=_make_session(),
-                format="markdown",
-                master_db=no_logout_cutoff(AsyncMock()),
-            )
-        assert exc_info.value.status_code == 404
+        # Positive control: the same packet is served to its owner, so the 403 above is
+        # the ownership check and not a packet that nobody can download.
+        owner = _download(packet_id, "markdown")
+        assert owner.status_code == 200, owner.text
+        assert "hemoglobin_a1c" in owner.text
 
-    @pytest.mark.asyncio
-    async def test_hc_pkt_016_route_output_redacts_seeded_pii(self, monkeypatch):
+    def test_hc_pkt_015_download_404_for_unknown_packet(self):
+        response = _download(str(uuid.uuid4()), "markdown")
+        assert response.status_code == 404, response.text
+        assert response.json() == {"detail": "Visit-prep packet not found"}
+
+    def test_hc_pkt_016_route_output_redacts_seeded_pii(self, monkeypatch):
         """End-to-end through the route: PII in a task quote never reaches
         the downloadable artifact."""
         _patch_fetchers(
@@ -454,19 +455,34 @@ class TestVisitPrepRoute:
         )
         monkeypatch.setattr("api.export.log_export_event", AsyncMock())
 
-        response = await generate_visit_prep(
-            VisitPrepRequest(confirm=True), _make_session(), _vault(), AsyncMock()
-        )
-        download = await download_visit_prep(
-            packet_id=response.packet_id,
-            session=_make_session(),
-            format="markdown",
-            master_db=no_logout_cutoff(AsyncMock()),
-        )
-        body = bytes(download.body).decode("utf-8")
+        generated = _generated({"confirm": True})
+        # The generate response carries the packet text too: it is checked as well.
+        assert "555-123-4567" not in generated["markdown"]
+        assert "A12345" not in generated["markdown"]
+
+        download = _download(generated["packet_id"], "markdown")
+        assert download.status_code == 200, download.text
+        body = download.text
         assert "555-123-4567" not in body
         assert "A12345" not in body
         assert "[PHONE-REDACTED]" in body
+
+    def test_hc_pkt_027_visit_prep_routes_require_auth(self, monkeypatch):
+        """HC-PKT-027: with the real `require_auth` (no override) and no token, generate
+        and download both answer 401 and nothing is stored or served. A direct handler
+        call could not see a route that lost its auth dependency."""
+        _patch_fetchers(monkeypatch, observations=[_obs()])
+        monkeypatch.setattr("api.export.log_export_event", AsyncMock())
+        packet_id = _generated({"confirm": True})["packet_id"]  # a real, servable packet
+        stored_before = set(_packet_store)
+
+        refused = _generate({"confirm": True}, real_auth=True)
+        assert refused.status_code == 401, refused.text
+        assert set(_packet_store) == stored_before, "an unauthenticated request stored a packet"
+
+        refused = _download(packet_id, "markdown", real_auth=True)
+        assert refused.status_code == 401, refused.text
+        assert "Visit Prep Packet" not in refused.text
 
 
 # ---------------------------------------------------------------------------
@@ -479,8 +495,7 @@ class TestQuestionsSectionExclusion:
     include_labs=False) must not resurface as a question source — the
     Questions section may only draw on sections the user chose to include."""
 
-    @pytest.mark.asyncio
-    async def test_hc_pkt_017_excluded_tasks_do_not_leak_into_questions(
+    def test_hc_pkt_017_excluded_tasks_do_not_leak_into_questions(
         self, monkeypatch
     ):
         _patch_fetchers(
@@ -494,20 +509,14 @@ class TestQuestionsSectionExclusion:
         )
         monkeypatch.setattr("api.export.log_export_event", AsyncMock())
 
-        request = VisitPrepRequest(
-            include_tasks=False,
-            include_questions=True,
-            confirm=True,
+        body = _generated(
+            {"include_tasks": False, "include_questions": True, "confirm": True}
         )
-        response = await generate_visit_prep(
-            request, _make_session(), _vault(), AsyncMock()
-        )
-        assert "Questions for Your Provider" in response.section_titles
-        assert "Repeat CBC" not in response.markdown
-        assert "clarify" not in response.markdown.lower()
+        assert "Questions for Your Provider" in body["section_titles"]
+        assert "Repeat CBC" not in body["markdown"]
+        assert "clarify" not in body["markdown"].lower()
 
-    @pytest.mark.asyncio
-    async def test_hc_pkt_018_excluded_labs_do_not_leak_into_questions(
+    def test_hc_pkt_018_excluded_labs_do_not_leak_into_questions(
         self, monkeypatch
     ):
         _patch_fetchers(
@@ -516,24 +525,16 @@ class TestQuestionsSectionExclusion:
         )
         monkeypatch.setattr("api.export.log_export_event", AsyncMock())
 
-        request = VisitPrepRequest(
-            include_labs=False,
-            include_questions=True,
-            confirm=True,
+        body = _generated(
+            {"include_labs": False, "include_questions": True, "confirm": True}
         )
-        response = await generate_visit_prep(
-            request, _make_session(), _vault(), AsyncMock()
-        )
-        assert "Questions for Your Provider" in response.section_titles
-        assert "Recent Abnormal Lab Results" not in response.markdown
-        assert "hemoglobin_a1c" not in response.markdown
+        assert "Questions for Your Provider" in body["section_titles"]
+        assert "Recent Abnormal Lab Results" not in body["markdown"]
+        assert "hemoglobin_a1c" not in body["markdown"]
 
-    @pytest.mark.asyncio
-    async def test_hc_pkt_021_excluded_visits_do_not_feed_question_entities(
+    def test_hc_pkt_021_excluded_visits_do_not_feed_question_entities(
         self, monkeypatch
     ):
-        import api.export as export_api
-
         _patch_fetchers(
             monkeypatch,
             entities=[{
@@ -546,18 +547,11 @@ class TestQuestionsSectionExclusion:
         )
         monkeypatch.setattr("api.export.log_export_event", AsyncMock())
 
-        response = await generate_visit_prep(
-            VisitPrepRequest(
-                include_visits=False,
-                include_questions=True,
-                confirm=True,
-            ),
-            _make_session(),
-            _vault(),
-            AsyncMock(),
+        body = _generated(
+            {"include_visits": False, "include_questions": True, "confirm": True}
         )
 
-        assert "private visit order" not in response.markdown
+        assert "private visit order" not in body["markdown"]
         export_api._fetch_question_entity_dicts.assert_not_awaited()
 
 
@@ -708,7 +702,7 @@ class TestRealFetchers:
 import api.export as export_api  # noqa: E402
 from core.auth import get_profile_db_session  # noqa: E402
 from models import UserModelSettings  # noqa: E402
-from tests.support.routes import no_logout_cutoff, route_client  # noqa: E402
+from tests.support.routes import route_client  # noqa: E402
 
 TZ_FROZEN_UTC = datetime(2026, 1, 16, 1, 0)  # = Jan 15 17:00 America/Los_Angeles
 
