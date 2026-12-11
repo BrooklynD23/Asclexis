@@ -1,6 +1,6 @@
 # RSI run archive
 
-**Last Updated:** 2026-10-31
+**Last Updated:** 2026-12-09
 **Owner:** repository owner (the L0 session that runs rsi-loop adds its run folder)
 **Refresh Trigger:** each rsi-loop run on any machine, or a change to the rsi-log or session-log row format.
 
@@ -8,7 +8,7 @@ rsi-loop reads two logs that are git-ignored, so they stay on the machine that w
 - `.claude/logs/rsi/<date>.jsonl`, written by the `asclexis-rsi` mod when the session starts with `--plugin-dir .claude/mods/asclexis-rsi`;
 - `.claude/logs/session-log.jsonl`, written by `.claude/hooks/session_log.py`.
 
-This folder keeps a committed copy of them, so runs from different machines (the laptop and the RTX 3080 GPU box) can be combined later for the report on how RSI developed. Both logs hold metadata only: tool names, ok and exit codes, durations, error classes and file paths. They hold no command text, no output and no patient data. Scan for secrets before you commit a copy.
+The logs are no longer committed: this folder holds only the summary files. The raw logs of earlier runs are listed with sha256 in [the evidence manifest](../../archive/evidence-manifest.md) and kept off-repo (owner Q2 2026-12-09, DOCS-TRANSCRIPTS-OUT; docs_lint DOC-014 fails if a `.jsonl`, `.log` or `.gz` file, or any file over 200,000 bytes, lands under `docs/agentic/`). Runs from different machines (the laptop and the RTX 3080 GPU box) can still be combined later for the report on how RSI developed. Both logs hold metadata only: tool names, ok and exit codes, durations, error classes and file paths. They hold no command text, no output and no patient data. Scan for secrets before you archive a copy.
 
 ## Layout
 
@@ -16,8 +16,8 @@ One folder per machine and date: `<YYYY-MM-DD>-<machine>/`.
 
 | File | What it is |
 |---|---|
-| `rsi-log.jsonl` | Copy of `.claude/logs/rsi/<date>.jsonl` (rows per the rsi contract: `kind` tool or session) |
-| `session-log.jsonl` | **Windowed** copy of `.claude/logs/session-log.jsonl`: only the rows in the folder's window (see Windows below), not the cumulative file. Owner RSI-ARCHIVE-SIZE (`docs/capstone-report/owner-decisions-2026-09-27.md:404`); `2026-10-21-laptop` was trimmed to the rows since 2026-10-21T00:00Z, so every copy is now windowed |
+| `rsi-log.jsonl` | Not committed since 2026-12-09 (DOCS-TRANSCRIPTS-OUT); kept off-repo, hash in the evidence manifest. Was a copy of `.claude/logs/rsi/<date>.jsonl` (rows per the rsi contract: `kind` tool or session) |
+| `session-log.jsonl` | Not committed since 2026-12-09 (DOCS-TRANSCRIPTS-OUT); kept off-repo, hash in the evidence manifest. Was a **windowed** copy of `.claude/logs/session-log.jsonl`: only the rows in the folder's window (see Windows below), not the cumulative file. Owner RSI-ARCHIVE-SIZE (`docs/capstone-report/owner-decisions-2026-09-27.md:404`); `2026-10-21-laptop` was trimmed to the rows since 2026-10-21T00:00Z, so every copy is now windowed |
 | `summary.json` | The rsi-loop result for that run: clusters, candidates, metrics. Copy `.claude/logs/rsi/summary-<run_id>.json` when the run wrote one; otherwise copy the workflow result |
 | `summary-dry.json` | Only in `2026-10-24-gpubox`: the dry run's result object (`run_id` `2026-10-24-gpubox-dry`, `dry_run` true), with the workflow progress and prompt or result previews left out |
 
@@ -54,10 +54,11 @@ Exact cuts, in UTC. Each folder is cut once at archive time. The live session ke
 ## Adding a run (for example, from the GPU box)
 
 1. Start the session with `--plugin-dir .claude/mods/asclexis-rsi` and run `rsi-loop`.
-2. Make the folder: `mkdir -p docs/agentic/rsi-runs/$(date -u +%F)-gpubox`.
-3. Copy `.claude/logs/rsi/<date>.jsonl` to `rsi-log.jsonl`. For `session-log.jsonl`, copy only the rows whose `ts` falls in the folder's window (not the cumulative file; see Windows), and add the run's `summary.json`.
-4. Check for secrets: `grep -ciE 'token|secret|password|api[_-]?key|bearer' <folder>/*.jsonl <folder>/*.json` must print 0 for each file, except that a summary file may print 1 for the literal metric key `tokens_per_item`. To verify: `grep -oiE 'token[a-z_]*|secret|password|api[_-]?key|bearer' <file> | sort | uniq -c` must list only `tokens_per_item`, or nothing.
-5. Add a row to the Runs table, then commit in a docs PR.
+2. Make the folder: `mkdir -p docs/agentic/rsi-runs/$(date -u +%F)-gpubox`, and the off-repo twin `mkdir -p ~/hc-quiet-logs/agentic-transcripts-archive/docs/agentic/rsi-runs/$(date -u +%F)-gpubox`.
+3. Copy `.claude/logs/rsi/<date>.jsonl` to `rsi-log.jsonl` in the off-repo folder (`~/hc-quiet-logs/agentic-transcripts-archive/docs/agentic/rsi-runs/<folder>/`), not into the repo. For `session-log.jsonl`, copy only the rows whose `ts` falls in the folder's window (not the cumulative file; see Windows), also into the off-repo folder. Commit only the run's `summary.json` in the repo folder.
+4. Check for secrets on the off-repo copy and the summary: `grep -ciE 'token|secret|password|api[_-]?key|bearer' <off-repo folder>/*.jsonl <folder>/*.json` must print 0 for each file, except that a summary file may print 1 for the literal metric key `tokens_per_item`. To verify: `grep -oiE 'token[a-z_]*|secret|password|api[_-]?key|bearer' <file> | sort | uniq -c` must list only `tokens_per_item`, or nothing.
+5. Append the two raw files' path, bytes, lines and sha256 as rows to [the evidence manifest](../../archive/evidence-manifest.md) (`wc -c`, `wc -l`, `sha256sum`).
+6. Add a row to the Runs table, then commit in a docs PR.
 
 To combine the runs, deduplicate on `ts` + session id, because `session-log.jsonl` copies are cumulative per machine:
-`cat docs/agentic/rsi-runs/*/rsi-log.jsonl | sort -u > /tmp/rsi-all.jsonl`.
+`cat ~/hc-quiet-logs/agentic-transcripts-archive/docs/agentic/rsi-runs/*/rsi-log.jsonl | sort -u > /tmp/rsi-all.jsonl`.
