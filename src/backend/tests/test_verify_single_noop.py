@@ -24,6 +24,7 @@ from tests.support.master_db import audit_rows, make_master_db, seed_profile, us
 from tests.support.routes import route_client
 
 PROFILE = "profile-a"
+OTHER = "profile-b"
 AT = datetime(2026, 3, 1, 19, 45)
 VERIFIED_AT = datetime(2026, 3, 2, 8, 0)
 ORIGINAL = '{"value": 18.0}'
@@ -33,6 +34,7 @@ ORIGINAL = '{"value": 18.0}'
 def master(tmp_path):
     db = make_master_db(tmp_path)
     seed_profile(db, PROFILE, "Own")
+    seed_profile(db, OTHER, "Other")
     return db
 
 
@@ -49,16 +51,16 @@ async def profile_db():
         await engine.dispose()
 
 
-async def _seed(db: AsyncSession, *, verified: bool) -> tuple[str, str]:
+async def _seed(db: AsyncSession, *, verified: bool, owner: str = PROFILE) -> tuple[str, str]:
     """One hemoglobin row at version 3 that the user already edited once (18.0 -> 15.2)."""
     doc_id, obs_id = str(uuid.uuid4()), str(uuid.uuid4())
     db.add(Document(
-        id=doc_id, profile_id=PROFILE, path_hash="p" * 64, content_hash="c" * 64,
+        id=doc_id, profile_id=owner, path_hash="p" * 64, content_hash="c" * 64,
         doc_type="lab_report", status="verified" if verified else "parsed", imported_at=AT,
         verified_at=VERIFIED_AT if verified else None,
     ))
     db.add(Observation(
-        id=obs_id, profile_id=PROFILE, doc_id=doc_id, analyte_canonical="hemoglobin",
+        id=obs_id, profile_id=owner, doc_id=doc_id, analyte_canonical="hemoglobin",
         analyte_raw="Hemoglobin", value=15.2, unit="g/dL", ref_low=12.0, ref_high=16.0,
         flag=None, is_abnormal=False, user_verified=verified,
         verified_at=VERIFIED_AT if verified else None, version=3,
@@ -144,3 +146,21 @@ async def test_hc_vsn_003_edit_on_verified_row_still_verifies_and_audits(profile
     assert [r.event_type for r in rows] == ["observation.verify"]
     assert rows[0].entity_id == obs_id
     assert json.loads(rows[0].details_json) == {"changed_fields": ["value"]}
+
+
+@pytest.mark.asyncio
+async def test_hc_vsn_004_plain_verify_on_another_profiles_verified_row_is_refused(
+    profile_db, master
+):
+    """The no-op answers with the stored row, so it must sit behind the access check."""
+    doc_id, foreign = await _seed(profile_db, verified=True, owner=OTHER)
+    resp = _verify(profile_db, master, foreign, {})
+    assert resp.status_code == 403, resp.text
+    # Nothing of the row is in the answer: no id, value, analyte or unit.
+    assert resp.json() == {"detail": "Access denied to this observation"}
+
+    obs = await _obs(profile_db, foreign)
+    assert obs.version == 3
+    assert obs.user_verified is True and obs.verified_at == VERIFIED_AT
+    assert (await _doc(profile_db, doc_id)).verified_at == VERIFIED_AT
+    assert audit_rows(master) == []
