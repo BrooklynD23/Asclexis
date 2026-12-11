@@ -1,0 +1,23 @@
+{
+  "row_id": "AGU-VERIFY-BUNDLE",
+  "mode": "fixture",
+  "git_sha": "ef8245be",
+  "results": [
+    {
+      "name": "Patient: Zebediah Quockerwodger",
+      "status": "pass",
+      "duration_ms": 1200
+    },
+    {
+      "name": "DOB: 03/14/1961",
+      "status": "pass",
+      "duration_ms": 1201
+    }
+  ],
+  "counts": {
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0,
+    "total": 2
+  }
+}

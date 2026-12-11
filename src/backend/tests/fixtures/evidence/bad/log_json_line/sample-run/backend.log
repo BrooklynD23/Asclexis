@@ -1,0 +1,2 @@
+INFO GET /api/profile 200
+{"full_name": "Zebediah Quockerwodger", "ssn": "123-45-6789"}

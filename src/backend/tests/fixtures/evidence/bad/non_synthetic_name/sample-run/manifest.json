@@ -1,0 +1,24 @@
+{
+  "row_id": "AGU-VERIFY-BUNDLE",
+  "git_sha": "ef8245be",
+  "mode": "fixture",
+  "phi_gate": {
+    "pass": true,
+    "hits": []
+  },
+  "synthetic_profiles": [
+    "Playwright E2E Profile"
+  ],
+  "files": [
+    {
+      "path": "backend.log",
+      "size": 136,
+      "sha256": "72a4bc6d0499bc16e081da003bcd83001ce7bbc59288a7f8b85bad049d34dffb"
+    },
+    {
+      "path": "summary.json",
+      "size": 395,
+      "sha256": "2c29cbe0059cb272f99e0b99aa20f946a221a89665c83f909aaac3f6255854ce"
+    }
+  ]
+}
