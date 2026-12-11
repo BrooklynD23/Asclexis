@@ -27,15 +27,16 @@ mode off the interpretation routes serve unverified rows by design
 (SAFETY-MODE-VERIFIED, tests/test_safety_mode_verified.py); that mode is not driven here.
 
 What is faked, all below the routes: the stored file (`get_decrypted_document` hands
-back PDF bytes kept in memory), chunking and entity classification (no embedding model),
-and the RAG embedder and model runner (the prompt is captured, nothing is generated).
-The real ExtractModule parses the PDF; the real InterpretModule writes the cards.
+back PDF bytes kept in memory), entity classification, the embedding model (ingest and
+retrieval use a constant vector, so every stored chunk is a retrieval candidate) and the
+model runner (the prompt is captured, nothing is generated).
+The real ExtractModule parses the PDF; the real InterpretModule writes the cards; the
+real `_create_chunks_and_embeddings` chunks the extracted text and stores the rows.
 
-NOT covered: document chunks. Chunking is faked to zero chunks, so the prompt holds no
-document text at all, and this file says nothing about whether text from an unverified
-document can reach the legacy RAG prompt through retrieved chunks. Pending product row
-RAG-CHUNKS-VERIFIED (owner ruling 2026-12-10: chunks from verified documents only) owns
-that; whoever lands it adds real chunks here and extends the RAG invariant.
+Document chunks (RAG-CHUNKS-VERIFIED, owner answer RAG-CHUNKS-D4-Q 2026-12-10: chunks
+from verified documents only): each document's report text is in the vault as real
+chunks, and the RAG invariant checks that a report line reaches the prompt only while
+its document is verified. HC-SMV-003 drives the same check through POST /assistant/chat.
 
 A repeat plain Verify of an already verified row is modelled as the route behaves
 today: it is accepted and bumps the version. Owner answer VERIFY-NOOP covers Verify all
@@ -69,6 +70,7 @@ from hypothesis.stateful import (
 )
 from sqlalchemy import delete, select
 
+import api.assistant as assistant_api
 import api.documents as documents_api
 from api.assistant import router as assistant_router
 from api.interpretations import router as interpretations_router
@@ -76,7 +78,7 @@ from api.observations import router as observations_router
 from core.config import settings
 from core.profile_database import get_profile_db_manager
 from core.security import generate_encryption_key, seal_key_with_dpapi
-from models import Document, LabInterpretation, Observation
+from models import Chunk, Document, Embedding, LabInterpretation, Observation
 from modules.rag import RAGModule
 from tests.support.master_db import audit_rows, make_master_db, seed_profile, use_master
 from tests.support.minimal_pdf import minimal_pdf
@@ -109,8 +111,23 @@ REFUSAL = {"code": "observation_unverified", "message": "Verify this result firs
 LIFECYCLE_EVENTS = ("observation.verify", "observation.unverify", "document.verify", "document.parse")
 
 
+# The report lines that carry a value, as the chunks store them. The observation summary
+# never prints a line in this shape, so one of these in a prompt came from a chunk.
+REPORT_LINES = tuple(tuple(lines[1:]) for lines in PDF_LINES)
+
+
+class _StubIngestEmbedder:
+    """Stands in for EmbeddingsModule at ingest: no model, one constant vector."""
+
+    def embed_chunks(self, chunks: list) -> list[dict]:
+        return [{"model_name": "stub", "vector": [1.0, 0.0], "dimensions": 2} for _ in chunks]
+
+    def vector_to_blob(self, vector: list[float]) -> bytes:
+        return b"\x00"
+
+
 class _StubEmbedder:
-    """No model is loaded: retrieval over (absent) chunks needs only these three."""
+    """No model is loaded: retrieval over the stored chunks needs only these three."""
 
     config = SimpleNamespace(model_name="stub")
 
@@ -181,7 +198,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(
         documents_api, "get_decrypted_document", lambda _pid, doc_id: io.BytesIO(pdfs[doc_id])
     )
-    monkeypatch.setattr(documents_api, "_create_chunks_and_embeddings", AsyncMock(return_value=0))
+    monkeypatch.setattr(documents_api, "EmbeddingsModule", _StubIngestEmbedder)
     monkeypatch.setattr(documents_api, "_classify_and_extract_entities", AsyncMock())
 
     api = APIRouter()
@@ -224,6 +241,8 @@ class VerifyLifecycle(RuleBasedStateMachine):
         async with self.env.connection.get_session() as db:
             await db.execute(delete(LabInterpretation))
             await db.execute(delete(Observation))
+            await db.execute(delete(Embedding))
+            await db.execute(delete(Chunk))
             await db.execute(delete(Document))
             for d, doc_id in enumerate(self.doc_ids):
                 db.add(Document(
@@ -251,6 +270,13 @@ class VerifyLifecycle(RuleBasedStateMachine):
                     for row in rows
                 },
                 "cards": sorted(cards),
+                "chunk_text": {
+                    doc.id: "\n".join((await db.execute(
+                        select(Chunk.text).join(Embedding, Embedding.chunk_id == Chunk.id)
+                        .where(Chunk.doc_id == doc.id).order_by(Chunk.chunk_index)
+                    )).scalars().all())
+                    for doc in docs
+                },
             }
 
     async def _rag_prompts(self, analyte: str) -> list[str]:
@@ -391,7 +417,7 @@ class VerifyLifecycle(RuleBasedStateMachine):
     def check(self) -> None:
         """Every invariant, for the scripted walk (Hypothesis runs them itself)."""
         self.stored_rows_match_the_model()
-        self.unverified_values_stay_out_of_the_rag_observation_summary()
+        self.unverified_values_stay_out_of_the_rag_prompt()
         self.unverified_values_reach_no_interpretation()
 
     @invariant()
@@ -415,11 +441,15 @@ class VerifyLifecycle(RuleBasedStateMachine):
             children = [row["verified"] for row in stored["obs"].values() if row["doc"] == doc_id]
             assert status == ("verified" if all(children) else "parsed"), (doc_id, status, children)
         assert stored["cards"] == sorted(o.id for o in self.obs.values() if o.interpreted)
+        # The chunks are really in the vault, verified document or not: without them the
+        # chunk checks below could not fail.
+        for d, doc_id in enumerate(self.doc_ids):
+            for line in REPORT_LINES[d]:
+                assert line in stored["chunk_text"][doc_id], (line, stored["chunk_text"])
 
     @invariant()
-    def unverified_values_stay_out_of_the_rag_observation_summary(self):
-        # Observation summary block only: there are no chunks in this vault. Pending row
-        # RAG-CHUNKS-VERIFIED (chunks from verified documents only) extends this check.
+    def unverified_values_stay_out_of_the_rag_prompt(self):
+        # The observation summary block, and (RAG-CHUNKS-VERIFIED) the document chunks.
         for analyte in ANALYTES:
             rows = [self.obs[(d, analyte)] for d in (1, 0)]  # newest document first
             verified = [o.value for o in rows if o.verified]
@@ -437,6 +467,17 @@ class VerifyLifecycle(RuleBasedStateMachine):
                         f"unverified {analyte} value {o.value} reached the RAG prompt"
                     )
                     self.env.reached["rag_unverified_kept_out"] += 1
+            # Chunks inherit the parent document's status (D4, RAG-CHUNKS-D4-Q).
+            for d in range(2):
+                for line in REPORT_LINES[d]:
+                    if self.doc_status[d] == "verified":
+                        assert line in prompts[0], f"verified document {d} chunk missing: {line}"
+                        self.env.reached["rag_chunk_served"] += 1
+                    else:
+                        assert line not in prompts[0], (
+                            f"chunk text of unverified document {d} reached the RAG prompt: {line}"
+                        )
+                        self.env.reached["rag_chunk_kept_out"] += 1
 
     @invariant()
     def unverified_values_reach_no_interpretation(self):
@@ -459,7 +500,7 @@ MUST_REACH = (
     "verify", "reverify", "edit", "undo_refused", "document_dropped_to_parsed",
     "edit_survived_unverify", "verify_all", "verify_all_skipped_some",
     "reprocess_after_changes", "interpreted", "interpret_refused", "stored_card_refused",
-    "rag_no_verified_rows", "rag_unverified_kept_out",
+    "rag_no_verified_rows", "rag_unverified_kept_out", "rag_chunk_served", "rag_chunk_kept_out",
 )
 # The random walk is derandomized, so what it reaches is fixed for the pinned Hypothesis
 # (requirements.txt, 6.170.9). A Hypothesis bump may draw other paths and trip this list
@@ -470,6 +511,7 @@ RANDOM_WALK_MUST_REACH = (
     "verify", "reverify", "edit", "undo_refused", "document_dropped_to_parsed",
     "verify_all", "verify_all_skipped_some", "reprocess_after_changes", "interpreted",
     "interpret_refused", "rag_no_verified_rows", "rag_unverified_kept_out",
+    "rag_chunk_served", "rag_chunk_kept_out",
 )
 
 
@@ -523,3 +565,48 @@ def test_hc_smv_002_random_walk_keeps_every_invariant(env):
     finally:
         del VerifyLifecycle.env
     _assert_reached(env, RANDOM_WALK_MUST_REACH)
+
+
+def test_hc_smv_003_unverified_document_chunk_never_reaches_the_chat_prompt(env, monkeypatch):
+    """RAG-CHUNKS-VERIFIED over HTTP: POST /assistant/chat on the legacy path sends a
+    report line to the model only while that line's document is verified."""
+    runner = _CapturingRunner()
+    rag = RAGModule(enable_verification=False)
+    rag._embedder = _StubEmbedder()
+    monkeypatch.setattr(assistant_api, "is_agent_enabled", lambda _settings: False)
+    monkeypatch.setattr(assistant_api, "_rag_module", rag)
+    monkeypatch.setattr(assistant_api, "_strict_rag_module", rag)
+    monkeypatch.setattr(
+        "core.external_runner.get_runner_for_request", AsyncMock(return_value=runner)
+    )
+
+    def ask() -> str:
+        before = len(runner.prompts)
+        resp = env.client.post("/assistant/chat", json={
+            "question": "What does my report show for glucose?",
+            "selected_analytes": ["glucose"], "include_references": False,
+        })
+        assert resp.status_code == 200, resp.text
+        assert len(runner.prompts) == before + 1, resp.text
+        return runner.prompts[-1]
+
+    older, newer = REPORT_LINES[0][1], REPORT_LINES[1][1]
+    assert (older, newer) == ("Glucose: 91.5 mg/dL (70-100)", "Glucose: 97.5 mg/dL (70-100)")
+
+    VerifyLifecycle.env = env
+    try:
+        machine = VerifyLifecycle()
+        machine.verify_all(d=0)
+        prompt = ask()
+        assert older in prompt, "positive control: the verified document's chunk is missing"
+        assert "97.5" not in prompt, "a value from the unverified document reached the prompt"
+
+        machine.verify_all(d=1)
+        assert newer in ask(), "the same chunk must be served once its document is verified"
+
+        machine.unverify(d=1, analyte="hemoglobin")  # document 1 drops back to parsed
+        prompt = ask()
+        assert older in prompt
+        assert newer not in prompt, "chunk of a document that is no longer verified was served"
+    finally:
+        del VerifyLifecycle.env
