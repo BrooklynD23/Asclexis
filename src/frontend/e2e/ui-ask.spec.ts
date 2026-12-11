@@ -371,11 +371,38 @@ for (const [name, viewport] of [
     });
     const parked = await page.evaluate(() => window.scrollY);
     expect(parked, 'the window is parked below the top').toBeGreaterThan(0);
+    // Every scroll event of the page, the list's and the window's (scroll does not bubble, so it is caught on the
+    // way down): when the last one was, and each window position that was not the parked one.
+    await page.evaluate((at) => {
+      const w = window as unknown as { __askScroll: { last: number; moved: number[] } };
+      w.__askScroll = { last: performance.now(), moved: [] };
+      document.addEventListener(
+        'scroll',
+        () => {
+          w.__askScroll.last = performance.now();
+          if (window.scrollY !== at) w.__askScroll.moved.push(window.scrollY);
+        },
+        { capture: true, passive: true }
+      );
+    }, parked);
 
     for (let n = 1; n <= 6; n += 1) {
       await ask(page, `Question number ${n} about my cholesterol`, n);
-      // A smooth scrollIntoView takes about half a second to move the window, so wait it out.
-      await page.waitForTimeout(700);
+      // A smooth scrollIntoView takes about half a second to move the window. So wait until nothing on the page has
+      // scrolled for 700 ms, counted from the answer or from the last scroll event, whichever is later: a scroll
+      // still running starts the window again, and every position it passed through is in the list.
+      await page.evaluate(() => {
+        (window as unknown as { __askScroll: { last: number } }).__askScroll.last = performance.now();
+      });
+      await expect
+        .poll(() => page.evaluate(() => performance.now() - (window as unknown as { __askScroll: { last: number } }).__askScroll.last), {
+          message: `no scroll for 700 ms after send ${n}`,
+        })
+        .toBeGreaterThanOrEqual(700);
+      expect(
+        await page.evaluate(() => (window as unknown as { __askScroll: { moved: number[] } }).__askScroll.moved),
+        `window positions off the parked one after send ${n}`
+      ).toEqual([]);
       expect(await page.evaluate(() => window.scrollY), `window.scrollY after send ${n}`).toBe(parked);
     }
 
@@ -1037,15 +1064,21 @@ test('HC-UIASK-005: in a full list the new answer is still from its first frame'
   await openAsk(page);
   await fillConversation(page, 6);
   await page.evaluate(() => {
-    const w = window as unknown as { __askSamples: string[]; __askStop: () => void };
+    const w = window as unknown as { __askSamples: string[]; __askSampled: Promise<void> };
     w.__askSamples = [];
+    let sampled!: () => void;
+    w.__askSampled = new Promise<void>((resolve) => {
+      sampled = resolve;
+    });
     const count = () => document.querySelectorAll('[data-testid="chat-message"][data-role="assistant"]').length;
     const before = count();
-    let raf = 0;
+    // The sampler ends itself: it reads the new answer on every frame for 900 ms from the first frame that has it.
+    let first: number | null = null;
     const sample = () => {
       const messages = document.querySelectorAll('[data-testid="chat-message"][data-role="assistant"]');
       const fresh = messages.length > before ? messages[messages.length - 1] : null;
       if (fresh) {
+        first ??= performance.now();
         w.__askSamples.push(
           Array.from(fresh.querySelectorAll('[data-t0]'))
             .map((el) => {
@@ -1054,17 +1087,19 @@ test('HC-UIASK-005: in a full list the new answer is still from its first frame'
             })
             .join('\n')
         );
+        if (performance.now() - first >= 900) {
+          sampled();
+          return;
+        }
       }
-      raf = requestAnimationFrame(sample);
+      requestAnimationFrame(sample);
     };
-    raf = requestAnimationFrame(sample);
-    w.__askStop = () => cancelAnimationFrame(raf);
+    requestAnimationFrame(sample);
   });
   await ask(page, 'And one more question about my LDL?', 7);
-  await page.waitForTimeout(900);
-  const samples = await page.evaluate(() => {
-    const w = window as unknown as { __askSamples: string[]; __askStop: () => void };
-    w.__askStop();
+  const samples = await page.evaluate(async () => {
+    const w = window as unknown as { __askSamples: string[]; __askSampled: Promise<void> };
+    await w.__askSampled;
     return w.__askSamples;
   });
   expect(samples.length, 'the new answer was sampled').toBeGreaterThan(5);

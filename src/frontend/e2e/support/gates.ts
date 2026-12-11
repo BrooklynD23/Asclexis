@@ -51,6 +51,16 @@ const IDENTITY_TRANSFORM =
   /^(none|matrix\(\s*1,\s*0,\s*0,\s*1,\s*0,\s*0\s*\)|matrix3d\(\s*1,\s*0,\s*0,\s*0,\s*0,\s*1,\s*0,\s*0,\s*0,\s*0,\s*1,\s*0,\s*0,\s*0,\s*0,\s*1\s*\))$/;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A timing gate's own window: a fixed wall-clock wait that is part of what the gate measures (the time a sampler
+ * runs, or the stillness a probe needs before its trigger). It is not a wait for the page to get somewhere: for
+ * that, wait on the thing itself (a locator, a response, expect.poll). AGU-W5-E2E-B moved its callers' windows here
+ * unchanged in length.
+ */
+export async function gateWindow(page: Page, ms: number): Promise<void> {
+  await page.waitForTimeout(ms);
+}
 const round1 = (value: number) => Math.round(value * 10) / 10;
 
 // ---------------------------------------------------------------------------
