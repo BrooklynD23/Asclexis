@@ -510,11 +510,14 @@ MUST_REACH = (
 # with no product change: re-measure and edit the list then. The scripted walk above is
 # the guarantee that every named state is checked; this list only stops the random walk
 # from passing empty.
+# Re-measured 2026-12-11 after VERIFY-SINGLE-NOOP and RAG-CHUNKS-VERIFIED met in this file:
+# the walk now draws no repeat plain Verify ("reverify", still checked by the scripted
+# walk) and does reach "stored_card_refused".
 RANDOM_WALK_MUST_REACH = (
-    "verify", "reverify", "edit", "undo_refused", "document_dropped_to_parsed",
+    "verify", "edit", "undo_refused", "document_dropped_to_parsed",
     "verify_all", "verify_all_skipped_some", "reprocess_after_changes", "interpreted",
-    "interpret_refused", "rag_no_verified_rows", "rag_unverified_kept_out",
-    "rag_chunk_served", "rag_chunk_kept_out",
+    "interpret_refused", "stored_card_refused", "rag_no_verified_rows",
+    "rag_unverified_kept_out", "rag_chunk_served", "rag_chunk_kept_out",
 )
 
 
