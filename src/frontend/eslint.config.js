@@ -24,6 +24,19 @@ const RAW_BUTTON_SELECTOR = {
     'Fix: use Button or IconButton from components/ui and pass className as an override.',
 };
 
+// AGU-FE-TIMER-BAN (owner AGENTIC-UP-Q4): raw timers live in src/hooks only. Bare calls and member calls (window.,
+// globalThis., computed) are both caught.
+const RAW_TIMER_SELECTOR = {
+  selector:
+    "CallExpression[callee.type='Identifier'][callee.name=/^set(Timeout|Interval)$/], " +
+    "CallExpression[callee.type='MemberExpression'][callee.property.name=/^set(Timeout|Interval)$/], " +
+    "CallExpression[callee.type='MemberExpression'][callee.property.value=/^set(Timeout|Interval)$/]",
+  message:
+    'Raw setTimeout/setInterval in a component. Why banned: unmanaged timers leak after unmount, race React state and make tests wall-clock dependent. ' +
+    "Fix: use useTimeout, useIdlePrewarm or useFlag from src/hooks (import from '@/hooks/useTimeout' and so on). " +
+    "Moving focus after a dialog closes? Use the dialog's onCloseAutoFocus. Do not add an eslint-disable or a suppression.",
+};
+
 export default tseslint.config(
   { ignores: ['dist', 'node_modules', 'coverage'] },
   {
@@ -57,11 +70,17 @@ export default tseslint.config(
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/__tests__/**', 'src/**/*.test.{ts,tsx}'],
-    rules: { 'no-restricted-syntax': ['error', ...BANNED_CLASS_SELECTORS] },
+    rules: { 'no-restricted-syntax': ['error', ...BANNED_CLASS_SELECTORS, RAW_TIMER_SELECTOR] },
   },
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/components/ui/**', 'src/__tests__/**', 'src/**/*.test.{ts,tsx}'],
+    rules: { 'no-restricted-syntax': ['error', ...BANNED_CLASS_SELECTORS, RAW_BUTTON_SELECTOR, RAW_TIMER_SELECTOR] },
+  },
+  // AGU-FE-TIMER-BAN: src/hooks owns the raw timers, so it gets the block above without the timer selector.
+  {
+    files: ['src/hooks/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}'],
     rules: { 'no-restricted-syntax': ['error', ...BANNED_CLASS_SELECTORS, RAW_BUTTON_SELECTOR] },
   },
   // AGU-E2E-WAIT-BAN: no fixed sleeps in e2e code. Timing-gate settle windows live in e2e/support/gates.ts, the only exemption.
