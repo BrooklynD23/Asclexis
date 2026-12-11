@@ -1109,13 +1109,14 @@ test.describe('Inherited stillness and focus halves (L0 rulings #363, #364, #365
       reached = await target.evaluate((el) => el === document.activeElement);
     }
     expect(reached, 'Tab reaches the profile button').toBe(true);
-    await expect
-      .poll(() => target.evaluate((el) => getComputedStyle(el).boxShadow), {
-        message: 'a focus ring within 16 ms of Tab',
-        timeout: 16,
-        intervals: [4],
-      })
-      .not.toBe('none');
+    // Read in the page, so no round trip is timed: once straight after Tab and, only if there is no ring yet, once
+    // more at the next animation frame (at most one 16 ms frame later). No later reading can pass this.
+    const shadow = await target.evaluate((el) => {
+      const now = getComputedStyle(el).boxShadow;
+      if (now !== 'none') return now;
+      return new Promise<string>((resolve) => requestAnimationFrame(() => resolve(getComputedStyle(el).boxShadow)));
+    });
+    expect(shadow, 'a focus ring within one frame of Tab').not.toBe('none');
   });
 });
 
