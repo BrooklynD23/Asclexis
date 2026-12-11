@@ -718,59 +718,147 @@ SIBLING_ROUTES = (
 )
 
 
-@pytest.mark.parametrize("ending", ["lock", "logout"])
-def test_hc_smp_002_lock_and_logout_end_every_session_of_the_profile(ending):
-    """LOCK-REVOKE-ALL: after one token locks or logs out, a second valid token of the
-    same profile is refused too, the other profile's token is not, and a new unlock or
-    login works without reviving the old tokens.
-    Would NOT notice: tokens that outlive a restart of the process (one process here)."""
-    machine = ProfileLifecycle()
+@pytest.fixture
+def machine():
+    """One environment of the state machine, driven by hand."""
+    built = ProfileLifecycle()
     try:
-        machine.two_profiles()
-        client, a, b = machine.client, machine.slots["a"], machine.slots["b"]
-        first = a.live[0]
-
-        def login(slot: Slot) -> str:
-            response = client.post(
-                "/profiles/login", json={"profile_id": slot.pid, "password": PASSWORD}
-            )
-            assert response.status_code == 200, response.text
-            return response.json()["access_token"]
-
-        def statuses(token: str, slot: Slot) -> list[int]:
-            return [
-                client.request(
-                    method, path.format(backup_id=slot.backups[0]), headers=_auth(token)
-                ).status_code
-                for method, path in SIBLING_ROUTES
-            ]
-
-        sibling, bystander = login(a), login(b)
-        # Positive control: before the lock, both of A's tokens are accepted.
-        assert client.get("/profiles/me", headers=_auth(first)).status_code == 200
-        assert client.get("/profiles/me", headers=_auth(sibling)).status_code == 200
-        backups_before = _tree(machine.root / "backups")
-
-        path = f"/profiles/{a.pid}/lock" if ending == "lock" else "/profiles/logout"
-        assert client.post(path, headers=_auth(first)).status_code == 200
-
-        assert statuses(first, a) == [401] * 5
-        assert statuses(sibling, a) == [401] * 5, "a sibling token outlived the " + ending
-        assert _tree(machine.root / "backups") == backups_before, "a refused token made a backup"
-        # The other profile's session is untouched (its POST makes a backup: 201).
-        assert statuses(bystander, b) == [200, 200, 201, 200, 200]
-
-        unlocked = client.post(f"/profiles/{a.pid}/unlock", json={"password": PASSWORD})
-        assert unlocked.status_code == 200, unlocked.text
-        fresh = [unlocked.json()["access_token"], login(a)]
-        for token in fresh:
-            assert client.get("/profiles/me", headers=_auth(token)).status_code == 200
-        # A new session does not bring the ended ones back.
-        assert statuses(first, a) == [401] * 5
-        assert statuses(sibling, a) == [401] * 5
-        assert client.get("/profiles/me", headers=_auth(bystander)).status_code == 200
+        yield built
     finally:
-        machine.teardown()
+        built.teardown()
         if _TEMPLATE:
             shutil.rmtree(_TEMPLATE["dir"], ignore_errors=True)
             _TEMPLATE.clear()
+
+
+def _login(machine: ProfileLifecycle, slot: Slot) -> str:
+    response = machine.client.post(
+        "/profiles/login", json={"profile_id": slot.pid, "password": PASSWORD}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["access_token"]
+
+
+def _me(machine: ProfileLifecycle, token: str) -> int:
+    return machine.client.get("/profiles/me", headers=_auth(token)).status_code
+
+
+def _restart(machine: ProfileLifecycle) -> Path:
+    """A backend restart as the session store sees it: the in-memory list is gone and
+    the next request reads the file again. Returns the file's path."""
+    path = machine.root / ".jwt_revoked_tokens.json"
+    core_security._jwt_revocation_list = TokenRevocationList(path)  # the machine's patch restores it
+    return path
+
+
+def _damage(path: Path, how: str) -> None:
+    if how == "deleted":
+        path.unlink()
+    elif how == "corrupt":
+        path.write_text("{ not json", encoding="utf-8")
+    else:
+        path.write_text(json.dumps({"schema_version": 99}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("ending", ["lock", "logout"])
+def test_hc_smp_002_lock_and_logout_end_every_session_of_the_profile(machine, ending):
+    """LOCK-REVOKE-ALL: after one token locks or logs out, a second valid token of the
+    same profile is refused too, the other profile's token is not, and a new unlock or
+    login works without reviving the old tokens.
+    Would NOT notice: what a restart does to those tokens (HC-SMP-003 and 004 cover it)."""
+    machine.two_profiles()
+    client, a, b = machine.client, machine.slots["a"], machine.slots["b"]
+    first = a.live[0]
+
+    def statuses(token: str, slot: Slot) -> list[int]:
+        return [
+            client.request(
+                method, path.format(backup_id=slot.backups[0]), headers=_auth(token)
+            ).status_code
+            for method, path in SIBLING_ROUTES
+        ]
+
+    sibling, bystander = _login(machine, a), _login(machine, b)
+    # Positive control: before the lock, both of A's tokens are accepted.
+    assert (_me(machine, first), _me(machine, sibling)) == (200, 200)
+    backups_before = _tree(machine.root / "backups")
+
+    path = f"/profiles/{a.pid}/lock" if ending == "lock" else "/profiles/logout"
+    assert client.post(path, headers=_auth(first)).status_code == 200
+
+    assert statuses(first, a) == [401] * 5
+    assert statuses(sibling, a) == [401] * 5, "a sibling token outlived the " + ending
+    assert _tree(machine.root / "backups") == backups_before, "a refused token made a backup"
+    # The other profile's session is untouched (its POST makes a backup: 201).
+    assert statuses(bystander, b) == [200, 200, 201, 200, 200]
+
+    unlocked = client.post(f"/profiles/{a.pid}/unlock", json={"password": PASSWORD})
+    assert unlocked.status_code == 200, unlocked.text
+    for token in (unlocked.json()["access_token"], _login(machine, a)):
+        assert _me(machine, token) == 200
+    # A new session does not bring the ended ones back.
+    assert statuses(first, a) == [401] * 5
+    assert statuses(sibling, a) == [401] * 5
+    assert _me(machine, bystander) == 200
+
+
+@pytest.mark.parametrize("how", ["deleted", "corrupt", "schema mismatch"])
+def test_hc_smp_003_lost_session_file_refuses_every_earlier_token(machine, how):
+    """LOCK-REVOKE-ALL fail-closed: if the session file is lost, unreadable or not ours
+    when the backend starts, every token minted before that is refused, and a new login
+    works. Without this a token ended by a lock came back to life until it expired.
+    Would NOT notice: a file replaced by an older but valid copy of itself."""
+    machine.two_profiles()
+    a, b = machine.slots["a"], machine.slots["b"]
+    caller, sibling, bystander = _login(machine, a), _login(machine, a), _login(machine, b)
+    assert machine.client.post(f"/profiles/{a.pid}/lock", headers=_auth(caller)).status_code == 200
+    assert (_me(machine, sibling), _me(machine, bystander)) == (401, 200)
+
+    _damage(_restart(machine), how)
+
+    assert _me(machine, sibling) == 401, f"a locked-out token came back after the file was {how}"
+    assert _me(machine, caller) == 401
+    # The cost of failing closed: the other profile signs in again too.
+    assert _me(machine, bystander) == 401
+    for slot in (a, b):
+        assert _me(machine, _login(machine, slot)) == 200
+    # The new state is on disk: one more restart keeps the new sessions and the refusals.
+    fresh = _login(machine, a)
+    _restart(machine)
+    assert (_me(machine, fresh), _me(machine, sibling)) == (200, 401)
+
+
+def test_hc_smp_004_failed_save_of_a_lock_cannot_revive_tokens_after_restart(machine):
+    """If the lock's write to the session file fails, the file must not survive as a
+    valid older copy: after a restart the tokens the lock ended are still refused.
+    Would NOT notice: a disk where neither the write nor the delete of the file works."""
+    machine.two_profiles()
+    a = machine.slots["a"]
+    caller, sibling = _login(machine, a), _login(machine, a)
+
+    with mock.patch.object(Path, "replace", side_effect=OSError("sharing violation")):
+        locked = machine.client.post(f"/profiles/{a.pid}/lock", headers=_auth(caller))
+    assert locked.status_code == 200, locked.text
+    assert (_me(machine, caller), _me(machine, sibling)) == (401, 401)  # same process
+
+    _restart(machine)
+
+    assert _me(machine, sibling) == 401, "a failed save let a locked-out token back in"
+    assert _me(machine, caller) == 401
+    assert _me(machine, _login(machine, a)) == 200
+
+
+def test_hc_smp_005_fresh_install_can_sign_in(machine):
+    """No session file yet is the normal first run, not a failure: create and login work,
+    and the tokens survive a restart."""
+    path = machine.root / ".jwt_revoked_tokens.json"
+    assert not path.exists()
+    created = machine.client.post(
+        "/profiles/", json={"display_name": "SM First Run", "password": PASSWORD}
+    )
+    assert created.status_code == 201, created.text
+    slot = Slot(pid=created.json()["profile_id"], name="SM First Run")
+    tokens = [created.json()["access_token"], _login(machine, slot)]
+    assert [_me(machine, t) for t in tokens] == [200, 200]
+    _restart(machine)
+    assert [_me(machine, t) for t in tokens] == [200, 200]

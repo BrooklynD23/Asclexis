@@ -194,8 +194,9 @@ async def get_current_session(
     if not profile_id:
         return None
 
-    # LOCK-REVOKE-ALL: a lock or logout ended every session minted before it.
-    if payload.get("gen", 0) != profile_session_generation(profile_id):
+    # LOCK-REVOKE-ALL: a lock or logout ended every session minted before it, and so
+    # did the loss of the session file (a token with no `gen` predates both).
+    if payload.get("gen") != profile_session_generation(profile_id):
         return None
 
     # Verify profile still exists

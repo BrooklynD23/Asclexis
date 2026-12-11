@@ -84,10 +84,10 @@ def end_profile_sessions(profile_id: str) -> None:
     _get_jwt_revocation_list().end_profile_sessions(profile_id)
 
 
-def profile_session_generation(profile_id: str) -> int:
-    """The generation a session token of this profile must carry to be accepted."""
+def profile_session_generation(profile_id: str) -> str:
+    """The `gen` claim a session token of this profile must carry to be accepted."""
     if not settings.jwt_revocation_enabled:
-        return 0
+        return ""
     return _get_jwt_revocation_list().profile_generation(profile_id)
 
 
