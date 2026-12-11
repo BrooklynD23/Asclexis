@@ -80,3 +80,20 @@ Owner instruction AUTO-MERGE-1208 (2026-12-08, verbatim in [owner-decisions](../
 - It changes the merge gate: the merge queue script itself, `scripts/pr_licence_gate.py`, `scripts/queue_drift.py`, `scripts/change_scope.py`, the CI gate scripts (`scripts/security_gate.py`, `scripts/agent_eval_gate.py`, `scripts/legacy_eval_gate.py`, `scripts/run-backend-tests.sh`, `scripts/docs_lint.py`, `scripts/generate_docs_index.py`, `scripts/feature_list_lint.py`, `scripts/repo_hygiene_check.py`, `scripts/time_source_lint.py`, `scripts/harness_drift_check.py`, `src/frontend/scripts/check-bundle.mjs`), anything under `.github/workflows/`, or anything under `.claude/` (workflows, hooks, settings, mods, skills and agent definitions alike; no exemption).
 
 Each refusal prints a reason code and one line saying what the agent or L0 should do next. Any error, missing field or unreadable `gh` output is a refusal, never a merge. The auto-mode classifier is never worked around: if it refuses the script's launch, L0 gives the owner one `!` line.
+
+## Weekly Windows checks
+
+Owner answer WIN-CHECK-WEEKLY (2026-12-09, "Weekly (Recommended)"): once a week, one branch and one checklist script cover every pending owner Windows check. L0 runs the batch on Mondays when any row is waiting on a Windows check.
+
+L0, on WSL, from the repository (each PR with the full head SHA it was reviewed at, in merge order; a stacked PR after the PR it stacks on):
+
+    scripts/win_check_batch.sh <yyyy-ww> <pr>:<head-sha> [<pr>:<head-sha> ...]
+
+It builds `wincheck/<yyyy-ww>` from `origin/main` in a throwaway worktree, merges each head with `--no-ff`, pushes the branch and prints the checklist to stdout (no repo file). It refuses a PR that is not open, whose head moved since the pinned SHA, or that changes `.github/workflows/`, and a week whose branch already exists. On the first conflict it stops with `CONFLICT PR #<n>`, resolves nothing and pushes nothing.
+
+The owner, on Windows, from the run folder (dry run first):
+
+    powershell -ExecutionPolicy Bypass -File scripts\win_check_batch.ps1 -Week <yyyy-ww> -Rows <row id>,<row id> -WhatIf
+    powershell -ExecutionPolicy Bypass -File scripts\win_check_batch.ps1 -Week <yyyy-ww> -Rows <row id>,<row id>
+
+It checks the branch out in a separate folder (default `%USERPROFILE%\asclexis-wincheck\<yyyy-ww>`, never the run folder or the asclexis-316 folder), starts that checkout's `dev.ps1` once in its own window, prints each row's owner-gates cell as numbered prompts, records PASS, FAIL or SKIP with a one-line note per step, and writes `windows-check-<yyyy-ww>.md` beside the script for L0. The script itself deletes nothing and stops no process. `dev.ps1` does: it frees ports 8000 and 3000 by force-killing whatever listens there. So the script refuses, with nothing started, when anything listens on 8000 or 3000 (checked at the start and again right before `dev.ps1` is started); the owner closes every running Asclexis first and starts no other copy until the check window is closed, because `dev.ps1` reads the ports only after its install steps and the script cannot see an app started in between. A PR that fails its step leaves the batch and goes back to its row. The batch branch is for checking only: it is never merged, and each PR still merges on its own gates.
