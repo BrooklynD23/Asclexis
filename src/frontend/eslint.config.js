@@ -43,8 +43,11 @@ export default tseslint.config(
         'error',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
+      // AGU-FE-ANY-DEPS (owner AGENTIC-UP-Q4): both are errors. react-hooks' recommended set has exhaustive-deps at
+      // warn, so the override sits after the spread. useEffect is not banned.
+      '@typescript-eslint/no-explicit-any': 'error',
+      'react-hooks/exhaustive-deps': 'error',
       // Relax some rules for rapid development
-      '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-empty-function': 'off',
     },
   },
