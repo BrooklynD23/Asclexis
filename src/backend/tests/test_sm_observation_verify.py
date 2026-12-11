@@ -12,7 +12,8 @@ a real file, read back on a separate connection, so only committed audit rows co
 
 After every step the stored rows are compared with a plain-Python model:
 
-- the version goes up by exactly one per accepted change and never on a refused undo;
+- the version goes up by exactly one per accepted change and never on a refused undo
+  or on a repeat plain Verify of an already verified row;
 - a verified document drops to parsed when a child is unverified, and is verified
   only while every child is;
 - an unverified value never reaches the observation summary block of the legacy RAG
@@ -37,11 +38,10 @@ document can reach the legacy RAG prompt through retrieved chunks. Pending produ
 RAG-CHUNKS-VERIFIED (owner ruling 2026-12-10: chunks from verified documents only) owns
 that; whoever lands it adds real chunks here and extends the RAG invariant.
 
-A repeat plain Verify of an already verified row is modelled as the route behaves
-today: it is accepted and bumps the version. Owner answer VERIFY-NOOP covers Verify all
-and Undo only. Pending product row VERIFY-SINGLE-NOOP (owner ruling 2026-12-10: a single
-Verify with no edit on an already verified row is a no-op) changes that; the model is
-pinned to today's behaviour until that row lands.
+A repeat plain Verify of an already verified row is a no-op (VERIFY-SINGLE-NOOP, owner
+ruling 2026-12-10, matching VERIFY-NOOP for Verify all and Undo): it answers 200 and the
+model moves nothing, so the stored-rows invariant shows no version bump and
+`_expect_audit` shows no audit row. A Verify that sends an edit is still a change.
 """
 
 from __future__ import annotations
@@ -297,11 +297,14 @@ class VerifyLifecycle(RuleBasedStateMachine):
         self._expect_audit([("document.parse", doc_id)] * 2)
 
     def _verify(self, d: int, analyte: str, body: dict) -> None:
-        # Pending row VERIFY-SINGLE-NOOP: an empty-body repeat on a verified row becomes a
-        # no-op (no bump, no audit row). Update this model when that row lands.
         o = self.obs[(d, analyte)]
         resp = self.env.client.post(f"/observations/{o.id}/verify", json=body)
         assert resp.status_code == 200, resp.text
+        if o.verified and not body:
+            # VERIFY-SINGLE-NOOP: nothing moves, and the invariant below shows it.
+            assert resp.json()["user_verified"] is True
+            self._expect_audit([])
+            return
         if o.original is None:
             o.original = o.value
         if "value" in body:
