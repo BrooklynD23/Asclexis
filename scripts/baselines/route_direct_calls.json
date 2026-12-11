@@ -4,7 +4,6 @@
   "test_backup_api.py": {"direct_calls": 0, "raises_http_exception": 2},
   "test_chat_sessions.py": {"direct_calls": 1, "raises_http_exception": 0},
   "test_document_category_api.py": {"direct_calls": 8, "raises_http_exception": 5},
-  "test_documents_api.py": {"direct_calls": 13, "raises_http_exception": 0},
   "test_export_questions.py": {"direct_calls": 1, "raises_http_exception": 0},
   "test_fhir_export.py": {"direct_calls": 6, "raises_http_exception": 3},
   "test_highlights.py": {"direct_calls": 8, "raises_http_exception": 2},
@@ -18,6 +17,5 @@
   "test_search.py": {"direct_calls": 4, "raises_http_exception": 2},
   "test_source_spans.py": {"direct_calls": 4, "raises_http_exception": 2},
   "test_structured_import.py": {"direct_calls": 10, "raises_http_exception": 3},
-  "test_unit_conversion.py": {"direct_calls": 7, "raises_http_exception": 0},
-  "test_visit_prep_packet.py": {"direct_calls": 16, "raises_http_exception": 4}
+  "test_unit_conversion.py": {"direct_calls": 7, "raises_http_exception": 0}
 }
