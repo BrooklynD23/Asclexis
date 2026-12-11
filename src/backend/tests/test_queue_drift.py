@@ -12,6 +12,7 @@ HC-QDR-009  anything else falls back to blocked
 HC-QDR-010  compare reports missing, extra and bucket changes
 HC-QDR-011  main exits 0 with no drift and 1 with drift
 HC-QDR-012  the queue path is required: no path is a usage error (2)
+HC-QDR-013  several queue paths: rows from every file, each with its own section; a shared id is a duplicate
 """
 
 from __future__ import annotations
@@ -164,3 +165,37 @@ def test_hc_qdr_011_main_exit_codes(tmp_path, monkeypatch, capsys):
     code, out = _run_main(tmp_path, monkeypatch, capsys, same + [{"i": "Z", "b": "done"}])
     assert code == 1
     assert "only in artifact: ['Z']" in out
+
+
+def test_hc_qdr_013_several_queue_paths(tmp_path, monkeypatch, capsys):
+    texts = {
+        "q.md": "## Live\n\n| ID | Status |\n|---|---|\n| A | ready |\n| B | done |\n",
+        "arch.md": "## Old\n\n| ID | Kind | Status |\n|---|---|---|\n| C | DOCS | done |\n| B | DOCS | done |\n",
+    }
+    seen = []
+
+    def fake_read(ref, path):
+        seen.append((ref, path))
+        return texts[path]
+
+    html = tmp_path / "dash.html"
+    arts = [{"i": "A", "b": "ready"}, {"i": "B", "b": "done"}, {"i": "C", "b": "done"}]
+    html.write_text("<script>\nconst DATA=" + json.dumps({"rows": arts}) + ";\n</script>\n")
+    monkeypatch.setattr(qd, "read_queue", fake_read)
+    out_json = tmp_path / "o.json"
+    code = qd.main([str(html), "origin/main", "q.md", "arch.md", "--no-prs", "--json", str(out_json)])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert seen == [("origin/main", "q.md"), ("origin/main", "arch.md")]
+    assert "4 rows (3 ids)" in out
+    assert "duplicate ids in queue: ['B']" in out
+    rows = json.loads(out_json.read_text())
+    assert [(r["i"], r["s"]) for r in rows] == [("A", "Live"), ("B", "Live"), ("C", "Old"), ("B", "Old")]
+    assert rows[2]["k"] == "DOCS"  # the second file's own header row is used
+
+    # a row only in the second file is drift when the artifact lacks it
+    html.write_text("<script>\nconst DATA=" + json.dumps({"rows": arts[:2]}) + ";\n</script>\n")
+    assert qd.main([str(html), "origin/main", "q.md", "arch.md", "--no-prs"]) == 1
+    assert "missing from artifact: ['C']" in capsys.readouterr().out
+    # one path still works, and a flag is never taken for a path
+    assert qd.main([str(html), "origin/main", "q.md", "--no-prs"]) == 0
