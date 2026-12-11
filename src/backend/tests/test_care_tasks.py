@@ -12,7 +12,7 @@ from __future__ import annotations
 import itertools
 import sys
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -20,7 +20,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core.auth import Session
 from core.time import utcnow
 from models.care_plan_task import CarePlanTask
 from models.document_category import DocumentEntity
@@ -30,14 +29,6 @@ from tests.support.migrations import PROFILE_HEAD
 # ---------------------------------------------------------------------------
 # Shared helpers (mock-session style matches tests/test_source_spans.py)
 # ---------------------------------------------------------------------------
-
-
-def _make_session(profile_id: str = "test-profile") -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="Test Profile",
-        expires_at=utcnow() + timedelta(hours=1),
-    )
 
 
 def _make_document(
@@ -319,16 +310,24 @@ class TestDueDateRules:
 # API endpoints (mock-session style matches tests/test_document_category_api.py)
 # ---------------------------------------------------------------------------
 
-from api.care_tasks import (  # noqa: E402
-    AcceptTaskRequest,
-    CarePlanTaskResponse,
-    CareTaskUpdateRequest,
-    TaskCandidateResponse,
-    accept_care_task,
-    get_care_task_candidates,
-    list_care_tasks,
-    update_care_task,
-)
+from contextlib import contextmanager  # noqa: E402
+
+from api.care_tasks import router as care_tasks_router  # noqa: E402
+from core.auth import get_profile_db_session  # noqa: E402
+from tests.support.routes import route_client  # noqa: E402
+
+
+@contextmanager
+def _care_client(profile_db, master_db=None, profile_id: str = "test-profile"):
+    """The care-tasks router over HTTP as `profile_id`, with `profile_db` as its vault session."""
+    with route_client(
+        care_tasks_router, "/care-tasks", profile_id=profile_id, master_db=master_db
+    ) as client:
+        async def _pdb():
+            return profile_db
+
+        client.app.dependency_overrides[get_profile_db_session] = _pdb
+        yield client
 
 
 class _ScalarResult:
@@ -373,40 +372,47 @@ def _sequential_db(results: list[_ScalarResult]) -> AsyncMock:
 
     db = AsyncMock()
     db.execute = mock_execute
+    db.add = MagicMock()
     return db
 
 
 class TestListCareTasks:
-    @pytest.mark.asyncio
-    async def test_hc_task_011_list_returns_tasks_and_audits(self, monkeypatch):
+    def test_hc_task_011_list_returns_tasks_and_audits(self, monkeypatch):
         task = _make_task()
         profile_db = _sequential_db([_ScalarResult(all_items=[task])])
         master_db = AsyncMock()
         audit_mock = AsyncMock()
         monkeypatch.setattr("api.care_tasks.log_care_task_event", audit_mock)
 
-        result = await list_care_tasks(_make_session(), None, profile_db, master_db)
+        with _care_client(profile_db, master_db) as client:
+            response = client.get("/care-tasks/")
 
+        assert response.status_code == 200, response.text
+        result = response.json()
         assert len(result) == 1
-        assert isinstance(result[0], CarePlanTaskResponse)
-        assert result[0].title == "Repeat CBC"
-        assert result[0].status == "open"
+        assert result[0]["id"] == task.id
+        assert result[0]["title"] == "Repeat CBC"
+        assert result[0]["status"] == "open"
         audit_mock.assert_awaited_once()
         assert audit_mock.await_args.kwargs["profile_id"] == "test-profile"
         master_db.commit.assert_awaited()
 
-    @pytest.mark.asyncio
-    async def test_hc_task_012_list_rejects_invalid_status_filter(self):
-        from fastapi import HTTPException
+    def test_hc_task_012_list_rejects_invalid_status_filter(self, monkeypatch):
+        audit_mock = AsyncMock()
+        monkeypatch.setattr("api.care_tasks.log_care_task_event", audit_mock)
+        profile_db = AsyncMock()
 
-        with pytest.raises(HTTPException) as exc_info:
-            await list_care_tasks(_make_session(), "bogus", AsyncMock(), AsyncMock())
-        assert exc_info.value.status_code == 400
+        with _care_client(profile_db) as client:
+            response = client.get("/care-tasks/", params={"status": "bogus"})
+
+        assert response.status_code == 400, response.text
+        assert response.json()["detail"] == "Invalid status filter"
+        profile_db.execute.assert_not_called()
+        audit_mock.assert_not_awaited()
 
 
 class TestCandidatesEndpoint:
-    @pytest.mark.asyncio
-    async def test_hc_task_013_excludes_linked_and_rejected_entities(self, monkeypatch):
+    def test_hc_task_013_excludes_linked_and_rejected_entities(self, monkeypatch):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         fresh = _make_entity(doc_id, entity_value="follow-up in 4 weeks")
@@ -424,30 +430,44 @@ class TestCandidatesEndpoint:
             _ScalarResult(all_items=[fresh, linked, rejected]),
             _ScalarResult(all_items=[linked_task]),
         ])
-        master_db = AsyncMock()
         monkeypatch.setattr("api.care_tasks.log_care_task_event", AsyncMock())
 
-        result = await get_care_task_candidates(
-            _make_session(), doc_id, profile_db, master_db
-        )
+        with _care_client(profile_db) as client:
+            response = client.get("/care-tasks/candidates", params={"doc_id": doc_id})
 
+        assert response.status_code == 200, response.text
+        result = response.json()
         assert len(result) == 1
-        assert isinstance(result[0], TaskCandidateResponse)
-        assert result[0].source_entity_id == fresh.id
+        assert result[0]["source_entity_id"] == fresh.id
+        assert result[0]["source_document_id"] == doc_id
+        assert result[0]["source_quote"] == "follow-up in 4 weeks"
 
-    @pytest.mark.asyncio
-    async def test_hc_task_014_candidates_403_when_wrong_profile(self):
-        from fastapi import HTTPException
-
+    def test_hc_task_014_candidates_403_when_wrong_profile(self, monkeypatch):
+        """The other profile's document answers 403, and none of its text reaches the
+        caller: the mock vault would serve the entity if the access check were skipped."""
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id, profile_id="other-profile")
-        profile_db = _sequential_db([_ScalarResult(one=doc)])
+        private = _make_entity(
+            doc_id,
+            entity_value="other-profile-private-follow-up in 4 weeks",
+            quote="other-profile-private-follow-up in 4 weeks",
+        )
+        profile_db = _sequential_db([
+            _ScalarResult(one=doc),
+            _ScalarResult(all_items=[private]),
+            _ScalarResult(all_items=[]),
+        ])
+        audit_mock = AsyncMock()
+        monkeypatch.setattr("api.care_tasks.log_care_task_event", audit_mock)
 
-        with pytest.raises(HTTPException) as exc_info:
-            await get_care_task_candidates(
-                _make_session("test-profile"), doc_id, profile_db, AsyncMock()
-            )
-        assert exc_info.value.status_code == 403
+        with _care_client(profile_db, profile_id="test-profile") as client:
+            response = client.get("/care-tasks/candidates", params={"doc_id": doc_id})
+
+        assert response.status_code == 403, response.text
+        assert response.json() == {"detail": "Access denied to this document"}
+        assert "other-profile-private" not in response.text
+        assert private.id not in response.text
+        audit_mock.assert_not_awaited()
 
 
 class TestAcceptEndpoint:
@@ -459,8 +479,23 @@ class TestAcceptEndpoint:
             _ScalarResult(all_items=entities if entities is not None else [entity]),
         ])
 
-    @pytest.mark.asyncio
-    async def test_hc_task_015_accept_persists_task_with_audit(self, monkeypatch):
+    def _refused(self, profile_db, payload: dict, monkeypatch, status_code: int, detail: str):
+        """POST /care-tasks/accept must answer `status_code` with the handler's own
+        `detail`, and leave no task and no audit row behind."""
+        audit_mock = AsyncMock()
+        monkeypatch.setattr("api.care_tasks.log_care_task_event", audit_mock)
+
+        with _care_client(profile_db) as client:
+            response = client.post("/care-tasks/accept", json=payload)
+
+        assert response.status_code == status_code, response.text
+        assert response.json()["detail"] == detail
+        profile_db.add.assert_not_called()
+        profile_db.commit.assert_not_awaited()
+        audit_mock.assert_not_awaited()
+        return response
+
+    def test_hc_task_015_accept_persists_task_with_audit(self, monkeypatch):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         ent = _make_entity(
@@ -475,26 +510,31 @@ class TestAcceptEndpoint:
         audit_mock = AsyncMock()
         monkeypatch.setattr("api.care_tasks.log_care_task_event", audit_mock)
 
-        payload = AcceptTaskRequest(
-            source_entity_id=ent.id,
-            source_document_id=doc_id,
-            source_quote="Repeat CBC in 4 weeks",
-            user_note="before next visit",
-        )
-        result = await accept_care_task(payload, _make_session(), profile_db, master_db)
+        with _care_client(profile_db, master_db) as client:
+            response = client.post(
+                "/care-tasks/accept",
+                json={
+                    "source_entity_id": ent.id,
+                    "source_document_id": doc_id,
+                    "source_quote": "Repeat CBC in 4 weeks",
+                    "user_note": "before next visit",
+                },
+            )
 
-        assert isinstance(result, CarePlanTaskResponse)
-        assert result.title == "Repeat CBC"
-        assert result.source_entity_id == ent.id
-        assert result.source_quote == "Repeat CBC in 4 weeks"
-        assert result.due_date == "2026-04-30"
-        assert result.status == "open"
-        assert result.user_note == "before next visit"
+        assert response.status_code == 201, response.text
+        result = response.json()
+        assert result["title"] == "Repeat CBC"
+        assert result["source_entity_id"] == ent.id
+        assert result["source_quote"] == "Repeat CBC in 4 weeks"
+        assert result["due_date"] == "2026-04-30"
+        assert result["status"] == "open"
+        assert result["user_note"] == "before next visit"
 
         # Task persisted in the per-profile DB.
         profile_db.add.assert_called_once()
         added = profile_db.add.call_args.args[0]
         assert isinstance(added, CarePlanTask)
+        assert added.id == result["id"]
         profile_db.commit.assert_awaited()
 
         # Audit entry written and committed on the master DB.
@@ -505,159 +545,169 @@ class TestAcceptEndpoint:
         assert kwargs["details"]["source_entity_id"] == ent.id
         master_db.commit.assert_awaited()
 
-    @pytest.mark.asyncio
-    async def test_hc_task_016_accept_409_on_quote_mismatch(self):
-        from fastapi import HTTPException
-
+    def test_hc_task_016_accept_409_on_quote_mismatch(self, monkeypatch):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         ent = _make_entity(doc_id, quote="follow-up in 4 weeks")
         profile_db = self._accept_db(doc, ent)
 
-        payload = AcceptTaskRequest(
-            source_entity_id=ent.id,
-            source_document_id=doc_id,
-            source_quote="a different quote entirely",
+        self._refused(
+            profile_db,
+            {
+                "source_entity_id": ent.id,
+                "source_document_id": doc_id,
+                "source_quote": "a different quote entirely",
+            },
+            monkeypatch,
+            409,
+            "Quote does not match the entity's stored quote",
         )
-        with pytest.raises(HTTPException) as exc_info:
-            await accept_care_task(payload, _make_session(), profile_db, AsyncMock())
-        assert exc_info.value.status_code == 409
 
-    @pytest.mark.asyncio
-    async def test_hc_task_017_accept_409_when_entity_rejected(self):
-        from fastapi import HTTPException
-
+    def test_hc_task_017_accept_409_when_entity_rejected(self, monkeypatch):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         ent = _make_entity(doc_id, verified_by_user=False)
         profile_db = self._accept_db(doc, ent)
 
-        payload = AcceptTaskRequest(
-            source_entity_id=ent.id,
-            source_document_id=doc_id,
-            source_quote=ent.quote,
+        self._refused(
+            profile_db,
+            {
+                "source_entity_id": ent.id,
+                "source_document_id": doc_id,
+                "source_quote": ent.quote,
+            },
+            monkeypatch,
+            409,
+            "Entity was rejected by the user",
         )
-        with pytest.raises(HTTPException) as exc_info:
-            await accept_care_task(payload, _make_session(), profile_db, AsyncMock())
-        assert exc_info.value.status_code == 409
 
-    @pytest.mark.asyncio
-    async def test_hc_task_018_accept_409_when_already_linked(self):
-        from fastapi import HTTPException
-
+    def test_hc_task_018_accept_409_when_already_linked(self, monkeypatch):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         ent = _make_entity(doc_id)
         existing = _make_task(source_document_id=doc_id, source_entity_id=ent.id)
         profile_db = self._accept_db(doc, ent, existing_task=existing)
 
-        payload = AcceptTaskRequest(
-            source_entity_id=ent.id,
-            source_document_id=doc_id,
-            source_quote=ent.quote,
+        self._refused(
+            profile_db,
+            {
+                "source_entity_id": ent.id,
+                "source_document_id": doc_id,
+                "source_quote": ent.quote,
+            },
+            monkeypatch,
+            409,
+            "A task already exists for this entity",
         )
-        with pytest.raises(HTTPException) as exc_info:
-            await accept_care_task(payload, _make_session(), profile_db, AsyncMock())
-        assert exc_info.value.status_code == 409
 
-    @pytest.mark.asyncio
-    async def test_hc_task_019_accept_400_for_non_task_entity_type(self):
-        from fastapi import HTTPException
-
+    def test_hc_task_019_accept_400_for_non_task_entity_type(self, monkeypatch):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         ent = _make_entity(doc_id, entity_type="warning_sign")
         profile_db = self._accept_db(doc, ent)
 
-        payload = AcceptTaskRequest(
-            source_entity_id=ent.id,
-            source_document_id=doc_id,
-            source_quote=ent.quote,
+        self._refused(
+            profile_db,
+            {
+                "source_entity_id": ent.id,
+                "source_document_id": doc_id,
+                "source_quote": ent.quote,
+            },
+            monkeypatch,
+            400,
+            "Entity type cannot become a task",
         )
-        with pytest.raises(HTTPException) as exc_info:
-            await accept_care_task(payload, _make_session(), profile_db, AsyncMock())
-        assert exc_info.value.status_code == 400
 
-    @pytest.mark.asyncio
-    async def test_hc_task_020_accept_403_when_wrong_profile(self):
-        from fastapi import HTTPException
-
+    def test_hc_task_020_accept_403_when_wrong_profile(self, monkeypatch):
+        """The other profile's document and entity are fully acceptable apart from the
+        owner: without the access check this request would create a task (201)."""
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id, profile_id="other-profile")
-        profile_db = _sequential_db([_ScalarResult(one=doc)])
-
-        payload = AcceptTaskRequest(
-            source_entity_id=str(uuid.uuid4()),
-            source_document_id=doc_id,
-            source_quote=None,
+        ent = _make_entity(
+            doc_id,
+            entity_value="other-profile-private-follow-up in 4 weeks",
+            quote="other-profile-private-follow-up in 4 weeks",
         )
-        with pytest.raises(HTTPException) as exc_info:
-            await accept_care_task(payload, _make_session(), profile_db, AsyncMock())
-        assert exc_info.value.status_code == 403
+        profile_db = self._accept_db(doc, ent)
+
+        response = self._refused(
+            profile_db,
+            {
+                "source_entity_id": ent.id,
+                "source_document_id": doc_id,
+                "source_quote": ent.quote,
+            },
+            monkeypatch,
+            403,
+            "Access denied to this document",
+        )
+        assert "other-profile-private" not in response.text
 
 
 class TestUpdateEndpoint:
-    @pytest.mark.asyncio
     @pytest.mark.parametrize("new_status", ["open", "done", "ignored", "needs_review"])
-    async def test_hc_task_021_patch_sets_status_and_audits(self, new_status, monkeypatch):
+    def test_hc_task_021_patch_sets_status_and_audits(self, new_status, monkeypatch):
         task = _make_task(status="open" if new_status != "open" else "done")
         profile_db = _sequential_db([_ScalarResult(one=task)])
         master_db = AsyncMock()
         audit_mock = AsyncMock()
         monkeypatch.setattr("api.care_tasks.log_care_task_event", audit_mock)
 
-        result = await update_care_task(
-            task.id,
-            CareTaskUpdateRequest(status=new_status),
-            _make_session(),
-            profile_db,
-            master_db,
-        )
+        with _care_client(profile_db, master_db) as client:
+            response = client.patch(f"/care-tasks/{task.id}", json={"status": new_status})
 
+        assert response.status_code == 200, response.text
         assert task.status == new_status
-        assert result.status == new_status
+        assert response.json()["id"] == task.id
+        assert response.json()["status"] == new_status
         profile_db.commit.assert_awaited()
         audit_mock.assert_awaited_once()
         assert audit_mock.await_args.kwargs["event"] == "update"
         master_db.commit.assert_awaited()
 
-    @pytest.mark.asyncio
-    async def test_hc_task_022_patch_rejects_invalid_status(self):
-        with pytest.raises(Exception):  # pydantic ValidationError
-            CareTaskUpdateRequest(status="finished")
+    def test_hc_task_022_patch_rejects_invalid_status(self, monkeypatch):
+        task = _make_task(status="open")
+        profile_db = _sequential_db([_ScalarResult(one=task)])
+        audit_mock = AsyncMock()
+        monkeypatch.setattr("api.care_tasks.log_care_task_event", audit_mock)
 
-    @pytest.mark.asyncio
-    async def test_hc_task_023_patch_updates_user_note(self, monkeypatch):
+        with _care_client(profile_db) as client:
+            response = client.patch(f"/care-tasks/{task.id}", json={"status": "finished"})
+
+        assert response.status_code == 422, response.text
+        assert task.status == "open"
+        profile_db.commit.assert_not_awaited()
+        audit_mock.assert_not_awaited()
+
+    def test_hc_task_023_patch_updates_user_note(self, monkeypatch):
         task = _make_task(user_note=None)
         profile_db = _sequential_db([_ScalarResult(one=task)])
         monkeypatch.setattr("api.care_tasks.log_care_task_event", AsyncMock())
 
-        result = await update_care_task(
-            task.id,
-            CareTaskUpdateRequest(user_note="ask about dose"),
-            _make_session(),
-            profile_db,
-            AsyncMock(),
-        )
-
-        assert task.user_note == "ask about dose"
-        assert result.user_note == "ask about dose"
-        assert task.status == "open"  # unchanged when not provided
-
-    @pytest.mark.asyncio
-    async def test_hc_task_024_patch_404_when_task_missing(self):
-        from fastapi import HTTPException
-
-        profile_db = _sequential_db([_ScalarResult(one=None)])
-        with pytest.raises(HTTPException) as exc_info:
-            await update_care_task(
-                str(uuid.uuid4()),
-                CareTaskUpdateRequest(status="done"),
-                _make_session(),
-                profile_db,
-                AsyncMock(),
+        with _care_client(profile_db) as client:
+            response = client.patch(
+                f"/care-tasks/{task.id}", json={"user_note": "ask about dose"}
             )
-        assert exc_info.value.status_code == 404
+
+        assert response.status_code == 200, response.text
+        assert task.user_note == "ask about dose"
+        assert response.json()["user_note"] == "ask about dose"
+        assert task.status == "open"  # unchanged when not provided
+        assert response.json()["status"] == "open"
+
+    def test_hc_task_024_patch_404_when_task_missing(self, monkeypatch):
+        audit_mock = AsyncMock()
+        monkeypatch.setattr("api.care_tasks.log_care_task_event", audit_mock)
+        profile_db = _sequential_db([_ScalarResult(one=None)])
+
+        with _care_client(profile_db) as client:
+            response = client.patch(f"/care-tasks/{uuid.uuid4()}", json={"status": "done"})
+
+        # The handler's own 404, not the router's "Not Found" for an unmatched path.
+        assert response.status_code == 404, response.text
+        assert response.json()["detail"] == "Task not found"
+        profile_db.commit.assert_not_awaited()
+        audit_mock.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------
@@ -665,6 +715,7 @@ class TestUpdateEndpoint:
 # ---------------------------------------------------------------------------
 
 import pytest_asyncio  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine  # noqa: E402
 
 from core.profile_database import ProfileDatabaseBase  # noqa: E402
@@ -719,10 +770,7 @@ class TestReprocessDuplicateGuards:
     async def test_hc_task_028_reprocess_then_accept_flow(
         self, real_profile_db, monkeypatch
     ):
-        from fastapi import HTTPException
-
         monkeypatch.setattr("api.care_tasks.log_care_task_event", AsyncMock())
-        master_db = AsyncMock()
         db = real_profile_db
 
         doc_id = str(uuid.uuid4())
@@ -731,62 +779,61 @@ class TestReprocessDuplicateGuards:
         db.add(original)
         await db.commit()
 
-        # Accept the candidate -> task persisted, linked to the entity.
-        task = await accept_care_task(
-            AcceptTaskRequest(
-                source_entity_id=original.id,
-                source_document_id=doc_id,
-                source_quote=self.QUOTE,
-            ),
-            _make_session(),
-            db,
-            master_db,
-        )
-        assert task.source_entity_id == original.id
-
-        # Simulate reprocess: delete + recreate the entity with a fresh UUID
-        # and identical text (this bare engine has FK enforcement off, so the
-        # link dangles; production nulls it via SET NULL).
-        await db.delete(original)
-        recreated = self._entity(doc_id)
-        db.add(recreated)
-        await db.commit()
-        assert recreated.id != task.source_entity_id
-
-        # The recreated entity's candidate is excluded (same quote).
-        candidates = await get_care_task_candidates(
-            _make_session(), doc_id, db, master_db
-        )
-        assert candidates == []
-
-        # A second accept for the equivalent entity 409s.
-        with pytest.raises(HTTPException) as exc_info:
-            await accept_care_task(
-                AcceptTaskRequest(
-                    source_entity_id=recreated.id,
-                    source_document_id=doc_id,
-                    source_quote=self.QUOTE,
-                ),
-                _make_session(),
-                db,
-                master_db,
+        with _care_client(db) as client:
+            # Accept the candidate -> task persisted, linked to the entity.
+            accepted = client.post(
+                "/care-tasks/accept",
+                json={
+                    "source_entity_id": original.id,
+                    "source_document_id": doc_id,
+                    "source_quote": self.QUOTE,
+                },
             )
-        assert exc_info.value.status_code == 409
+            assert accepted.status_code == 201, accepted.text
+            task = accepted.json()
+            assert task["source_entity_id"] == original.id
 
-        # GET /care-tasks still works with the dangling entity id...
-        tasks = await list_care_tasks(_make_session(), None, db, master_db)
-        assert len(tasks) == 1
-        assert tasks[0].source_entity_id == task.source_entity_id
+            # Simulate reprocess: delete + recreate the entity with a fresh UUID
+            # and identical text (this bare engine has FK enforcement off, so the
+            # link dangles; production nulls it via SET NULL).
+            await db.delete(original)
+            recreated = self._entity(doc_id)
+            db.add(recreated)
+            await db.commit()
+            assert recreated.id != task["source_entity_id"]
 
-        # ...and so does PATCH.
-        updated = await update_care_task(
-            tasks[0].id,
-            CareTaskUpdateRequest(status="done"),
-            _make_session(),
-            db,
-            master_db,
-        )
-        assert updated.status == "done"
+            # The recreated entity's candidate is excluded (same quote).
+            candidates = client.get("/care-tasks/candidates", params={"doc_id": doc_id})
+            assert candidates.status_code == 200, candidates.text
+            assert candidates.json() == []
+
+            # A second accept for the equivalent entity 409s.
+            second = client.post(
+                "/care-tasks/accept",
+                json={
+                    "source_entity_id": recreated.id,
+                    "source_document_id": doc_id,
+                    "source_quote": self.QUOTE,
+                },
+            )
+            assert second.status_code == 409, second.text
+            assert second.json()["detail"] == "A task already exists for this entity"
+
+            # GET /care-tasks still works with the dangling entity id...
+            listed = client.get("/care-tasks/")
+            assert listed.status_code == 200, listed.text
+            tasks = listed.json()
+            assert len(tasks) == 1
+            assert tasks[0]["id"] == task["id"]
+            assert tasks[0]["source_entity_id"] == task["source_entity_id"]
+
+            # ...and so does PATCH.
+            updated = client.patch(f"/care-tasks/{tasks[0]['id']}", json={"status": "done"})
+            assert updated.status_code == 200, updated.text
+            assert updated.json()["status"] == "done"
+
+        stored = (await db.execute(select(CarePlanTask))).scalars().all()
+        assert [(row.id, row.status) for row in stored] == [(task["id"], "done")]
 
 
 # ---------------------------------------------------------------------------
