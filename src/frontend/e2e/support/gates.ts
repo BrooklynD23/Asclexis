@@ -51,6 +51,28 @@ const IDENTITY_TRANSFORM =
   /^(none|matrix\(\s*1,\s*0,\s*0,\s*1,\s*0,\s*0\s*\)|matrix3d\(\s*1,\s*0,\s*0,\s*0,\s*0,\s*1,\s*0,\s*0,\s*0,\s*0,\s*1,\s*0,\s*0,\s*0,\s*0,\s*1\s*\))$/;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The timing gates' own windows, by name. The lengths live here, in the one file the waitForTimeout ban exempts, so
+ * a spec cannot choose one: a new window is a new line in this table, in a diff of this file.
+ * AGU-W5-E2E-B moved both here unchanged in length.
+ */
+const GATE_WINDOWS_MS = {
+  /** A scroll into view has ended before a G10 stillnessProbe's trigger. */
+  probeScrollSettle: 150,
+  /** How long the report-only bare 20 ms timer is sampled after the page is up. */
+  bareTimerSample: 800,
+} as const;
+
+/**
+ * A timing gate's own window: a fixed wall-clock wait that is part of what the gate measures (the time a sampler
+ * runs, or the stillness a probe needs before its trigger). It takes a name from GATE_WINDOWS_MS, never a number.
+ * It is not a wait for the page to get somewhere: for that, wait on the thing itself (a locator, a response,
+ * expect.poll).
+ */
+export async function gateWindow(page: Page, window: keyof typeof GATE_WINDOWS_MS): Promise<void> {
+  await page.waitForTimeout(GATE_WINDOWS_MS[window]);
+}
 const round1 = (value: number) => Math.round(value * 10) / 10;
 
 // ---------------------------------------------------------------------------

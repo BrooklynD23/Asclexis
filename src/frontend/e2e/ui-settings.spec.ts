@@ -19,6 +19,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import {
   axeGate,
   consoleAndNetworkGuard,
+  gateWindow,
   maxEventDuration,
   measureCls,
   noHorizontalScroll,
@@ -276,8 +277,14 @@ test.describe('HC-UISET-024: advanced height at 1440 with a download running', (
     // The running state: the block's title and its bytes line are on screen (the block has finished growing in).
     await expect(page.getByText('Downloading Mid (Phi-4-mini)…')).toBeVisible();
     await expect(page.getByText(/0\.93 GB \/ 2\.79 GB/)).toBeVisible();
-    // The block's height and its bar animate in (0.5 s); wait them out so the figure is the settled one.
-    await page.waitForTimeout(1000);
+    // The block's height and its bar animate in (0.5 s), so the figure must be the settled one. The block starts at
+    // height 0 and opacity 0 and ends at height auto and opacity 1, and the bar ends at 30% of its track: wait for each.
+    const block = page.getByText('Downloading Mid (Phi-4-mini)…').locator('xpath=ancestor::div[contains(@class,"overflow-hidden")][1]');
+    await expect.poll(() => block.evaluate((el) => (el as HTMLElement).style.height), { message: 'the block has grown to its own height' }).toBe('auto');
+    await expect(block).toHaveCSS('opacity', '1');
+    await expect
+      .poll(() => block.locator('.bg-accent').evaluate((el) => (el as HTMLElement).style.width), { message: 'the bar has reached its width' })
+      .toBe('30%');
     const height = await pageHeight(page);
     console.log(`HC-UISET-024 advanced with a download running: ${height} px (bound ${RUNNING_BOUND})`);
     test.info().annotations.push({ type: 'height', description: `advanced expanded, download running: ${height} px (bound ${RUNNING_BOUND})` });
@@ -715,7 +722,8 @@ test('UI-PG-SETTINGS report-only: bare 20 ms timer gap through /inbox -> /settin
     await page.getByRole('button', { name: 'Profile and settings' }).click();
     await page.getByRole('link', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
-    await page.waitForTimeout(800);
+    // The time the timer is sampled for after the page is up: 800 ms (a gate window, unchanged in length).
+    await gateWindow(page, 'bareTimerSample');
     const gaps = await page.evaluate(() => {
       const w = window as unknown as { __bareGaps: number[]; __bareTimer: number };
       window.clearInterval(w.__bareTimer);

@@ -22,6 +22,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import {
   axeGate,
   consoleAndNetworkGuard,
+  gateWindow,
   maxEventDuration,
   measureCls,
   noHorizontalScroll,
@@ -424,7 +425,8 @@ test.describe('HC-UIRES-003 first paint', () => {
     // so the probe would measure the scroll, not the card (ui-provenance.spec.ts does the same).
     const explainButton = page.getByRole('button', { name: /explain this result/i });
     await explainButton.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(150);
+    // The probe's stillness before its trigger: the scroll has 150 ms to end (a gate window, unchanged in length).
+    await gateWindow(page, 'probeScrollSettle');
     const explain = await stillnessProbe(page, {
       trigger: () => explainButton.click(),
       expected: [`${DISCLAIMER}[data-t0]`, '[data-readout]', RAIL],
@@ -794,7 +796,11 @@ test.describe('the ribbon in the page (real browser)', () => {
     await expect(slider(page)).toHaveAttribute('aria-valuenow', '0');
     const after = await page.locator('[data-cursor]').getAttribute('x1');
     expect(after).not.toBe(before);
-    await page.waitForTimeout(400);
+    // The glide is a Web Animation on the cursor, started in the render that moved it. Wait for it to end, finished
+    // or cancelled (a cancelled glide rejects `finished`, and that is not this test's failure), then read.
+    await page.locator('[data-cursor]').evaluate(async (el) => {
+      await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));
+    });
     expect(await page.locator('[data-cursor]').evaluate((el) => getComputedStyle(el).transform)).toBe('none');
   });
 

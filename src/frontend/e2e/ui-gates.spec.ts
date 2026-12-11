@@ -351,7 +351,17 @@ test('HC-UIG-005 maxEventDuration reports a 120 ms busy click as >= 100 ms and i
   );
   // Before the measurement: this slow event must not be counted.
   await page.click('#busy');
-  await page.waitForTimeout(200);
+  // The browser reports an event after the paint that follows it: wait until this one has been reported.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        new PerformanceObserver((list, observer) => {
+          if (!list.getEntries().some((entry) => entry.name === 'click' && entry.duration >= 100)) return;
+          observer.disconnect();
+          resolve();
+        }).observe({ type: 'event', durationThreshold: 16, buffered: true } as PerformanceObserverInit);
+      })
+  );
 
   const quick = await withInfraRetry(() =>
     maxEventDuration(page, async () => {
@@ -1175,7 +1185,13 @@ test('HC-UIG-012 (d) a translation that settles before the first read reads as s
   );
   // Design statement, not a silence: this is what the two-read rule cannot see (README, reducedMotionSnapshot docstring).
   const offenders = await reducedMotionSnapshot(page, async () => {
-    await page.waitForTimeout(100);
+    // The translation has ended (it fills forwards, so it stays in the list) before the first read.
+    const ended = await page.evaluate(async () => {
+      const animations = document.getElementById('settled')!.getAnimations();
+      await Promise.all(animations.map((animation) => animation.finished));
+      return animations.length;
+    });
+    expect(ended, 'the fixture ran its one translation, and it has ended').toBe(1);
   });
   console.log(`HC-UIG-012 (d) offenders: ${JSON.stringify(offenders)}`);
   expect(offenders, 'a finished pure translation is indistinguishable from positioning').toEqual([]);
