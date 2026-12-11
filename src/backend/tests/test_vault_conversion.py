@@ -39,6 +39,8 @@ OTHER_HEX_KEY = "CD" * 32
 PROFILE = "hc-sqlc-profile"
 PASSWORD = "Sqlc-Pass-2026"
 CANARY = "HC-SQLC-CANARY-glucose-91c2"
+TAG_A = "hc-sqlc-rows-of-A-5e1f"  # synthetic row markers, one per profile
+TAG_B = "hc-sqlc-rows-of-B-c07d"
 FIXED_MESSAGE = "Could not convert this profile to encrypted storage. Your existing data was not changed."
 
 
@@ -111,6 +113,36 @@ def _leftovers(vault_dir: Path) -> list[str]:
     return sorted(p.name for p in vault_dir.iterdir() if p.name != "vault.db")
 
 
+def _rows(conn, tables: list[str]) -> dict[str, list[tuple]]:
+    """Every row of every named table, in a stable order: the content, not the count."""
+    return {t: sorted((tuple(r) for r in conn.execute(f'SELECT * FROM "{t}"').fetchall()), key=repr) for t in tables}
+
+
+def _plain_rows(vault: Path, tables: list[str]) -> dict[str, list[tuple]]:
+    conn = sqlite3.connect(vault)
+    try:
+        return _rows(conn, tables)
+    finally:
+        conn.close()
+
+
+def _keyed_rows(vault: Path, hex_key: str, tables: list[str]) -> dict[str, list[tuple]]:
+    conn = _open_keyed(vault, hex_key)
+    try:
+        return _rows(conn, tables)
+    finally:
+        conn.close()
+
+
+def _assert_key_does_not_open(vault: Path, hex_key: str) -> None:
+    conn = _open_keyed(vault, hex_key)
+    try:
+        with pytest.raises(sqlcipher_driver.get_sqlcipher_module().DatabaseError):
+            conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    finally:
+        conn.close()
+
+
 # -- HC-SQLC-001 ---------------------------------------------------------------------
 
 
@@ -118,6 +150,8 @@ def test_hc_sqlc_001_plain_vault_is_converted_and_keeps_its_data(tmp_path):
     vault = tmp_path / "vault.db"
     _make_plain_vault(vault, user_version=7)
     assert vault.read_bytes()[:16] == PLAIN_HEADER
+    tables = ["documents", "observations", "search_records_fts"]
+    before = _plain_rows(vault, tables)
 
     assert _convert(vault) is True
 
@@ -137,6 +171,7 @@ def test_hc_sqlc_001_plain_vault_is_converted_and_keeps_its_data(tmp_path):
         assert conn.execute("SELECT count(*) FROM documents").fetchone()[0] == 3
         assert conn.execute("SELECT count(*) FROM observations").fetchone()[0] == 4
         assert conn.execute("SELECT count(*) FROM search_records_fts").fetchone()[0] == 2
+        assert _rows(conn, tables) == before, "same rows, not only the same number of rows"
         assert conn.execute("SELECT note FROM v_obs WHERE id = 1").fetchone()[0] == CANARY
         assert conn.execute("SELECT version_num FROM alembic_version").fetchall() == [(PROFILE_HEAD,)]
         assert conn.execute("PRAGMA cipher_integrity_check").fetchall() == []
@@ -381,17 +416,28 @@ async def test_hc_sqlc_008_login_converts_a_plain_vault_and_it_opens_keyed(manag
     vault_dir, key, hex_key = manager_env
     vault = vault_dir / "vault.db"
     _migrate_plain_to_head(vault, key, monkeypatch)
+    populated = _insert_real_rows(vault, TAG_A)
+    assert len(populated) >= 5, populated
+    before = _plain_rows(vault, populated)
+    assert TAG_A in repr(before)
+    probe = populated[0]
     manager = get_profile_db_manager()
 
     connection = await manager.open_profile_database(PROFILE, PASSWORD)
     try:
         async with connection.get_session() as session:
             version = (await session.execute(text("SELECT version_num FROM alembic_version"))).scalar_one()
+            through_app = sorted(
+                (tuple(r) for r in (await session.execute(text(f'SELECT * FROM "{probe}"'))).fetchall()), key=repr
+            )
     finally:
         await manager.close_profile_database(PROFILE)
 
     assert version == PROFILE_HEAD
+    assert through_app == before[probe], "the app's own keyed session reads the rows written before conversion"
     assert vault.read_bytes()[:16] != PLAIN_HEADER
+    assert TAG_A.encode() not in vault.read_bytes()
+    assert _keyed_rows(vault, hex_key, populated) == before, "every row survives, value for value"
     assert _leftovers(vault_dir) == ["key.bin", "key.method"]
 
 
@@ -454,8 +500,10 @@ def test_hc_sqlc_012c_unreadable_encrypted_vault_never_loses_its_plain_copy(tmp_
 # -- HC-SQLC-013 ---------------------------------------------------------------------
 
 
-def _insert_real_rows(vault: Path) -> list[str]:
-    """One row into every real table the migrations made that accepts a generated row."""
+def _insert_real_rows(vault: Path, tag: str = "hc-sqlc") -> list[str]:
+    """One row into every real table the migrations made that accepts a generated row.
+
+    Every generated text value starts with ``tag``, so a row can be traced to its profile."""
     conn = sqlite3.connect(vault)
     done: list[str] = []
     try:
@@ -480,7 +528,7 @@ def _insert_real_rows(vault: Path) -> list[str]:
                 elif any(k in t for k in ("REAL", "FLOA", "DOUB", "NUMERIC", "DECIMAL")):
                     values.append(1.5)
                 else:
-                    values.append(f"hc-sqlc-{name}-{col}")
+                    values.append(f"{tag}-{name}-{col}")
             names_sql = ", ".join(f'"{c[1]}"' for c, v in zip(cols, values) if v is not None)
             if not names_sql:
                 continue
@@ -517,6 +565,7 @@ def test_hc_sqlc_013_real_migrations_to_head_then_convert(tmp_path, monkeypatch)
         counts = {t: src.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0] for t in tables}
         user_version = src.execute("PRAGMA user_version").fetchone()[0]
         source_fk = sorted(tuple(r) for r in src.execute("PRAGMA foreign_key_check").fetchall())
+        source_rows = _rows(src, populated)
     finally:
         src.close()
     assert "alembic_version" in tables and len(tables) > 10
@@ -529,6 +578,7 @@ def test_hc_sqlc_013_real_migrations_to_head_then_convert(tmp_path, monkeypatch)
     try:
         after = {t: conn.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0] for t in tables}
         assert after == counts
+        assert _rows(conn, populated) == source_rows, "same rows, not only the same number of rows"
         assert conn.execute("PRAGMA user_version").fetchone()[0] == user_version
         assert conn.execute("SELECT version_num FROM alembic_version").fetchall() == [(PROFILE_HEAD,)]
         # generated rows are FK orphans: the rule is "same violations as the source"
@@ -867,9 +917,10 @@ async def test_hc_sqlc_026_a_blocked_conversion_does_not_block_another_profile(m
 
     import core.profile_database as pdb
 
-    vault_dir_a, key_a, _hex = manager_env
+    vault_dir_a, key_a, hex_a = manager_env
     vault_a = vault_dir_a / "vault.db"
     _migrate_plain_to_head(vault_a, key_a, monkeypatch)
+    tables = _insert_real_rows(vault_a, TAG_A)
 
     other = "hc-sqlc-profile-b"
     vault_dir_b = vault_dir_a.parent / other
@@ -878,14 +929,28 @@ async def test_hc_sqlc_026_a_blocked_conversion_does_not_block_another_profile(m
     sealed, method = seal_key_with_dpapi(key_b, fallback_password=PASSWORD, force_password=True)
     (vault_dir_b / "key.bin").write_bytes(sealed)
     (vault_dir_b / "key.method").write_text(method)
+    # Profile B is a plain vault too, with its own rows, so both vaults are converted
+    # here and what each one holds afterwards can be told apart.
+    vault_b = vault_dir_b / "vault.db"
+    _migrate_plain_to_head(vault_b, key_b, monkeypatch)
+    assert _insert_real_rows(vault_b, TAG_B) == tables and len(tables) >= 5, tables
+    hex_b = get_profile_db_manager()._key_to_hex(key_b)
+    assert hex_b != hex_a
+    rows_a, rows_b = _plain_rows(vault_a, tables), _plain_rows(vault_b, tables)
+    assert TAG_A in repr(rows_a) and TAG_B not in repr(rows_a)
+    assert TAG_B in repr(rows_b) and TAG_A not in repr(rows_b)
 
     inside, release = threading.Event(), threading.Event()
     real = pdb.convert_plaintext_vault_if_needed
+    converted: list[Path] = []
 
     def blocked(path, hex_key):
-        inside.set()
-        assert release.wait(60)
-        return real(path, hex_key)
+        if Path(path) == vault_a:  # only profile A's conversion is held
+            inside.set()
+            assert release.wait(60)
+        result = real(path, hex_key)
+        converted.append(Path(path))
+        return result
 
     monkeypatch.setattr(pdb, "convert_plaintext_vault_if_needed", blocked)
     manager = get_profile_db_manager()
@@ -903,3 +968,19 @@ async def test_hc_sqlc_026_a_blocked_conversion_does_not_block_another_profile(m
         await task_a
         await manager.close_profile_database(PROFILE)
         await manager.close_profile_database(other)
+
+    # Isolation is checked on what is inside each converted vault, not on file names.
+    assert converted == [vault_b, vault_a], "B converted while A was held; both converted once"
+    for vault in (vault_a, vault_b):
+        raw = vault.read_bytes()
+        assert raw[:16] != PLAIN_HEADER
+        assert TAG_A.encode() not in raw and TAG_B.encode() not in raw
+    after_a, after_b = _keyed_rows(vault_a, hex_a, tables), _keyed_rows(vault_b, hex_b, tables)
+    assert after_a == rows_a, "profile A's vault holds exactly profile A's rows"
+    assert after_b == rows_b, "profile B's vault holds exactly profile B's rows"
+    assert TAG_B not in repr(after_a), "none of profile B's rows are in profile A's vault"
+    assert TAG_A not in repr(after_b), "none of profile A's rows are in profile B's vault"
+    _assert_key_does_not_open(vault_a, hex_b)
+    _assert_key_does_not_open(vault_b, hex_a)
+    assert _leftovers(vault_dir_a) == ["key.bin", "key.method"]
+    assert _leftovers(vault_dir_b) == ["key.bin", "key.method"]
