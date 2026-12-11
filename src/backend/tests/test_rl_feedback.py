@@ -21,6 +21,7 @@ import pytest
 
 import api.feedback as feedback_api
 from core.auth import get_profile_db_session
+from tests.support.master_db import audit_rows, make_master_db, use_master
 from tests.support.routes import route_client
 
 
@@ -254,6 +255,122 @@ class TestUpsertFeedback:
         from api.feedback import FeedbackRequest
         with pytest.raises(pydantic.ValidationError):
             FeedbackRequest(session_id="s1", rating=1, feedback_tags=["made_up_tag"])
+
+
+# ---------------------------------------------------------------------------
+# FEEDBACK-AUDIT-SWALLOW: the submit and export audit, over HTTP
+# ---------------------------------------------------------------------------
+
+def _failing_master():
+    """A master session whose commit fails, as a locked or full master DB would."""
+    master = AsyncMock()
+    master.add = MagicMock()
+    master.commit.side_effect = RuntimeError("master DB unavailable")
+    return master
+
+
+class TestFeedbackAuditNotSwallowed:
+    """The audit row is committed through the request's own `Depends(get_db)` session and
+    is read back through a separate connection, so only a committed row counts.
+
+    Would NOT notice: a vault write that stays committed when the audit then fails (the
+    vault here is a mock; order "C" = audit after change), or PHI inside `details`
+    (AUDIT-PHI-001 is tested in the audit module's own tests)."""
+
+    def _submit(self, client, turn_id="turn-1"):
+        return client.post(
+            f"/feedback/turns/{turn_id}",
+            json={
+                "session_id": "sess-1",
+                "rating": -1,
+                "correction_text": "a better answer",
+                "prompt_snapshot": "What is glucose?",
+            },
+        )
+
+    def test_hc_fas_001_submit_commits_one_audit_row(self, tmp_path):
+        master = make_master_db(tmp_path)
+        vault = _make_profile_db_with([])
+        with _feedback_client("prof-1", vault) as client:
+            use_master(client, master)
+            resp = self._submit(client)
+
+        assert resp.status_code == 200, resp.text
+        rows = audit_rows(master)
+        assert [r.event_type for r in rows] == ["feedback.submit"]
+        row = rows[0]
+        assert row.profile_id == "prof-1"
+        assert row.action == "Recorded response feedback"
+        assert row.entity_type == "response_feedback"
+        assert row.entity_id == vault.add.call_args.args[0].id
+        assert json.loads(row.details_json) == {"rating": -1, "has_correction": True}
+
+    def test_hc_fas_002_submit_fails_when_the_audit_cannot_be_written(self):
+        """Positive control: HC-FAS-001 sends the same request with a working master: 200."""
+        master = _failing_master()
+        with route_client(
+            feedback_api.router, "/feedback", profile_id="prof-1",
+            master_db=master, raise_server_exceptions=False,
+        ) as client:
+            async def _pdb():
+                return _make_profile_db_with([])
+
+            client.app.dependency_overrides[get_profile_db_session] = _pdb
+            resp = self._submit(client)
+
+        assert resp.status_code == 500, resp.text
+        master.commit.assert_awaited_once()
+
+    def test_hc_fas_003_export_commits_one_audit_row(self, tmp_path):
+        master = make_master_db(tmp_path)
+        vault = _make_profile_db_with([_make_fb(rating=1), _make_fb(rating=-1)])
+        with patch.object(feedback_api, "_DEFAULT_EXPORT_DIR", tmp_path / "rl"), \
+                _feedback_client("prof-1", vault) as client:
+            use_master(client, master)
+            resp = client.post("/feedback/export", json={"confirmed": True})
+
+        assert resp.status_code == 200, resp.text
+        rows = audit_rows(master)
+        assert [r.event_type for r in rows] == ["feedback.export"]
+        row = rows[0]
+        assert row.profile_id == "prof-1"
+        assert row.action == "Exported RL dataset"
+        assert (row.entity_type, row.entity_id) == ("rl_export", "prof-1")
+        body = resp.json()
+        assert json.loads(row.details_json) == {
+            "dpo_pairs": body["dpo_pairs_count"],
+            "sft": body["sft_positives_count"],
+            "grpo": body["grpo_rewards_count"],
+        }
+        assert body["grpo_rewards_count"] == 2
+
+    def test_hc_fas_004_export_fails_when_the_audit_cannot_be_written(self, tmp_path):
+        """Positive control: HC-FAS-003 sends the same request with a working master: 200."""
+        master = _failing_master()
+        vault = _make_profile_db_with([_make_fb(rating=1)])
+        with patch.object(feedback_api, "_DEFAULT_EXPORT_DIR", tmp_path / "rl"), \
+                route_client(
+                    feedback_api.router, "/feedback", profile_id="prof-1",
+                    master_db=master, raise_server_exceptions=False,
+                ) as client:
+            async def _pdb():
+                return vault
+
+            client.app.dependency_overrides[get_profile_db_session] = _pdb
+            resp = client.post("/feedback/export", json={"confirmed": True})
+
+        assert resp.status_code == 500, resp.text
+        master.commit.assert_awaited_once()
+
+    def test_hc_fas_005_a_refused_export_writes_no_audit_row(self, tmp_path):
+        master = make_master_db(tmp_path)
+        with _feedback_client("prof-1", _make_profile_db_with([])) as client:
+            use_master(client, master)
+            unconfirmed = client.post("/feedback/export", json={"confirmed": False})
+            empty = client.post("/feedback/export", json={"confirmed": True})
+
+        assert (unconfirmed.status_code, empty.status_code) == (400, 404)
+        assert audit_rows(master) == []
 
 
 # ---------------------------------------------------------------------------
