@@ -15,7 +15,8 @@ After every step the stored rows are compared with a plain-Python model:
 - the version goes up by exactly one per accepted change and never on a refused undo;
 - a verified document drops to parsed when a child is unverified, and is verified
   only while every child is;
-- an unverified value never reaches the legacy RAG prompt (the cited answer), and
+- an unverified value never reaches the observation summary block of the legacy RAG
+  prompt (the "YOUR RESULTS" block built from Observation rows, modules/rag.py), and
   under strict safety mode never reaches an interpretation: generation is refused,
   a stored card is refused, and GET /recent leaves it out;
 - an edit, and the original it replaced, survive unverify;
@@ -30,9 +31,17 @@ back PDF bytes kept in memory), chunking and entity classification (no embedding
 and the RAG embedder and model runner (the prompt is captured, nothing is generated).
 The real ExtractModule parses the PDF; the real InterpretModule writes the cards.
 
+NOT covered: document chunks. Chunking is faked to zero chunks, so the prompt holds no
+document text at all, and this file says nothing about whether text from an unverified
+document can reach the legacy RAG prompt through retrieved chunks. Pending product row
+RAG-CHUNKS-VERIFIED (owner ruling 2026-12-10: chunks from verified documents only) owns
+that; whoever lands it adds real chunks here and extends the RAG invariant.
+
 A repeat plain Verify of an already verified row is modelled as the route behaves
 today: it is accepted and bumps the version. Owner answer VERIFY-NOOP covers Verify all
-and Undo only.
+and Undo only. Pending product row VERIFY-SINGLE-NOOP (owner ruling 2026-12-10: a single
+Verify with no edit on an already verified row is a no-op) changes that; the model is
+pinned to today's behaviour until that row lands.
 """
 
 from __future__ import annotations
@@ -288,6 +297,8 @@ class VerifyLifecycle(RuleBasedStateMachine):
         self._expect_audit([("document.parse", doc_id)] * 2)
 
     def _verify(self, d: int, analyte: str, body: dict) -> None:
+        # Pending row VERIFY-SINGLE-NOOP: an empty-body repeat on a verified row becomes a
+        # no-op (no bump, no audit row). Update this model when that row lands.
         o = self.obs[(d, analyte)]
         resp = self.env.client.post(f"/observations/{o.id}/verify", json=body)
         assert resp.status_code == 200, resp.text
@@ -380,7 +391,7 @@ class VerifyLifecycle(RuleBasedStateMachine):
     def check(self) -> None:
         """Every invariant, for the scripted walk (Hypothesis runs them itself)."""
         self.stored_rows_match_the_model()
-        self.unverified_values_reach_no_cited_answer()
+        self.unverified_values_stay_out_of_the_rag_observation_summary()
         self.unverified_values_reach_no_interpretation()
 
     @invariant()
@@ -406,7 +417,9 @@ class VerifyLifecycle(RuleBasedStateMachine):
         assert stored["cards"] == sorted(o.id for o in self.obs.values() if o.interpreted)
 
     @invariant()
-    def unverified_values_reach_no_cited_answer(self):
+    def unverified_values_stay_out_of_the_rag_observation_summary(self):
+        # Observation summary block only: there are no chunks in this vault. Pending row
+        # RAG-CHUNKS-VERIFIED (chunks from verified documents only) extends this check.
         for analyte in ANALYTES:
             rows = [self.obs[(d, analyte)] for d in (1, 0)]  # newest document first
             verified = [o.value for o in rows if o.verified]
@@ -448,7 +461,11 @@ MUST_REACH = (
     "reprocess_after_changes", "interpreted", "interpret_refused", "stored_card_refused",
     "rag_no_verified_rows", "rag_unverified_kept_out",
 )
-# The random walk is derandomized, so what it reaches is fixed for a pinned Hypothesis.
+# The random walk is derandomized, so what it reaches is fixed for the pinned Hypothesis
+# (requirements.txt, 6.170.9). A Hypothesis bump may draw other paths and trip this list
+# with no product change: re-measure and edit the list then. The scripted walk above is
+# the guarantee that every named state is checked; this list only stops the random walk
+# from passing empty.
 RANDOM_WALK_MUST_REACH = (
     "verify", "reverify", "edit", "undo_refused", "document_dropped_to_parsed",
     "verify_all", "verify_all_skipped_some", "reprocess_after_changes", "interpreted",
