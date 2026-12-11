@@ -17,6 +17,8 @@
  *   within, is a conflict: no triangle and no out-of-range words. is_abnormal is
  *   not read.
  * - With no range for a point (no own range and no band on the series), it gets no range words, whatever its flag.
+ * - INVERTED-RANGE-NONE: a pair whose low is above its high (the series pair or a point's own) is read as no range:
+ *   no band, no edge, no range words. Equal bounds are a range.
  * - Unverified points (user_verified is not true, D4) are hollow and dashed;
  *   verified points are filled.
  * - Slider semantics. ← → step and Home/End jump with no transition. A pointer
@@ -52,6 +54,7 @@ import {
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { duration, ease } from '@/motion/tokens';
 import { useAuthStore } from '@/stores/authStore';
+import { withLightTheme } from '@/theme/theme';
 import type { TrendData, TrendPoint } from '@/services/types';
 
 const VIEW_W = 320;
@@ -284,6 +287,16 @@ function finiteOrNull(n: number | null): number | null {
   return typeof n === 'number' && Number.isFinite(n) ? cleanNumber(n) : null;
 }
 
+// INVERTED-RANGE-NONE (owner INVERTED-RANGE, 2026-12-09): a pair whose low is above its high is read as no range,
+// so it draws no band and places no point. Equal bounds are a one-value range and are kept.
+function orderedRange(low: number | null, high: number | null): BandRange {
+  return low !== null && high !== null && low > high ? { low: null, high: null } : { low, high };
+}
+
+function seriesRangeOf(trend: TrendData): BandRange {
+  return orderedRange(finiteOrNull(trend.ref_low), finiteOrNull(trend.ref_high));
+}
+
 /**
  * Where a result sits against a reference range, as the ribbon reads it: the value and both bounds are cleaned
  * (binary noise dropped), then compared. The Results page uses this for its badge and its printed Latest value, so
@@ -297,16 +310,17 @@ export function bandOfValue(
 ): { value: number; side: BandSide } | null {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   const cleaned = cleanNumber(value);
-  return { value: cleaned, side: bandSideOf(cleaned, finiteOrNull(refLow ?? null), finiteOrNull(refHigh ?? null)) };
+  const { low, high } = orderedRange(finiteOrNull(refLow ?? null), finiteOrNull(refHigh ?? null));
+  return { value: cleaned, side: bandSideOf(cleaned, low, high) };
 }
 
 /**
  * A point's own report range (TREND-POINT-RANGE), when it carries one: either bound finite. A bound that is missing
- * or not finite is null. Null when the point has no own range, and it is then read against the chart's band.
+ * or not finite is null. Null when the point has no own range, and it is then read against the chart's band. An
+ * inverted pair (low above high) is no own range.
  */
 export function ownRangeOf(point: TrendPoint): { low: number | null; high: number | null } | null {
-  const low = finiteOrNull(point.ref_low ?? null);
-  const high = finiteOrNull(point.ref_high ?? null);
+  const { low, high } = orderedRange(finiteOrNull(point.ref_low ?? null), finiteOrNull(point.ref_high ?? null));
   return low === null && high === null ? null : { low, high };
 }
 
@@ -333,8 +347,7 @@ function reportedWords(value: number | null | undefined, unit: string | null | u
 function buildLayout(trend: TrendData, requestedHeight?: number, hideUnverified = false): Layout {
   const viewHeight = viewHeightOf(requestedHeight);
   const plotBottom = viewHeight - PLOT_FOOT;
-  const low = finiteOrNull(trend.ref_low);
-  const high = finiteOrNull(trend.ref_high);
+  const { low, high } = seriesRangeOf(trend);
 
   const parsed = trend.data_points.flatMap((raw: TrendPoint, index) => {
     if (hideUnverified && raw.user_verified !== true) return [];
@@ -857,11 +870,7 @@ function RangeChart({ trend, layout }: RangeChartProps): ReactElement {
             }`
           : layout.singleRange
             ? rangeCaption(layout.singleRange.low, layout.singleRange.high, trend.unit)
-            : rangeCaption(
-                finiteOrNull(trend.ref_low),
-                finiteOrNull(trend.ref_high),
-                trend.unit
-              )}
+            : rangeCaption(seriesRangeOf(trend).low, seriesRangeOf(trend).high, trend.unit)}
       </figcaption>
       {layout.ownRangesDiffer && layout.stepped && (
         <p data-different-ranges className="text-sm text-ink-secondary">
@@ -921,8 +930,8 @@ function viewBoxSize(svg: SVGSVGElement): { width: number; height: number } {
 
 /**
  * Serialises the ribbon SVG for export. A standalone SVG has no page CSS, so each
- * var(--token) is replaced with its computed value (currentColor if the token is
- * unset). The size is fixed to the viewBox, because the on-screen width is 100%.
+ * var(--token) is replaced with its computed light-theme value (currentColor if the
+ * token is unset), also when the page is dark. The size is fixed to the viewBox, because the on-screen width is 100%.
  */
 export function serializeRangeRibbonSvg(svg: SVGSVGElement): string {
   // XMLSerializer adds the SVG namespace itself. A setAttribute('xmlns') here
@@ -937,9 +946,12 @@ export function serializeRangeRibbonSvg(svg: SVGSVGElement): string {
   clone.removeAttribute('aria-label');
   clone.removeAttribute('aria-valuetext');
   clone.querySelectorAll('[data-side]').forEach((el) => el.removeAttribute('data-side'));
-  const computed = window.getComputedStyle(document.documentElement);
   const markup = new XMLSerializer().serializeToString(clone);
-  return markup.replace(/var\((--[\w-]+)\)/g, (_match, token: string) => {
-    return computed.getPropertyValue(token).trim() || 'currentColor';
+  // A saved chart is always light, whatever the app theme (owner answer "Always light").
+  return withLightTheme(() => {
+    const computed = window.getComputedStyle(document.documentElement);
+    return markup.replace(/var\((--[\w-]+)\)/g, (_match, token: string) => {
+      return computed.getPropertyValue(token).trim() || 'currentColor';
+    });
   });
 }

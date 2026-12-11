@@ -24,11 +24,6 @@
       "count": 2
     }
   },
-  "e2e/ui-documents.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 4
-    }
-  },
   "e2e/ui-gates.spec.ts": {
     "no-restricted-syntax": {
       "count": 2
@@ -49,19 +44,9 @@
       "count": 1
     }
   },
-  "e2e/ui-security.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 5
-    }
-  },
   "e2e/ui-settings.spec.ts": {
     "no-restricted-syntax": {
       "count": 2
-    }
-  },
-  "e2e/ui-shell.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 4
     }
   },
   "e2e/ui-toast.spec.ts": {

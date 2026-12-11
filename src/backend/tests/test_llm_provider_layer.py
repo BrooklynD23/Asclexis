@@ -201,24 +201,31 @@ class TestLlamaCppProvider:
         assert result.text == "async response"
 
     def test_generate_async_timeout_returns_graceful_message(self):
-        import time
+        import threading
 
         from core.llm.llama_cpp_provider import LlamaCppProvider
         from core.llm.provider import ChatMessage
 
         p = LlamaCppProvider(model_path="/fake/model.gguf")
         p._initialized = True
-        # Simulate a very slow model
+        # Simulate a very slow model: it blocks until the test releases it, so no
+        # worker thread outlives the test. The 5 s bound is the old sleep length and
+        # is reached only if generate_async never times out; the test then fails on
+        # finish_reason, as before.
+        release = threading.Event()
         slow_model = MagicMock()
         def _slow_complete(**kwargs):
-            time.sleep(5)
+            release.wait(timeout=5)
             return {"choices": [{"message": {"content": "late"}, "finish_reason": "stop"}], "usage": {}}
         slow_model.create_chat_completion.side_effect = _slow_complete
         p._model = slow_model
 
         cfg = _make_inference_config(timeout_seconds=1)
         msgs = [ChatMessage(role="user", content="slow")]
-        result = _run(p.generate_async(msgs, cfg))
+        try:
+            result = _run(p.generate_async(msgs, cfg))
+        finally:
+            release.set()
         from core.model_runner import InferenceResult
         assert isinstance(result, InferenceResult)
         assert result.finish_reason == "timeout"

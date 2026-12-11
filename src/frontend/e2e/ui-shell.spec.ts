@@ -190,7 +190,14 @@ function startPageFor(route: string): string {
   return route === '/inbox' ? '/verify' : '/inbox';
 }
 
-/** Walks the sampler across one navigation and returns the route container's samples. */
+/** HC-UISH-003: samples in a row at full opacity that end the sampling: 56 at the 16 ms interval is 896 ms of stillness. */
+const HELD_SAMPLES = 56;
+
+/**
+ * Walks the sampler across one navigation and returns the route container's samples. It samples until the route it
+ * lands on has held full opacity for HELD_SAMPLES samples in a row, so the window is read off the samples themselves:
+ * a late remount or a second fade restarts the count and stays in the list for routeFadeFailures to name.
+ */
 async function sampleRouteContainer(page: Page, route: string) {
   // The start page may still be fetching or rendering its data. That work takes the frames the fade needs: on
   // preview the fade's first frame landed 40-50 ms late on /verify, /interpret, /medications and /search. Measure
@@ -213,8 +220,18 @@ async function sampleRouteContainer(page: Page, route: string) {
     }, 16);
   });
   await navigateTo(page, route);
-  await page.waitForTimeout(900);
-  return page.evaluate(() => {
+  const held = await page
+    .waitForFunction(
+      ({ key, count }) => {
+        const samples = (window as unknown as { __shellSamples?: Array<{ key: string | null; opacity: number }> }).__shellSamples ?? [];
+        if (samples.length < count) return false;
+        return samples.slice(-count).every((s) => s.key === key && s.opacity >= 0.999);
+      },
+      { key: LANDS_ON[route] ?? route, count: HELD_SAMPLES },
+      { polling: 'raf', timeout: 5_000 }
+    )
+    .then(() => true, () => false);
+  const samples = await page.evaluate(() => {
     const w = window as unknown as {
       __shellSamples?: Array<{ t: number; key: string | null; opacity: number; transform: string }>;
       __shellTimer?: number;
@@ -222,6 +239,16 @@ async function sampleRouteContainer(page: Page, route: string) {
     window.clearInterval(w.__shellTimer);
     return w.__shellSamples ?? [];
   });
+  // Not held within 5 s: the route never mounted, never reached full opacity or kept falling back. A window cut
+  // short must not read as a pass, so this fails here and says what the samples show.
+  if (!held) {
+    const landed = samples.filter((s) => s.key === (LANDS_ON[route] ?? route));
+    throw new Error(
+      `${route}: full opacity was not held for ${HELD_SAMPLES} samples in a row within 5 s ` +
+        `(${samples.length} samples, ${landed.length} on the route, last ${JSON.stringify(samples[samples.length - 1] ?? null)})`
+    );
+  }
+  return samples;
 }
 
 /** HC-UISH-003 rules on the route container, sampled every 16 ms after the click. */
@@ -410,8 +437,18 @@ test.describe('HC-UISH-005 Safety Rail is opaque and on top', () => {
         expect(style.backdrop).toBe('none');
         expect(style.webkit ?? 'none').toBe('none');
 
-        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-        await page.waitForTimeout(100);
+        // The scroll is smooth and the page can still grow under it, so each poll aims at the end again and reads
+        // whether the page is there.
+        await expect
+          .poll(
+            () =>
+              page.evaluate(() => {
+                window.scrollTo(0, document.documentElement.scrollHeight);
+                return Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight;
+              }),
+            { message: 'the page is scrolled to its end' }
+          )
+          .toBe(true);
         const hits = await page.locator(RAIL).evaluate((rail) => {
           const rect = rail.getBoundingClientRect();
           const y = rect.top + rect.height / 2;
@@ -936,8 +973,18 @@ test.describe('HC-UIOV-010 and HC-UIOV-011 scroll-lock variable and guard', () =
     expect(locked.marginRight, 'body margin-right equals the gap measured before the open').toBe(`${before.gap}px`);
 
     await page.mouse.move(PHONE.width / 2, 40);
+    // The wheel event itself is the signal: two frames after the page has received it, a scroll it caused has started.
+    await page.evaluate(() => {
+      (window as unknown as { __hcWheelSeen?: Promise<void> }).__hcWheelSeen = new Promise<void>((resolve) => {
+        window.addEventListener('wheel', () => requestAnimationFrame(() => requestAnimationFrame(() => resolve())), {
+          capture: true,
+          once: true,
+          passive: true,
+        });
+      });
+    });
     await page.mouse.wheel(0, 300);
-    await page.waitForTimeout(500);
+    await page.evaluate(() => (window as unknown as { __hcWheelSeen?: Promise<void> }).__hcWheelSeen);
     expect(await page.evaluate(() => window.scrollY), 'a wheel over the scrim does not scroll the page').toBe(100);
 
     await page.keyboard.press('Escape');
@@ -947,6 +994,7 @@ test.describe('HC-UIOV-010 and HC-UIOV-011 scroll-lock variable and guard', () =
         message: 'the lock attribute is gone after Escape',
       })
       .toBe(false);
+    expect(await page.evaluate(() => window.scrollY), 'the page has still not moved once the sheet has closed').toBe(100);
     await page.mouse.move(PHONE.width / 2, 40);
     await page.mouse.wheel(0, 300);
     await expect
@@ -1061,9 +1109,14 @@ test.describe('Inherited stillness and focus halves (L0 rulings #363, #364, #365
       reached = await target.evaluate((el) => el === document.activeElement);
     }
     expect(reached, 'Tab reaches the profile button').toBe(true);
-    await page.waitForTimeout(16);
-    const shadow = await target.evaluate((el) => getComputedStyle(el).boxShadow);
-    expect(shadow).not.toBe('none');
+    // Read in the page, so no round trip is timed: once straight after Tab and, only if there is no ring yet, once
+    // more at the next animation frame (at most one 16 ms frame later). No later reading can pass this.
+    const shadow = await target.evaluate((el) => {
+      const now = getComputedStyle(el).boxShadow;
+      if (now !== 'none') return now;
+      return new Promise<string>((resolve) => requestAnimationFrame(() => resolve(getComputedStyle(el).boxShadow)));
+    });
+    expect(shadow, 'a focus ring within one frame of Tab').not.toBe('none');
   });
 });
 
