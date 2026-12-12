@@ -13,7 +13,7 @@ You are recording and editing the demo videos for my senior project, Asclexis, o
 
 1. **Stage 4.** Record the end-to-end demo with the real local model, using `senior-report/demo/record-e2e.config.ts` and `senior-report/demo/scripts.md` Part A.7.
 2. **Stage 5.** Time the live-demo answer: "What is my hemoglobin level?", three times, on a synthetic profile.
-3. **Stage 7.** Edit the videos. You write the per-chapter teleprompter, I record my narration, and you clean the audio, cut, add transitions and Remotion chapter cards, caption with local Whisper and export.
+3. **Stage 7.** Edit the videos with my narration. I have read `senior-report/demo/narration-script.md` and recorded one WAV per chapter into `senior-report/video/narration/` (`C0.wav` to `C13.wav`). Skip writing a teleprompter (7.2 step 1): that script is the narration, and you never change my words. Clean the audio, cut and fit each chapter to my recording, add transitions and Remotion chapter cards, caption with local Whisper (corrected against the script) and export.
 
 Skip Stages 0 to 3 and 6. Read the Rules section of `AGENT-PROMPT.md` first; it overrides everything else. In short:
 - **Real data.** My real lab data must never enter this conversation. Before recording, run `Rename-Item src\backend\data data.real`. Afterwards, restore it and confirm the restore. Never open, print or grep `data`, `data.real`, any vault or any lab file.
@@ -33,7 +33,7 @@ Deliverables:
 Export as H.264 at CRF 18, `yuv420p`, AAC 160 kbps, `+faststart`, 1920×1080 at 30 fps.
 
 Stop and wait for me at two points:
-1. After you write `senior-report/video/teleprompter.md`, so I can record one WAV per chapter (`C0.wav` to `C13.wav`, 48 kHz mono) into `senior-report/video/narration/`.
+1. Before Stage 7, if any of `C0.wav` to `C13.wav` is missing from `senior-report/video/narration/`, so I can record it.
 2. Before anything is called final, so I can watch both videos.
 
 When done, tell me where the MP4 and caption files are, so I can upload them myself. Also give me the measured C5 time to first token and the Stage 5 timings, which replace the planned 20 s and 40 s fallback cues in the live-demo notes.
