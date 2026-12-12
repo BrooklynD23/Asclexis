@@ -38,4 +38,12 @@ All accuracy figures in the report are synthetic. No real lab value is stored an
 | `demo/` | `record-e2e.spec.ts` and its Playwright config (run from `src/frontend`), the demo scripts (`scripts.md`) and the feature-to-chapter map (`features.md`) |
 | `todo/` | The hardware benchmark plan and scripts (`hardware.md`, `hardware-bench/`), and the local real-lab evaluation (`real_lab_eval.py`, `real_lab_eval.md`) |
 
+## Narrated presentation
+
+`presentation/` holds what is needed for the narrated recording of the 40-minute talk:
+- `presentation-script.md` gives the words to read for each slide;
+- `stills/` holds the 36 main slides as 1920×1080 PNGs, in talk order.
+
+`PRESENTATION-HANDOFF.md` is the prompt for the GPU box. It times the stills to my per-slide recordings, inserts the 5-minute demo cut at slide 5, and exports the captioned MP4.
+
 Recordings, narration audio and rendered videos are git-ignored here (see `.gitignore`). Upload the finished MP4 files separately.
