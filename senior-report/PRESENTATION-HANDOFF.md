@@ -2,9 +2,11 @@
 
 How to use:
 1. On the RTX 3080 dev machine, run `git fetch origin && git checkout deliverables/senior-report-kit && git pull`.
-2. Record your audio. Read `senior-report/presentation/presentation-script.md` aloud and save one WAV per slide into `senior-report/video/presentation-audio/`:
-   - `slide-01.wav` to `slide-36.wav`;
-   - for slide 5, `slide-05-lead.wav` and `slide-05-out.wav`.
+2. Record your audio in one take. Read `senior-report/presentation/presentation-script.md` from top to bottom and save it as `senior-report/video/presentation-audio/presentation-take.wav`.
+   - Stay silent for about 5 seconds between sections. Don't say "next slide" or anything else in the gap.
+   - Slide 5 is two sections: read the lead-in, pause 5 seconds, then read the hand-off. The demo is not part of this take.
+   - If you stumble, pause 5 seconds and re-read that whole section. The agent keeps the last reading.
+   - (Separate per-slide WAVs, `slide-01.wav` and so on, still work instead.)
 3. Open Claude Code at the repo root and paste everything below the line.
 
 This builds on the demo work in `RECORDING-HANDOFF.md`. The demo recording and its narration already exist.
@@ -20,13 +22,24 @@ All paths below are under `senior-report/`.
   - Do not re-render or edit them.
   - Slide 5 is already the video version: it says "DEMO" and has no live-demo fallback cue.
 - **Script.** `presentation/presentation-script.md` holds the exact words I read for each slide. It is the authority for captions. Never change my words.
-- **My audio.** `video/presentation-audio/` holds:
+- **My audio.** `video/presentation-audio/` holds either one take, `presentation-take.wav`, or the per-slide files already split. With one take, run **Split** below first. Either way, the timeline works from these 37 files:
   - `slide-01.wav` to `slide-36.wav`, except that slide 5 has no `slide-05.wav`;
   - `slide-05-lead.wav` and `slide-05-out.wav`.
 - **The demo segment.** This is the 5-minute cut from `RECORDING-HANDOFF.md`: chapters C2, C3, C4, C5 and C11 of the recorded walkthrough, with my chapter narration WAVs (`video/narration/C2.wav` and the others).
   - If `asclexis-demo-5min.mp4` already exists, also render a version of it **without burned-in captions**. Captions are burned once, over the whole talk.
   - If it does not exist yet, build it first, as `RECORDING-HANDOFF.md` describes, and export a caption-free master.
   - Find the existing recordings and narration under `senior-report/video/` and `senior-report/demo/recordings/`. Report the paths you used.
+
+## Split (only for a single take)
+I recorded the whole script in one take, with about 5 seconds of silence between sections. There are 37 sections, in script order: slides 1–4, the slide-5 lead-in, the slide-5 hand-off, then slides 6–36.
+
+1. **Find the gaps.** Run `ffmpeg -i presentation-take.wav -af silencedetect=noise=-35dB:d=3 -f null -` and cut at the middle of each silence. Natural pauses inside a slide are shorter than 3 s. If the count is wrong, adjust the noise floor by measuring the take's room tone, not by guessing.
+2. **Match by words, not by count.** Transcribe each segment with the same local Whisper used for captions, and match it to a script section by its opening and closing sentences. This catches a missed gap, a split inside a slide and a re-read.
+   - Two segments matching one section means I re-read it: keep the last, and list the discarded one.
+   - A section with no matching segment means I skipped it: stop and tell me.
+3. **Write the 37 files** to `video/presentation-audio/` with the names above, as cut from the take. Leave 0.5 s of the gap at each end. No processing yet; cleaning comes in Audio.
+4. **Check durations.** Compare each clip with the "Est. at 145 wpm" column in `presentation-script.md` and flag any more than 30% off. That usually means a bad cut.
+5. **Report** a table: section, start and end in the take, duration, estimate, and the match confidence. Keep `presentation-take.wav` untouched.
 
 ## Timeline
 1. **Slides 1–4, 6–36.** Show each still for the length of its WAV.
@@ -89,7 +102,8 @@ Record each command, its exit code and its key output in `senior-report/machine-
 
 ## Stop and wait for me
 1. Before you start, if any expected WAV is missing or any slide WAV is under 5 s. That probably means a bad take.
-2. Before anything is called final, so I can watch both MP4s.
+2. After **Split**, if any section is missing or any match is uncertain. Show me the split table either way before assembling.
+3. Before anything is called final, so I can watch both MP4s.
 
 ## Git
 - Never commit video, audio, or caption files. `video/` and media extensions are git-ignored in `senior-report/.gitignore`.
