@@ -25,7 +25,7 @@ Skip Stages 0 to 3 and 6. Read the Rules section of `AGENT-PROMPT.md` first; it 
 
 Deliverables:
 - `asclexis-walkthrough.mp4`, about 13 to 15 minutes;
-- `asclexis-demo-5min.mp4`, following the live-demo flow, with burned-in captions;
+- `asclexis-demo-5min.mp4`, following the live-demo flow, with burned-in captions. Build it from chapters C2, C3, C4, C5 and C11 with their own narration files, trimmed of waiting time; it is the fallback for the 5-minute demo slot in the 40-minute talk;
 - `clip-C5-cited-answer.mp4`;
 - `clip-C11-doctor-summary.mp4`;
 - `.srt` and `.vtt` caption files for each.
