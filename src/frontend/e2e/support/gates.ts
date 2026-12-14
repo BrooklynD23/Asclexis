@@ -69,8 +69,12 @@ const GATE_WINDOWS_MS = {
  * runs, or the stillness a probe needs before its trigger). It takes a name from GATE_WINDOWS_MS, never a number.
  * It is not a wait for the page to get somewhere: for that, wait on the thing itself (a locator, a response,
  * expect.poll).
+ * GATEWINDOW-GUARD: lint (eslint.config.js) and HC-FEG-004 refuse a non-literal name; this refuses one at runtime.
  */
 export async function gateWindow(page: Page, window: keyof typeof GATE_WINDOWS_MS): Promise<void> {
+  if (typeof window !== 'string' || !Object.prototype.hasOwnProperty.call(GATE_WINDOWS_MS, window)) {
+    throw new Error(`gateWindow takes a window name from GATE_WINDOWS_MS, got ${typeof window} ${String(window)}`);
+  }
   await page.waitForTimeout(GATE_WINDOWS_MS[window]);
 }
 const round1 = (value: number) => Math.round(value * 10) / 10;
