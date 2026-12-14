@@ -59,6 +59,16 @@ The allowlist is `src/backend/tests/fixtures/evidence/synthetic_allowlist.json`.
 
 The same test also runs the guard over fixtures: one good bundle that passes and planted bad bundles (a non-synthetic name, a hash mismatch, a missing gate result, a HAR file, a PNG, a JSON line in the log, a HAR saved as summary.json) that must each fail. `src/frontend/src/__tests__/verify-bundle.test.ts` shows the writer and the gate refuse the same faults.
 
+## Pre-commit hook
+
+`scripts/hooks/pre-commit` blocks any commit that adds or changes anything under `docs/evidence/` unless the guard passes for every touched bundle. Install it once per clone, from anywhere inside it:
+
+```sh
+scripts/install_hooks.sh
+```
+
+The script sets `core.hooksPath` to `scripts/hooks` for the clone that holds it, prints what it did (and the old value, if it replaced one), and can be run again safely. A commit that touches nothing under `docs/evidence/` is not slowed down: the hook exits before it starts python. Otherwise it copies the **staged** files (the index, not the working tree) to a temp folder and runs `python3 src/backend/tests/test_evidence_bundles.py --check <bundle>` on each touched bundle, so a bad file that was staged and then fixed only in the working tree is still refused. A staged file outside any bundle is refused too (the root `README.md` is the one exception), and deleting a whole bundle passes. If the guard cannot run (no python, or strict redaction did not load) the commit is refused (fail closed); set `HC_PYTHON` to a python3 that can run the guard, the same variable the writer reads. A hook is local and can be skipped, so the CI guard stays the backstop.
+
 ## What the guarantee is, and what it cannot see
 
 The guarantee is **provenance plus a scan before the write plus a scan in CI**: the writer runs the patient-data gate itself, checks the profile names, and runs the guard on the staged bundle before it lands; CI runs the same guard over everything committed. It is not a proof that no real data is present. Residual risks:
@@ -66,5 +76,5 @@ The guarantee is **provenance plus a scan before the write plus a scan in CI**: 
 - **No image or recording is committed**, so there are no pixels the scan cannot read. The type rule looks at file names. The one place bytes could still ride along is a text file, so a log line over 1000 characters or with a base64-like run of 200 or more characters is refused. These rules catch an accidental single-line blob, such as a logged response body or a `data:` URL. They do not catch a deliberate encoding spread across lines: base64 split into short or spaced pieces, a hex dump or Ascii85 can carry a whole image inside the 64 KB log tail (verified: a 5 KB PNG split into 199-character `INFO` lines passes). The defences against that are provenance (the writer builds the log from the run), PR review and the EVIDENCE-PRECOMMIT hook row, not the scan. The manifest records the gate result the writer saw; the CI guard can only check that it says "pass", not that the run really started clean.
 - **Strict redaction finds labelled values** ("Patient:", "Name:", "DOB:", MRN, phone, email, SSN, address). Until row REDACT-STRICT-GAPS lands, these still pass the guard: a bare name in a log with no label, an undashed SSN, an ISO-style date (`DOB 1961-03-14`) and a name with an apostrophe (O'Brien). Example: `INFO full_name=Margaret Okonkwo ssn 123456789 glucose 182` passes. Only `results[].name` in `summary.json` is also refused when it holds a run of 6 or more digits.
 - **Data outside the worktree** is out of the gate's reach (see above).
-- **A bundle assembled and committed by hand, without the writer, is checked only after the push** (by CI), and this repository is public. Row EVIDENCE-PRECOMMIT adds a pre-commit hook that blocks unscanned evidence; until it lands, always use the writer.
+- **A bundle assembled and committed by hand, without the writer, is checked only after the push** (by CI), and this repository is public. The versioned pre-commit hook (below) blocks unscanned evidence on a clone that has installed it; a clone that has not, or a commit made with hooks skipped, is still checked only by CI, so always use the writer.
 - A `.log` file is ignored by `.gitignore`. Add a bundle's `backend.log` with `git add -f`, or the bundle commits without it and fails its own manifest check.
