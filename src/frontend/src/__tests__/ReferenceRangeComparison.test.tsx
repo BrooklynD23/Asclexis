@@ -70,3 +70,21 @@ describe('ReferenceRangeComparison zero-width range', () => {
     expect(xs[3]).toBeCloseTo(23.3, 1);
   });
 });
+
+describe('ReferenceRangeComparison inverted range (HC-ROS-005, RANGE-ORDER-SINGLE)', () => {
+  // Blind spot: it renders the component with props. ResultsPage hands the stored pair through unchanged
+  // (HC-ROS-007 covers the card), so a page-level wiring change is not seen here.
+  it('HC-ROS-005: an inverted pair (99/70) at value 80 renders nothing: no (Low), (High) or (Normal)', () => {
+    const { container } = render(<ReferenceRangeComparison value={80} refLow={99} refHigh={70} unit="mg/dL" />);
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText(/\(Low\)|\(High\)|\(Normal\)/)).toBeNull();
+    expect(screen.queryByText('Reference Range')).toBeNull();
+  });
+
+  // Blind spot: a pin on the ordered case, so a guard that returns null for every pair would fail here.
+  it('HC-ROS-005: control: 70/99 at value 80 still shows "70 - 99 mg/dL (Normal)"', () => {
+    render(<ReferenceRangeComparison value={80} refLow={70} refHigh={99} unit="mg/dL" />);
+    expect(screen.getByText('70 - 99 mg/dL')).toBeInTheDocument();
+    expect(screen.getByText(/80 mg\/dL \(Normal\)/)).toBeInTheDocument();
+  });
+});
