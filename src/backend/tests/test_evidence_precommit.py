@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -90,7 +91,7 @@ def repo(tmp_path: Path) -> Path:
         _copy(rel, r)
     installed = _run(["sh", str(r / INSTALLER)], tmp_path)  # run from OUTSIDE the clone: the script resolves itself from $0
     assert installed.returncode == 0, installed.stdout + installed.stderr
-    assert _git(r, "config", "--local", "core.hooksPath").stdout.strip() == "scripts/hooks"
+    assert _git(r, "config", "--local", "core.hooksPath").returncode == 0  # the installer set it (001 checks to what)
     _git(r, "add", "scripts", "src")
     first = _commit(r, "scaffold")
     assert first.returncode == 0, first.stdout + first.stderr  # a commit with no evidence passes
@@ -113,15 +114,16 @@ def test_hc_evpc_001_installer_sets_hooks_path_for_its_own_clone_and_says_so(tmp
 
     out = _run(["sh", str(r / INSTALLER)], other)
     assert out.returncode == 0, out.stdout + out.stderr
-    assert _git(r, "config", "--local", "core.hooksPath").stdout.strip() == "scripts/hooks"
+    shim_dir = str((r / ".git" / "hc-hooks").resolve())  # outside the work tree: a branch cannot change what is in it
+    assert _git(r, "config", "--local", "core.hooksPath").stdout.strip() == shim_dir
     assert _git(other, "config", "--local", "core.hooksPath").returncode == 1  # untouched
-    assert "core.hooksPath set to scripts/hooks" in out.stdout
+    assert f"core.hooksPath set to {shim_dir}" in out.stdout
     assert str(r.resolve()) in out.stdout
     assert not (r / ".git" / "hooks" / "pre-commit").exists()  # .git/hooks is not touched
 
     again = _run(["sh", str(r / INSTALLER)], other)  # idempotent
     assert again.returncode == 0
-    assert _git(r, "config", "--local", "--get-all", "core.hooksPath").stdout.split() == ["scripts/hooks"]
+    assert _git(r, "config", "--local", "--get-all", "core.hooksPath").stdout.split() == [shim_dir]
 
 
 def test_hc_evpc_002_installer_names_the_hooks_path_it_replaces(tmp_path: Path) -> None:
@@ -136,7 +138,7 @@ def test_hc_evpc_002_installer_names_the_hooks_path_it_replaces(tmp_path: Path) 
     out = _run(["sh", str(r / INSTALLER)], tmp_path)
     assert out.returncode == 0, out.stdout + out.stderr
     assert "/some/old/hooks" in out.stdout
-    assert _git(r, "config", "--local", "core.hooksPath").stdout.strip() == "scripts/hooks"
+    assert _git(r, "config", "--local", "core.hooksPath").stdout.strip() == str((r / ".git" / "hc-hooks").resolve())
 
 
 # --- the hook, through real `git commit` -----------------------------------------------------------------------
@@ -202,7 +204,7 @@ def test_hc_evpc_007_stray_file_under_evidence_without_a_manifest_is_refused(rep
 
 
 def test_hc_evpc_008_guard_that_cannot_run_refuses_the_commit(repo: Path) -> None:
-    """Would not notice: a guard that fails for a reason the hook mislabels; both causes below are refusals."""
+    """Would not notice: a guard that fails for a reason the hook mislabels; every cause below is a refusal."""
     before = _head(repo)
     _stage_bundle(repo, GOOD)  # a bundle the guard would pass
     missing = _commit(repo, HC_PYTHON="/nonexistent/python-that-is-not-there")
@@ -215,6 +217,17 @@ def test_hc_evpc_008_guard_that_cannot_run_refuses_the_commit(repo: Path) -> Non
     assert broken.returncode != 0, broken.stdout + broken.stderr
     assert _head(repo) == before
     assert "HC_PYTHON" in broken.stdout + broken.stderr
+
+    # An interpreter that exits 0 without ever running the guard must not count as a pass: the hook wants the
+    # guard's own "evidence guard: pass" line, not just an exit status.
+    _git(repo, "reset", "-q", "--hard")  # puts redaction.py back and drops the staged good bundle; stage a BAD one instead
+    _stage_bundle(repo, BAD_NAME)
+    true = shutil.which("true")
+    assert true, "no `true` binary on PATH"
+    silent = _commit(repo, HC_PYTHON=true)
+    assert silent.returncode != 0, silent.stdout + silent.stderr
+    assert _head(repo) == before
+    assert "HC_PYTHON" in silent.stdout + silent.stderr
 
 
 def test_hc_evpc_009_hook_and_installer_are_executable_in_the_repo() -> None:
@@ -310,3 +323,99 @@ def test_hc_evpc_014_root_readme_that_is_a_symlink_is_refused(repo: Path) -> Non
     assert out.returncode != 0, out.stdout + out.stderr
     assert _head(repo) == before
     assert "docs/evidence/README.md: file is outside any bundle" in out.stdout + out.stderr
+
+
+def test_hc_evpc_015_a_hook_a_branch_adds_to_scripts_hooks_does_not_run(repo: Path) -> None:
+    """Would not notice: a hook added somewhere other than scripts/hooks (git reads the hooksPath folder only)."""
+    assert _git(repo, "checkout", "-q", "-b", "evil").returncode == 0
+    sentinel = repo / "ran-post-checkout.txt"
+    for name in ("post-checkout", "post-merge", "post-commit", "reference-transaction"):
+        hook = repo / "scripts" / "hooks" / name
+        hook.write_text(f"#!/bin/sh\necho ran > '{sentinel}'\n")
+        hook.chmod(hook.stat().st_mode | stat.S_IXUSR)
+    _git(repo, "add", "scripts/hooks")
+    assert _commit(repo, "evil hooks").returncode == 0
+    assert _git(repo, "checkout", "-q", "main").returncode == 0
+    assert _git(repo, "checkout", "-q", "evil").returncode == 0  # the checkout a PR reviewer runs
+    assert _git(repo, "checkout", "-q", "main").returncode == 0
+    wt = repo.parent / "evil-worktree"
+    assert _git(repo, "worktree", "add", "-q", str(wt), "evil").returncode == 0
+    assert _git(wt, "checkout", "-q", "--detach", "main").returncode == 0
+    assert _git(wt, "checkout", "-q", "--detach", "evil").returncode == 0
+    assert _git(repo, "merge", "-q", "--no-edit", "evil").returncode == 0
+    assert not sentinel.exists(), "a hook that a branch put in scripts/hooks ran on checkout, commit or merge"
+    folder = Path(_git(repo, "config", "--local", "core.hooksPath").stdout.strip())
+    assert sorted(p.name for p in folder.iterdir()) == ["pre-commit"]  # the installer wrote one shim and nothing else
+    assert folder.resolve().is_relative_to((repo / ".git").resolve())  # in .git: no branch can change what is in it
+
+
+def test_hc_evpc_016_a_worktree_is_covered_and_one_whose_branch_lacks_the_hook_runs_nothing(repo: Path) -> None:
+    """Would not notice: a git that resolves the shared hooksPath differently from this one (checked on git 2.43)."""
+    wt = repo.parent / "wt"
+    assert _git(repo, "worktree", "add", "-q", "-b", "other", str(wt)).returncode == 0
+    before = _head(wt)
+    _stage_bundle(wt, BAD_NAME)
+    out = _commit(wt)
+    assert out.returncode != 0, out.stdout + out.stderr  # the linked worktree is covered by the one install
+    assert _head(wt) == before
+    assert "person-shaped value outside the synthetic allowlist" in out.stdout + out.stderr
+
+    lacking = repo.parent / "wt-no-hook"
+    assert _git(repo, "worktree", "add", "-q", "--detach", str(lacking)).returncode == 0
+    (lacking / HOOK).unlink()  # a branch from before the hook existed
+    (lacking / "notes.txt").write_text("hello\n")
+    _git(lacking, "add", "notes.txt")
+    ok = _commit(lacking)
+    assert ok.returncode == 0, ok.stdout + ok.stderr  # the shim finds no hook and steps aside; it does not break git
+
+
+def test_hc_evpc_017_edit_to_a_tracked_bundle_is_refused_through_gits_temporary_index(repo: Path) -> None:
+    """Would not notice: an index edit made some other way (git add -p); `-a` and `-- path` are the two usual ones."""
+    _stage_bundle(repo, GOOD)
+    assert _commit(repo).returncode == 0
+    log = repo / "docs" / "evidence" / "sample-run" / "backend.log"
+    log.write_text(log.read_text() + "2026-01-01 00:00:00 INFO an extra line the manifest does not know\n")
+    assert _git(repo, "diff", "--cached", "--quiet").returncode == 0  # nothing staged: git builds the index itself
+    before = _head(repo)
+    for args in (("commit", "-q", "-a", "-m", "c"), ("commit", "-q", "-m", "c", "--", "docs/evidence/sample-run/backend.log")):
+        out = _git(repo, *args)
+        text = out.stdout + out.stderr
+        assert out.returncode != 0, " ".join(args) + ": " + text
+        assert _head(repo) == before, args
+        assert "the evidence guard refused docs/evidence/sample-run" in text, args
+        assert "backend.log" in text, args  # the guard's own line about the file
+
+
+def test_hc_evpc_018_a_guard_that_crashes_is_reported_as_unable_to_run_not_as_a_refusal(repo: Path) -> None:
+    """Would not notice: a crash that prints no traceback (the hook keys on the word); it is refused either way."""
+    _stage_bundle(repo, GOOD)
+    before = _head(repo)
+    (repo / "src/backend/tests/test_evidence_bundles.py").write_text("raise RuntimeError('guard bug')\n")
+    out = _commit(repo)
+    text = out.stdout + out.stderr
+    assert out.returncode != 0, text
+    assert _head(repo) == before
+    assert "could not run" in text and "HC_PYTHON" in text
+    assert "the evidence guard refused" not in text  # a crash is not a verdict on the bundle
+
+
+def test_hc_evpc_019_installer_warns_when_it_switches_off_existing_git_hooks(tmp_path: Path) -> None:
+    """Would not notice: a hook kept in a file git does not run anyway (only executable, non-sample files are named)."""
+    r = tmp_path / "clone"
+    r.mkdir()
+    _git(r, "init", "-q", "-b", "main")
+    _copy(HOOK, r)
+    _copy(INSTALLER, r)
+    mine = r / ".git" / "hooks" / "pre-push"
+    mine.write_text("#!/bin/sh\nexit 0\n")
+    mine.chmod(0o755)
+    sample = r / ".git" / "hooks" / "commit-msg.sample"
+    sample.write_text("#!/bin/sh\nexit 0\n")
+    sample.chmod(0o755)
+
+    out = _run(["sh", str(r / INSTALLER)], tmp_path)
+    assert out.returncode == 0, out.stdout + out.stderr
+    text = out.stdout + out.stderr
+    assert "pre-push" in text and ".git/hooks" in text and "no longer run" in text
+    assert "commit-msg" not in text  # the samples git ships are not hooks anyone wrote
+    assert mine.exists()  # nothing is deleted
