@@ -2,11 +2,11 @@
 """Read one build-program queue row without printing the whole queue (DOCS-QUEUE-CLI). Read-only, stdlib only.
 
 Usage (run from the repo root):
-    python3 scripts/queue.py get ID [--ref R] [--json]   the row's cells plus its source file and line
-    python3 scripts/queue.py ready [--ref R]             READY rows: id, lane, est h, kind cut to 80 characters
-    python3 scripts/queue.py plan ID [--ref R]           the plan sections the row links to, nothing else
-    python3 scripts/queue.py licence ID [--ref R]        the row's expanded licence tokens
-    python3 scripts/queue.py search TEXT [--ref R]       matching ids, file:line and a 200-character snippet
+    python3 scripts/queue_cli.py get ID [--ref R] [--json]   the row's cells plus its source file and line
+    python3 scripts/queue_cli.py ready [--ref R]             READY rows: id, lane, est h, kind cut to 80 characters
+    python3 scripts/queue_cli.py plan ID [--ref R]           the plan sections the row links to, nothing else
+    python3 scripts/queue_cli.py licence ID [--ref R]        the row's expanded licence tokens
+    python3 scripts/queue_cli.py search TEXT [--ref R]       matching ids, file:line and a 200-character snippet
 
 Everything is read with `git ls-tree` and `git show REF:path` (default ref origin/main). Nothing is written,
 no network call is made. The queue file and the owner-decisions files are found by the licence gate's globs,
@@ -41,7 +41,7 @@ LINK = re.compile(r"\]\(([^)#\s]+\.md)#([^)\s]+)\)")
 
 
 def die(msg: str) -> NoReturn:
-    print(f"queue.py: {msg}", file=sys.stderr)
+    print(f"queue_cli.py: {msg}", file=sys.stderr)
     raise SystemExit(1)
 
 
@@ -136,7 +136,7 @@ def cmd_plan(a) -> int:
             seen.add((path, anchor))
             section = gate._section(show(a.ref, path) or "", anchor)
             if not section:
-                print(f"queue.py: WARN {path}#{anchor} not found at {a.ref}", file=sys.stderr)
+                print(f"queue_cli.py: WARN {path}#{anchor} not found at {a.ref}", file=sys.stderr)
                 continue
             print(f"== {path}#{anchor} ==\n{section}")
             printed += 1
