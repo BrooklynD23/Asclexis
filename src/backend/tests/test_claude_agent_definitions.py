@@ -221,6 +221,36 @@ PM_LINE = (
     "You do not dispatch agents and do not edit files: you return a plan and briefs "
     "for the orchestrator to run."
 )
+# Network bound of each reviewer's Bash sentence. The one PR comment is a network
+# write, so the sentence names it as the only exception (review round 1, MAJOR).
+_REVIEWER_COMMENT_EXCEPTION = (
+    ", with one exception: the single PR comment below, posted through the REST API from a "
+    "body file in your scratch folder (`gh api repos/{owner}/{repo}/issues/<n>/comments "
+    "-F body=@<file>`)."
+)
+REVIEWER_BASH_LINES = {
+    "reviewer-safety": "No command that writes, installs or reaches the network beyond "
+    "`git fetch origin`" + _REVIEWER_COMMENT_EXCEPTION,
+    "reviewer-code": "No command that writes, installs or reaches the network beyond "
+    "`git fetch origin`" + _REVIEWER_COMMENT_EXCEPTION,
+    "reviewer-ui": "No command that writes, installs, starts a server or reaches the network "
+    "beyond `git fetch origin`" + _REVIEWER_COMMENT_EXCEPTION,
+}
+READ_ONLY_BASH_PREFIX = "Use Bash only to read"
+SWEEPER_GET_LINE = "Never use `gh api` with a method other than GET."
+GH_API_METHOD_LINE = (
+    "Pass `-X GET` whenever you add -f or -F, because `gh api` switches to POST on its own "
+    "once either is passed; never use --input."
+)
+PM_BASH_LINE = "No command that writes, installs or reaches the network beyond that."
+# Safety-lens anchors for reviewer-safety, beyond the ask-first paths 013 already pins.
+SAFETY_LENS_ANCHORS = (
+    "PHI leaks:",
+    "`strict`",
+    "`GET /export/csv`",
+    "`ProfileDbSession`",
+    "Audit logging on every route",
+)
 BUILD_SHARED_LINES = (
     "Lead with the result. Name every deviation and every check you skipped.",
     "A message with no tool call ends your run. Wait only with one foreground call of at most 270 s.",
@@ -502,6 +532,10 @@ def test_hc_agents_013_review_agent_bodies_state_their_rules() -> None:
     one PR comment; reviewer-code names the recurring-failures list and the HTTP
     route-test helper; pr-sweeper is report-only; pm-lane neither dispatches nor
     edits; flake-diagnostician keeps the Playwright-lane and never-weaken rules.
+    The read-only Bash bound is pinned for each body that has one: the reviewers'
+    sentence names the single PR comment as its only network write, the sweeper
+    and pm-lane say `-X GET` (gh api turns to POST once -f or -F is passed), and
+    reviewer-safety keeps its lens anchors (PHI, `strict`, export, isolation, audit).
     Any body that mentions pytest must send it through the slot script."""
     problems: list[str] = []
     for name in REVIEW_AGENTS:
@@ -515,12 +549,17 @@ def test_hc_agents_013_review_agent_bodies_state_their_rules() -> None:
             MAIN_CHECKOUT_LINE,
             *BUILD_SHARED_LINES,
         ]
+        if name != "flake-diagnostician":
+            required.append(READ_ONLY_BASH_PREFIX)
         if name in REVIEWERS:
             required += [VERDICT_CONTRACT_LINE, NO_APPROVE_LINE, COMMENT_RULE_LINE]
+            required.append(REVIEWER_BASH_LINES[name])
+        if name == "reviewer-safety":
+            required += SAFETY_LENS_ANCHORS
         if name == "pr-sweeper":
-            required.append(SWEEPER_LINE)
+            required += [SWEEPER_LINE, SWEEPER_GET_LINE, GH_API_METHOD_LINE]
         if name == "pm-lane":
-            required.append(PM_LINE)
+            required += [PM_LINE, PM_BASH_LINE, GH_API_METHOD_LINE]
         if name == "flake-diagnostician":
             required += [PLAYWRIGHT_LINE, NO_WEAKEN_LINE]
         if name == "reviewer-code":
