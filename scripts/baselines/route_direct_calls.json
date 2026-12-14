@@ -13,7 +13,6 @@
   "test_observation_panel_snapshots.py": {"direct_calls": 2, "raises_http_exception": 0},
   "test_observations_audit.py": {"direct_calls": 1, "raises_http_exception": 0},
   "test_profile_recovery.py": {"direct_calls": 2, "raises_http_exception": 0},
-  "test_search.py": {"direct_calls": 4, "raises_http_exception": 2},
   "test_structured_import.py": {"direct_calls": 10, "raises_http_exception": 3},
   "test_unit_conversion.py": {"direct_calls": 7, "raises_http_exception": 0}
 }
