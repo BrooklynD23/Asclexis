@@ -16,7 +16,6 @@ import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -28,8 +27,11 @@ from api.export import _fhir_store
 from api.export import router as export_router
 from core.auth import get_profile_db_session
 from core.profile_database import ProfileDatabaseBase
+from models import CarePlanTask, Document, DocumentCategory, Medication, Observation
+from models.document_category import DocumentEntity
 from modules.fhir_export import build_fhir_bundle
-from tests.support.routes import no_logout_cutoff, route_client
+from tests.support.master_db import audit_rows, make_master_db, seed_profile, use_master
+from tests.support.routes import route_client
 
 
 def _obs(**overrides) -> dict:
@@ -460,56 +462,14 @@ class TestResourceCounts:
 # ---------------------------------------------------------------------------
 
 
-class _Scalars:
-    def __init__(self, items):
-        self.items = items
-
-    def all(self):
-        return self.items
-
-
-class _Result:
-    def __init__(self, one=None, items=None):
-        self.one = one
-        self.items = items or []
-
-    def scalar_one_or_none(self):
-        return self.one
-
-    def scalars(self):
-        return _Scalars(self.items)
-
-    def all(self):  # the export_artifact prune select (EXPORT-LIVE-LOGIN)
-        return self.items
-
-
-def _fake_profile(profile_id: str, display_name: str = "Jane Doe"):
-    return type("Profile", (), {"id": profile_id, "display_name": display_name})()
-
-
-class _FhirMasterDb:
-    """Master DB double: `execute` answers the route's Profile read (and, via
-    no_logout_cutoff, the download's logout-cutoff read), and `add` is synchronous as on
-    the real AsyncSession, so the audit rows the routes write can be read back (a bare
-    AsyncMock would stay green if an audit were deleted: AGU-W1-MEDS)."""
-
-    def __init__(self, profile=None):
-        self.added: list = []
-        self.commit_calls = 0
-        self.execute = AsyncMock(return_value=_Result(one=profile))
-        no_logout_cutoff(self)
-
-    def add(self, obj):
-        self.added.append(obj)
-
-    async def commit(self):
-        self.commit_calls += 1
-
-    async def rollback(self):
-        return None
-
-    def audit_types(self) -> list[str]:
-        return [a.event_type for a in self.added]
+@pytest.fixture
+def master(tmp_path):
+    """A real file-backed master DB holding the profiles the routes read: audit_rows()
+    sees only COMMITTED rows."""
+    db = make_master_db(tmp_path)
+    seed_profile(db, "test-profile", "Jane Doe")
+    seed_profile(db, "owner-profile", "Owner Person")
+    return db
 
 
 @pytest_asyncio.fixture
@@ -539,38 +499,101 @@ def _clean_fhir_store():
 
 
 @contextmanager
-def _export_client(profile_vault, session_profile: str = "test-profile", profile=None):
-    """Yield (client, master_db): the real export router at /export behind route_client, so
-    auth, the UUID check and request validation run for real."""
-    master_db = _FhirMasterDb(profile if profile is not None else _fake_profile(session_profile))
-    with route_client(
-        export_router, "/export", profile_id=session_profile, master_db=master_db
-    ) as client:
+def _export_client(profile_vault, master, session_profile: str = "test-profile"):
+    """Yield the real export router at /export behind route_client, so auth, the UUID
+    check and request validation run for real; audit rows land in the real `master` DB."""
+    with route_client(export_router, "/export", profile_id=session_profile) as client:
 
         async def _override_profile_db():
             return profile_vault
 
         client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
-        yield client, master_db
+        use_master(client, master)
+        yield client
+
+
+# Distinctive markers, so a leak of any one of them into a bundle is unambiguous.
+_MED_NAME = "Zyxomedine"
+_ANALYTE = "zyxo_marker"
+_CONDITION = "Zyxo syndrome"
+_TASK_TITLE = "Repeat Zyxo labs"
+
+
+async def _seed_vault(db: AsyncSession) -> None:
+    """One verified record of every kind the FHIR export can emit, for test-profile."""
+    doc_id = str(uuid.uuid4())
+    db.add(
+        Document(
+            id=doc_id,
+            profile_id="test-profile",
+            path_hash="x" * 64,
+            content_hash="y" * 64,
+            doc_type="lab_pdf",
+            source="visit.pdf",
+            status="parsed",
+            imported_at=datetime(2026, 6, 1, 12, 0, 0),
+            collection_date=datetime(2026, 5, 30, 9, 0, 0),
+        )
+    )
+    db.add(DocumentCategory(doc_id=doc_id, category="visit_notes", confidence=0.9, classified_by="rule"))
+    db.add(
+        DocumentEntity(
+            doc_id=doc_id,
+            category="visit_notes",
+            entity_type="diagnosis",
+            entity_value=_CONDITION,
+            confidence=0.9,
+            quote=f"Assessment: {_CONDITION}",
+            verified_by_user=True,
+            extraction_version="rule-v2",
+        )
+    )
+    db.add(
+        Observation(
+            id=str(uuid.uuid4()),
+            profile_id="test-profile",
+            doc_id=doc_id,
+            analyte_canonical=_ANALYTE,
+            analyte_raw=_ANALYTE,
+            value=7.2,
+            unit="%",
+            user_verified=True,
+            verified_at=datetime(2026, 6, 2),
+            collected_at=datetime(2026, 5, 30, 9, 0, 0),
+        )
+    )
+    db.add(
+        Medication(
+            id=str(uuid.uuid4()),
+            profile_id="test-profile",
+            name=_MED_NAME,
+            frequency="once_daily",
+            is_active=True,
+            started_at=datetime(2026, 1, 1),
+        )
+    )
+    db.add(CarePlanTask(title=_TASK_TITLE, status="open"))
+    await db.commit()
 
 
 @pytest.mark.asyncio
 class TestFhirExportApi:
-    async def test_hc_fhir_100_confirm_false_returns_400(self, profile_vault):
+    async def test_hc_fhir_100_confirm_false_returns_400(self, profile_vault, master):
         stored_before = set(_fhir_store)
-        with _export_client(profile_vault) as (client, master_db):
+        with _export_client(profile_vault, master) as client:
             response = client.post("/export/fhir", json={"confirm": False})
 
         assert response.status_code == 400, response.text
         assert response.json()["detail"] == "FHIR export requires confirm=true in the request body."
         assert "confirm=true" in response.json()["detail"]
         # Refused before any data was read, stored or audited.
-        master_db.execute.assert_not_awaited()
-        assert master_db.added == []
+        assert audit_rows(master) == []
         assert set(_fhir_store) == stored_before
 
-    async def test_hc_fhir_101_generate_returns_bundle_summary_and_audits(self, profile_vault):
-        with _export_client(profile_vault) as (client, master_db):
+    async def test_hc_fhir_101_generate_returns_bundle_summary_and_audits(
+        self, profile_vault, master
+    ):
+        with _export_client(profile_vault, master) as client:
             response = client.post("/export/fhir", json={"confirm": True})
 
         # response_model=FhirExportResponse covers the old shape check.
@@ -581,20 +604,22 @@ class TestFhirExportApi:
         assert uuid.UUID(body["export_id"])
         assert body["export_id"] in _fhir_store
 
-        assert len(master_db.added) == 1
-        audit = master_db.added[0]
+        # audit_rows reads only COMMITTED rows on the master DB.
+        rows = audit_rows(master)
+        assert len(rows) == 1
+        audit = rows[0]
         assert audit.event_type == "export.create"
+        assert audit.entity_type == "export"
         assert audit.profile_id == "test-profile"
         details = json.loads(audit.details_json)
         assert details["export_type"] == "fhir_r4"
         assert details["export_id"] == body["export_id"]
         assert details["resource_counts"] == body["resource_counts"]
-        assert master_db.commit_calls >= 1
 
-    async def test_hc_fhir_102_download_happy_path(self, profile_vault):
+    async def test_hc_fhir_102_download_happy_path(self, profile_vault, master):
         # Generate then download through HTTP: the stored entry is the route's own, not a
         # hand-seeded dict, so the session-binding and logout-cutoff checks run on real state.
-        with _export_client(profile_vault) as (client, master_db):
+        with _export_client(profile_vault, master) as client:
             export_id = client.post("/export/fhir", json={"confirm": True}).json()["export_id"]
             response = client.get(f"/export/fhir/{export_id}/download")
 
@@ -608,50 +633,58 @@ class TestFhirExportApi:
         assert bundle["resourceType"] == "Bundle"
         assert any(e["resource"]["resourceType"] == "Patient" for e in bundle["entry"])
 
-        assert master_db.audit_types() == ["export.create", "export.create"]
-        download_audit = master_db.added[1]
+        rows = audit_rows(master)
+        assert [r.event_type for r in rows] == ["export.create", "export.create"]
+        download_audit = rows[1]
         assert download_audit.profile_id == "test-profile"
         details = json.loads(download_audit.details_json)
         assert details["export_type"] == "fhir_r4_download"
         assert details["export_id"] == export_id
 
-    async def test_hc_fhir_103_download_unknown_id_404(self, profile_vault):
-        with _export_client(profile_vault) as (client, master_db):
+    async def test_hc_fhir_103_download_unknown_id_404(self, profile_vault, master):
+        with _export_client(profile_vault, master) as client:
             response = client.get(f"/export/fhir/{uuid.uuid4()}/download")
 
         assert response.status_code == 404, response.text
         assert response.json()["detail"] == "FHIR export not found"
-        assert master_db.added == []
+        assert audit_rows(master) == []
 
-    async def test_hc_fhir_103b_download_non_uuid_id_400(self, profile_vault):
-        with _export_client(profile_vault) as (client, master_db):
+    async def test_hc_fhir_103b_download_non_uuid_id_400(self, profile_vault, master):
+        with _export_client(profile_vault, master) as client:
             response = client.get("/export/fhir/not-a-uuid/download")
 
         assert response.status_code == 400, response.text
         assert response.json()["detail"] == "Invalid export_id format"
-        assert master_db.added == []
+        assert audit_rows(master) == []
 
-    async def test_hc_fhir_104_download_cross_profile_403(self, profile_vault):
+    async def test_hc_fhir_104_download_cross_profile_403(self, profile_vault, master):
         # A caller id of its own: the denial audit is capped per caller within the process.
         intruder = f"intruder-{uuid.uuid4()}"
-        with _export_client(profile_vault, "owner-profile") as (owner, _owner_master):
+        with _export_client(profile_vault, master, "owner-profile") as owner:
             export_id = owner.post("/export/fhir", json={"confirm": True}).json()["export_id"]
         assert _fhir_store[export_id]["profile_id"] == "owner-profile"
+        assert [r.event_type for r in audit_rows(master)] == ["export.create"]
 
-        with _export_client(profile_vault, intruder) as (client, master_db):
+        with _export_client(profile_vault, master, intruder) as client:
             response = client.get(f"/export/fhir/{export_id}/download")
 
         assert response.status_code == 403, response.text
         assert response.json() == {"detail": "Access denied to this export"}
         # The bundle is not served, and the refusal is audited as a denial, not a download.
         assert "Bundle" not in response.text
-        assert master_db.audit_types() == ["denial.cross_profile"]
-        denial = master_db.added[0]
+        rows = audit_rows(master)
+        assert [r.event_type for r in rows] == ["export.create", "denial.cross_profile"]
+        denial = rows[1]
         assert denial.profile_id == intruder
         assert denial.entity_type == "export"
 
-    async def test_hc_fhir_105_include_flags_exclude_fetches_and_resources(self, profile_vault):
-        with _export_client(profile_vault) as (client, _master_db):
+    async def test_hc_fhir_105_include_flags_exclude_fetches_and_resources(
+        self, profile_vault, master
+    ):
+        """The include_* flags decide which PHI leaves in an export. The vault holds one
+        verified record of every kind, so only the flags keep them out of the bundle."""
+        await _seed_vault(profile_vault)
+        with _export_client(profile_vault, master) as client:
             response = client.post(
                 "/export/fhir",
                 json={
@@ -665,10 +698,39 @@ class TestFhirExportApi:
                     "include_care_plan": True,
                 },
             )
+            assert response.status_code == 200, response.text
+            counts = response.json()["resource_counts"]
+            download = client.get(f"/export/fhir/{response.json()['export_id']}/download")
 
-        assert response.status_code == 200, response.text
-        counts = response.json()["resource_counts"]
-        assert counts["Patient"] == 1
-        assert "Observation" not in counts
-        assert "MedicationStatement" not in counts
-        assert "DocumentReference" not in counts
+        # Exactly the Patient and the care plan: nothing else was fetched into the bundle.
+        assert counts == {"Patient": 1, "CarePlan": 1}
+        assert download.status_code == 200, download.text
+        text = download.text
+        for leaked in (_MED_NAME, _ANALYTE, _CONDITION):
+            assert leaked not in text
+        assert _TASK_TITLE in text  # the one resource whose flag is on is present
+
+    async def test_hc_fhir_105b_default_flags_include_every_seeded_record(
+        self, profile_vault, master
+    ):
+        """Control for 105: with default flags the same vault yields every resource type
+        and every marker, so 105's absences come from the flags and not an empty vault."""
+        await _seed_vault(profile_vault)
+        with _export_client(profile_vault, master) as client:
+            response = client.post("/export/fhir", json={"confirm": True})
+            assert response.status_code == 200, response.text
+            counts = response.json()["resource_counts"]
+            download = client.get(f"/export/fhir/{response.json()['export_id']}/download")
+
+        for resource_type in (
+            "Observation",
+            "MedicationStatement",
+            "Condition",
+            "DocumentReference",
+            "Encounter",
+            "CarePlan",
+        ):
+            assert counts[resource_type] == 1, counts
+        assert download.status_code == 200, download.text
+        for marker in (_MED_NAME, _ANALYTE, _CONDITION, _TASK_TITLE):
+            assert marker in download.text
