@@ -19,9 +19,11 @@ Patient Imported") is read as a name and refused, although every value on the li
 tell it from a real name.
 Strict redaction has no dash rule (owner REDACT-NG-DIFF-B-Q, "Guard only"), so the guard has its own,
 dash_label_name: a capitalised name after "Patient" / "Name" / "Patient Name" / "Test Patient" and a spaced dash,
-en dash or em dash ("Patient - <Name>"). It reads the masked lines (the masks right after the dash dropped, so a name
-after an allowlisted value is found when only spaces separate them) and the line as written, with the same filter
-as the third scan, and it over-refuses on purpose ("Patient - Fasting" is refused); the logs are synthetic.
+en dash or em dash ("Patient - <Name>"). It reads the masked lines (the masks right after the dash dropped), the line
+as written, and a copy of the line as written with the whole allowlisted values right after the dash dropped, so a name
+after an allowlisted value is found when only spaces separate them, after "Patient -" and after "Test Patient -". The
+two line-as-written reads use the same filter as the third scan. It over-refuses on purpose ("Patient - Fasting" is
+refused); the logs are synthetic.
 What it cannot see: a bare name with no label ("Patient:", "Name:", ...) in a log, because strict redaction only
 finds labelled names; a lowercase name after a dash ("Patient - zebediah"), which the guard cannot tell from
 prose ("Patient - denies chest pain"); a dash form the rule does not take, each pinned in HC-EVB-028: no space
@@ -189,6 +191,16 @@ def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
     """
     ordered = sorted(allowed_values, key=len, reverse=True)
     whole_value = [re.compile(rf"(?<![\w-]){re.escape(value)}(?![\w-])") for value in ordered]
+    # A dash and the whole allowlisted values right after it, repeated; each repeat takes one whole value, so the
+    # scan stays linear in the line.
+    dash_values = (
+        re.compile(
+            r"([-\u2013\u2014][^\S\n]+)(?:(?<![\w-])(?:" + "|".join(re.escape(v) for v in ordered if v)
+            + r")(?![\w-])[^\S\n]*)+"
+        )
+        if any(ordered)
+        else None
+    )
     findings: list[str] = []
     for number, line in enumerate(text.splitlines(), start=1):
         # Two maskings, findings from both: every occurrence, and whole occurrences only (a value glued or
@@ -216,10 +228,23 @@ def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
                 rules.add(rule)
         # The dash rule reads the line as written too ("Test Patient - <name>" loses its label once masked), with
         # the same filter: a match that holds nothing but whole allowlisted values and label words is dropped.
-        for match in DASH_LABEL_NAME.finditer(line):
-            rest = "".join(" " if i in allowed_at else line[i] for i in range(*match.span()))
-            if LETTER_OR_DIGIT.search(LABEL_WORD.sub(" ", rest)):
-                rules.add(DASH_RULE)
+        # The second copy of the line has the whole allowlisted values right after a dash dropped, so a name after
+        # them is next to the label ("Test Patient - Playwright E2E Profile <name>"): on the line as written the
+        # 4-word cap or the digit in "E2E" stops the scan inside the allowlisted words. Values and masks before
+        # the dash stay.
+        copies = [line]
+        if dash_values:
+            copies.append(dash_values.sub(r"\1", line))
+        for text_copy in copies:
+            copy_allowed_at = (
+                allowed_at
+                if text_copy is line
+                else {i for pattern in whole_value for match in pattern.finditer(text_copy) for i in range(*match.span())}
+            )
+            for match in DASH_LABEL_NAME.finditer(text_copy):
+                rest = "".join(" " if i in copy_allowed_at else text_copy[i] for i in range(*match.span()))
+                if LETTER_OR_DIGIT.search(LABEL_WORD.sub(" ", rest)):
+                    rules.add(DASH_RULE)
         if rules:
             findings.append(f"line {number}: {', '.join(sorted(rules))}")
     return findings
@@ -1127,6 +1152,8 @@ def test_hc_evb_028_dash_label_rule_keeps_synthetic_and_ordinary_lines_clean() -
         "INFO Name - Test Profile",
         "INFO Test Patient - Test Profile",
         "INFO Patient \u2013 Playwright E2E Profile",
+        "INFO Test Patient - Playwright E2E Profile",
+        "INFO Test Patient - Test Profile Test Profile",
     ):
         assert person_shaped_findings(line, []), f"the allowlist is what clears it, proves nothing without: {line}"
         assert person_shaped_findings(line, allowed) == [], line
