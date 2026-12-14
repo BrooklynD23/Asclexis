@@ -28,7 +28,7 @@ Would NOT notice: patient rows leaking between vaults (the vaults hold schema on
 isolation is judged on bytes and on the plaintext master copy inside a backup); a route
 that accepts a dead token only some steps after its death, other than the two swept each
 step; wrong-password and rate-limit paths; token expiry; the recover and change-password
-routes; deleted bytes left in freed SQLite pages; bcrypt at product cost (this test
+routes (other than the sessions they end, `test_hc_smp_006`); deleted bytes left in freed SQLite pages; bcrypt at product cost (this test
 runs it at minimum cost for runtime; key sealing and SQLCipher are at product settings).
 """
 
@@ -800,6 +800,77 @@ def test_hc_smp_002_lock_and_logout_end_every_session_of_the_profile(machine, en
     assert statuses(first, a) == [401] * 5
     assert statuses(sibling, a) == [401] * 5
     assert _me(machine, bystander) == 200
+
+
+@pytest.mark.parametrize("operation", ["recover", "change-password"])
+def test_hc_smp_006_password_recovery_and_change_end_every_session_of_the_profile(
+    machine, operation
+):
+    """SESSIONS-END-ON-PASSWORD: recovering a profile with its code, or changing its
+    password, ends every session of the profile, the caller's old token included, and
+    hands back a fresh token. The other profile's token is not touched, and a failed
+    attempt (wrong code, wrong current password) ends nothing.
+    Would NOT notice: a failure after the credential commit (vault open, second commit);
+    what a restart does to this bump (HC-SMP-003 and 004 cover the mechanism)."""
+    machine.two_profiles()
+    client, a, b = machine.client, machine.slots["a"], machine.slots["b"]
+    first = a.live[0]
+    new_password = "Brand-New-456"
+
+    def statuses(token: str, slot: Slot) -> list[int]:
+        return [
+            client.request(
+                method, path.format(backup_id=slot.backups[0]), headers=_auth(token)
+            ).status_code
+            for method, path in SIBLING_ROUTES
+        ]
+
+    sibling, bystander = _login(machine, a), _login(machine, b)
+    # Positive control: before the operation, both of A's tokens are accepted.
+    assert (_me(machine, first), _me(machine, sibling)) == (200, 200)
+
+    if operation == "recover":
+        issued = client.post(
+            f"/profiles/{a.pid}/recovery-code", json={"password": PASSWORD}, headers=_auth(first)
+        )
+        assert issued.status_code == 200, issued.text
+        code = issued.json()["recovery_code"]
+        wrong = ("B" if code[0] == "A" else "A") + code[1:]  # well-formed, not the code
+        failed = client.post(
+            f"/profiles/{a.pid}/recover", json={"recovery_code": wrong, "new_password": new_password}
+        )
+    else:
+        failed = client.post(
+            f"/profiles/{a.pid}/change-password",
+            json={"current_password": "Not-The-Password-1", "new_password": new_password},
+            headers=_auth(first),
+        )
+    # Negative control: a failed attempt ends nothing. Without it, a product that ended
+    # the sessions on every call (open to anyone who can send a wrong code) would pass.
+    assert failed.status_code == 401, failed.text
+    assert (_me(machine, first), _me(machine, sibling)) == (200, 200)
+    backups_before = _tree(machine.root / "backups")
+
+    if operation == "recover":
+        done = client.post(
+            f"/profiles/{a.pid}/recover", json={"recovery_code": code, "new_password": new_password}
+        )
+    else:
+        done = client.post(
+            f"/profiles/{a.pid}/change-password",
+            json={"current_password": PASSWORD, "new_password": new_password},
+            headers=_auth(first),
+        )
+        assert done.json().get("status") == "password_changed", done.text
+    assert done.status_code == 200, done.text
+    fresh = done.json()["access_token"]
+
+    assert statuses(first, a) == [401] * 5, "the caller's old token outlived the " + operation
+    assert statuses(sibling, a) == [401] * 5, "a sibling token outlived the " + operation
+    assert _me(machine, fresh) == 200
+    assert _tree(machine.root / "backups") == backups_before, "a refused token made a backup"
+    # The other profile's session is untouched (its POST makes a backup: 201).
+    assert statuses(bystander, b) == [200, 200, 201, 200, 200]
 
 
 @pytest.mark.parametrize("how", ["deleted", "corrupt", "schema mismatch"])
