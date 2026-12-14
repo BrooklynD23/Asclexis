@@ -5,7 +5,7 @@ import { spawnSync } from 'child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
-import { dirname, resolve } from 'path';
+import { dirname, relative, resolve } from 'path';
 
 const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const RULE_ID = 'no-restricted-syntax';
@@ -20,14 +20,15 @@ function makeEslint() {
 }
 
 // ESLint 9.39 reads eslint-suppressions.json only in the CLI, not in the Node API, so the tree run goes through the CLI.
-function lintTreeWithCli(extraArgs: string[]) {
+function lintTreeWithCli(extraArgs: string[], target = 'e2e') {
   const run = spawnSync(
     process.execPath,
-    [resolve(frontendRoot, 'node_modules/eslint/bin/eslint.js'), 'e2e', '--format', 'json', ...extraArgs],
+    [resolve(frontendRoot, 'node_modules/eslint/bin/eslint.js'), target, '--format', 'json', ...extraArgs],
     { cwd: frontendRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const results = JSON.parse(run.stdout) as ESLint.LintResult[];
-  return { status: run.status, hits: waitBanMessages(results) };
+  const files = results.filter((r) => waitBanMessages([r]).length > 0).map((r) => r.filePath);
+  return { status: run.status, hits: waitBanMessages(results), files };
 }
 
 function waitBanMessages(results: ESLint.LintResult[]) {
@@ -79,14 +80,23 @@ export async function planted(page: Page) {
     expect(status).toBe(0);
   }, 120000);
 
-  it('HC-FEG-001e: the rule does fire on the real e2e specs when suppressions are bypassed', () => {
+  it('HC-FEG-001e: a planted waitForTimeout spec on disk in e2e fails the real CLI with suppressions bypassed', () => {
+    // The real e2e folder has no site left, so the ban is proven on a spec planted inside the e2e tree on disk.
+    const plantedDir = mkdtempSync(resolve(frontendRoot, 'e2e', 'feg-001e-'));
     const dir = mkdtempSync(resolve(tmpdir(), 'eslint-supp-'));
     try {
+      const planted = resolve(plantedDir, 'planted.spec.ts');
+      writeFileSync(planted, PLANTED);
       const empty = resolve(dir, 'empty.json');
       writeFileSync(empty, '{}');
-      const { hits } = lintTreeWithCli(['--suppressions-location', empty]);
-      expect(hits.length).toBeGreaterThan(0);
+      const target = relative(frontendRoot, planted);
+      const { status, hits, files } = lintTreeWithCli(['--suppressions-location', empty], target);
+      expect(hits).toHaveLength(1);
+      expect(hits[0].message).toContain('Why banned');
+      expect(files).toEqual([planted]);
+      expect(status).not.toBe(0);
     } finally {
+      rmSync(plantedDir, { recursive: true, force: true });
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120000);
