@@ -16,6 +16,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -576,9 +577,33 @@ async def _seed_vault(db: AsyncSession) -> None:
     await db.commit()
 
 
+@pytest.fixture
+def fetch_spies(monkeypatch):
+    """Wrap every profile-DB read the FHIR generate route makes, keeping real behaviour.
+
+    The include_* flags must stop the read itself, not only the bundle builder's filter."""
+    import api.export as export_module
+
+    names = (
+        "_fetch_observations",
+        "_fetch_all_medication_dicts",
+        "_fetch_document_dicts_for_fhir",
+        "_fetch_fhir_entity_dicts",
+        "_fetch_care_task_dicts_for_fhir",
+    )
+    spies = {}
+    for name in names:
+        spy = AsyncMock(wraps=getattr(export_module, name))
+        monkeypatch.setattr(export_module, name, spy)
+        spies[name] = spy
+    return spies
+
+
 @pytest.mark.asyncio
 class TestFhirExportApi:
-    async def test_hc_fhir_100_confirm_false_returns_400(self, profile_vault, master):
+    async def test_hc_fhir_100_confirm_false_returns_400(
+        self, profile_vault, master, fetch_spies
+    ):
         stored_before = set(_fhir_store)
         with _export_client(profile_vault, master) as client:
             response = client.post("/export/fhir", json={"confirm": False})
@@ -587,6 +612,8 @@ class TestFhirExportApi:
         assert response.json()["detail"] == "FHIR export requires confirm=true in the request body."
         assert "confirm=true" in response.json()["detail"]
         # Refused before any data was read, stored or audited.
+        for spy in fetch_spies.values():
+            spy.assert_not_awaited()
         assert audit_rows(master) == []
         assert set(_fhir_store) == stored_before
 
@@ -679,7 +706,7 @@ class TestFhirExportApi:
         assert denial.entity_type == "export"
 
     async def test_hc_fhir_105_include_flags_exclude_fetches_and_resources(
-        self, profile_vault, master
+        self, profile_vault, master, fetch_spies
     ):
         """The include_* flags decide which PHI leaves in an export. The vault holds one
         verified record of every kind, so only the flags keep them out of the bundle."""
@@ -709,9 +736,18 @@ class TestFhirExportApi:
         for leaked in (_MED_NAME, _ANALYTE, _CONDITION):
             assert leaked not in text
         assert _TASK_TITLE in text  # the one resource whose flag is on is present
+        # The excluded kinds were never READ from the vault, not just filtered afterwards.
+        fetch_spies["_fetch_care_task_dicts_for_fhir"].assert_awaited_once()
+        for name in (
+            "_fetch_observations",
+            "_fetch_all_medication_dicts",
+            "_fetch_document_dicts_for_fhir",
+            "_fetch_fhir_entity_dicts",
+        ):
+            fetch_spies[name].assert_not_awaited()
 
     async def test_hc_fhir_105b_default_flags_include_every_seeded_record(
-        self, profile_vault, master
+        self, profile_vault, master, fetch_spies
     ):
         """Control for 105: with default flags the same vault yields every resource type
         and every marker, so 105's absences come from the flags and not an empty vault."""
@@ -734,3 +770,6 @@ class TestFhirExportApi:
         assert download.status_code == 200, download.text
         for marker in (_MED_NAME, _ANALYTE, _CONDITION, _TASK_TITLE):
             assert marker in download.text
+        # Control for 105's not-awaited checks: with default flags every read happens.
+        for spy in fetch_spies.values():
+            spy.assert_awaited_once()
