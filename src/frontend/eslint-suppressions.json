@@ -1,9 +1,4 @@
 {
-  "e2e/ui-review.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/components/layout/CommandPalette.tsx": {
     "no-restricted-syntax": {
       "count": 2
