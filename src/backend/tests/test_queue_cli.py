@@ -1,6 +1,7 @@
 """scripts/queue.py and scripts/decisions.py: read-only queue and owner-decision lookups (DOCS-QUEUE-CLI).
 
-Every test runs the CLIs as subprocesses against a throwaway git repo built under tmp_path, with --ref HEAD.
+Every test runs the CLIs as subprocesses against a throwaway git repo built under tmp_path, with --ref HEAD
+(except HC-QCLI-013, which leaves --ref off to test the default).
 
 HC-QCLI-001  an unknown id exits 1 with a message and no traceback (queue get/plan/licence, decisions get)
 HC-QCLI-002  queue get returns the row's cells with its source file and line (text and --json)
@@ -13,6 +14,9 @@ HC-QCLI-008  decisions find caps each row at 1500 characters unless --full, with
 HC-QCLI-009  decisions get returns the full row for an id followed by a parenthesis
 HC-QCLI-010  every subcommand leaves the fixture repo untouched (git status, mtimes, bytes)
 HC-QCLI-011  a bad --ref exits 1 with a message and no traceback
+HC-QCLI-012  an id that is done in one row and open in another: get, licence and plan return the open row, with
+             a `duplicates` list; two open rows, or only done rows, are reported and exit 1
+HC-QCLI-013  with no --ref both CLIs read origin/main (absent from the fixture repo, so exit 1 naming it)
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -128,11 +133,14 @@ def repo(tmp_path_factory) -> Path:
     return root
 
 
-def _run(script: Path, repo: Path, *args: str) -> subprocess.CompletedProcess:
+def _run(script: Path, repo: Path, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
     # Files, not pipes: a hung child must not block on pipe EOF (recurring-failures 21).
     out, err = repo / ".." / f"{repo.name}.out", repo / ".." / f"{repo.name}.err"
     with open(out, "w") as fo, open(err, "w") as fe:
-        p = subprocess.run([sys.executable, str(script), *args], cwd=repo, stdout=fo, stderr=fe, timeout=60)
+        p = subprocess.run(
+            [sys.executable, str(script), *args], cwd=repo, stdout=fo, stderr=fe, timeout=60,
+            env={**os.environ, **env} if env else None,
+        )
     return subprocess.CompletedProcess(p.args, p.returncode, Path(out).read_text(), Path(err).read_text())
 
 
@@ -195,12 +203,11 @@ def test_hc_qcli_002_get_returns_cells_file_and_line(repo):
 
 def test_hc_qcli_003_row_only_in_first_sorted_archive_is_found(repo):
     # queue-archive-a.md sorts BEFORE queue-archive-b.md; reading only sorted()[-1] would miss it.
-    for script_args in (("get", "FX-ARCHIVED-A", "--json"),):
-        r = queue(repo, *script_args)
-        assert r.returncode == 0, r.stderr
-        row = json.loads(r.stdout)
-        assert row["file"] == ARCHIVE_A
-        assert row["line"] == _line_of(ARCHIVE_A_TEXT, "| FX-ARCHIVED-A |")
+    r = queue(repo, "get", "FX-ARCHIVED-A", "--json")
+    assert r.returncode == 0, r.stderr
+    row = json.loads(r.stdout)
+    assert row["file"] == ARCHIVE_A
+    assert row["line"] == _line_of(ARCHIVE_A_TEXT, "| FX-ARCHIVED-A |")
     r = queue(repo, "get", "FX-ARCHIVED-B", "--json")
     assert json.loads(r.stdout)["file"] == ARCHIVE_B
     text = queue(repo, "get", "FX-ARCHIVED-A")
@@ -291,11 +298,6 @@ def test_hc_qcli_009_decisions_get_matches_id_before_parenthesis(repo):
     assert decisions(repo, "get", "FX").returncode == 1
 
 
-def _pycache() -> dict:
-    d = SCRIPTS / "__pycache__"
-    return {p.name: p.stat().st_mtime_ns for p in d.iterdir()} if d.is_dir() else {}
-
-
 SUBCOMMANDS = [
     (QUEUE_CLI, ("get", "FX-READY")),
     (QUEUE_CLI, ("get", "FX-ARCHIVED-A", "--json")),
@@ -311,17 +313,19 @@ SUBCOMMANDS = [
 
 
 @pytest.mark.parametrize("script,args", SUBCOMMANDS, ids=lambda v: v.name if isinstance(v, Path) else " ".join(v))
-def test_hc_qcli_010_subcommands_write_nothing(repo, script, args):
+def test_hc_qcli_010_subcommands_write_nothing(repo, script, args, tmp_path):
     before_files = _snapshot(repo)
-    before_pyc = _pycache()
     before_status = _git(repo, "status", "--porcelain", "--ignored")
-    r = _run(script, repo, *args, "--ref", "HEAD")
+    # Any bytecode the child writes lands here, so the check cannot be fooled by .pyc files other tests left in scripts/.
+    pyc_dir = tmp_path / "pyc"
+    r = _run(script, repo, *args, "--ref", "HEAD", env={"PYTHONPYCACHEPREFIX": str(pyc_dir), "PYTHONDONTWRITEBYTECODE": ""})
     assert r.returncode in (0, 1), r  # 1 is the unknown-id answer; anything else is a crash
     assert "Traceback" not in r.stderr
     assert _snapshot(repo) == before_files
     assert _git(repo, "status", "--porcelain", "--ignored") == before_status == ""
-    # Importing queue_drift and pr_licence_gate must not leave bytecode in scripts/ either.
-    assert _pycache() == before_pyc
+    # Importing queue_drift and pr_licence_gate must not write bytecode (here or in scripts/).
+    written = sorted(p.name for p in pyc_dir.rglob("*.pyc")) if pyc_dir.exists() else []
+    assert not [n for n in written if n.split(".")[0] in ("pr_licence_gate", "queue_drift", "queue", "decisions")], written
 
 
 def test_hc_qcli_011_bad_ref_exits_one_without_traceback(repo):
@@ -330,3 +334,112 @@ def test_hc_qcli_011_bad_ref_exits_one_without_traceback(repo):
         assert r.returncode == 1, r
         assert "no-such-ref" in r.stderr
         assert "Traceback" not in r.stderr
+
+
+def test_hc_qcli_013_default_ref_is_origin_main(repo):
+    # The fixture repo has no origin/main, so a default of HEAD would answer rc 0.
+    for script, args in ((QUEUE_CLI, ("ready",)), (QUEUE_CLI, ("get", "FX-READY")), (DECISIONS_CLI, ("find", "FX-Q1"))):
+        r = _run(script, repo, *args)
+        assert r.returncode == 1, (script.name, r)
+        assert "origin/main" in r.stderr
+        assert "Traceback" not in r.stderr
+        assert r.stdout == ""
+
+
+# --- HC-QCLI-012: an id may appear twice (queue.md has REDACT-NAME-GAPS done at one line, READY at another) ---
+
+def _row(rid: str, status: str, files: str, plan: str = "") -> str:
+    return f"| {rid} | E | kind of {rid} | none | none | none | {files}{plan} | 1 | claude | {status} |\n"
+
+
+DUP_QUEUE = f"""# Queue
+
+## Active
+
+{HEADER}
+{SEP}
+""" + (
+    _row("FX-DUP", "**done** (#246)", "`be/stale.py`")
+    + _row("FX-OPEN-FIRST", "**READY**", "`be/fresh_first.py`")
+    + _row("FX-TWO-OPEN", "**READY**", "`be/two_a.py`")
+    + _row("FX-TWO-OPEN", "blocked: waiting", "`be/two_b.py`")
+    + _row("FX-ALL-DONE", "**done** (#5)", "`be/ad_a.py`")
+    + _row("FX-ALL-DONE", "**done** (#6)", "`be/ad_b.py`")
+    + _row("FX-DUP", "**READY**", "`be/fresh.py`", ", plan [FX §B](../fx-plan.md#b-fx-section)")
+    + _row("FX-CROSS", "**done** (#7)", "`be/cross_stale.py`")
+)
+DUP_ARCHIVE = f"""# Archive
+
+## Done
+
+{HEADER}
+{SEP}
+""" + (
+    _row("FX-OPEN-FIRST", "done (#8)", "`be/old_open_first.py`")
+    + _row("FX-CROSS", "**READY**", "`be/cross_fresh.py`", ", plan [FX §B](../fx-plan.md#b-fx-section)")
+)
+
+
+@pytest.fixture(scope="module")
+def dup_repo(tmp_path_factory) -> Path:
+    root = tmp_path_factory.mktemp("qcli_dup")
+    _git(root, "init", "-q", "-b", "main")
+    for rel, text in ((QUEUE_PATH, DUP_QUEUE), (ARCHIVE_A, DUP_ARCHIVE), (PLAN_PATH, PLAN_TEXT)):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "fixture")
+    return root
+
+
+@pytest.mark.parametrize(
+    "rid,want_file,want_files,stale_files",
+    [
+        # done first, READY later, same file: hits[0] is the stale row
+        ("FX-DUP", QUEUE_PATH, "`be/fresh.py`", "be/stale.py"),
+        # done in the queue, READY in the archive: hits[0] is the stale row, across files
+        ("FX-CROSS", ARCHIVE_A, "`be/cross_fresh.py`", "be/cross_stale.py"),
+        # READY in the queue, done in the archive: hits[-1] is the stale row
+        ("FX-OPEN-FIRST", QUEUE_PATH, "`be/fresh_first.py`", "be/old_open_first.py"),
+    ],
+)
+def test_hc_qcli_012_duplicate_id_returns_the_open_row(dup_repo, rid, want_file, want_files, stale_files):
+    r = queue(dup_repo, "get", rid, "--json")
+    assert r.returncode == 0, r.stderr
+    row = json.loads(r.stdout)
+    assert row["file"] == want_file
+    assert row["cells"]["files"] == want_files
+    assert "done" not in row["cells"]["status"].lower()
+    # `duplicates` names the OTHER rows with the same id: file:line and status.
+    assert len(row["duplicates"]) == 1
+    dup = row["duplicates"][0]
+    assert set(dup) == {"at", "status"} and re.fullmatch(r".+:\d+", dup["at"])
+    assert "done" in dup["status"].lower()
+    assert "WARN" not in r.stdout
+
+    # Tokens come from the open row's cells (and its plan link), never from the done row.
+    tokens = queue(dup_repo, "licence", rid).stdout.split()
+    assert want_files.strip("`").replace("be/", "src/backend/") in tokens
+    assert stale_files.replace("be/", "src/backend/") not in tokens
+
+    plan = queue(dup_repo, "plan", rid)
+    assert plan.returncode == 0, plan.stderr
+    assert "## B. FX section" in plan.stdout
+
+
+def test_hc_qcli_012_unique_row_has_empty_duplicates(repo):
+    assert json.loads(queue(repo, "get", "FX-BLOCKED", "--json").stdout)["duplicates"] == []
+
+
+@pytest.mark.parametrize("rid,files", [("FX-TWO-OPEN", ("be/two_a.py", "be/two_b.py")), ("FX-ALL-DONE", ("be/ad_a.py", "be/ad_b.py"))])
+def test_hc_qcli_012_no_single_open_row_reports_every_hit(dup_repo, rid, files):
+    for args in (("get", rid, "--json"), ("get", rid), ("licence", rid), ("plan", rid)):
+        r = queue(dup_repo, *args)
+        assert r.returncode == 1, (args, r)
+        assert r.stdout == ""
+        assert "Traceback" not in r.stderr
+        assert "ambiguous" in r.stderr
+        # the build-item prompt treats "no such row" as not-found, so this must not say it
+        assert "no such row" not in r.stderr
+        listed = [line for line in r.stderr.splitlines() if re.search(rf"{re.escape(QUEUE_PATH)}:\d+", line)]
+        assert len(listed) == 2, r.stderr
