@@ -464,3 +464,23 @@ def test_hc_qcli_014_scripts_dir_on_sys_path_does_not_shadow_stdlib_queue(tmp_pa
 def test_hc_qcli_014_no_script_named_like_a_stdlib_module():
     assert not (SCRIPTS / "queue.py").exists()
     assert QUEUE_CLI.is_file()
+
+
+def _line_of(text: str, needle: str) -> int:
+    return next(i for i, line in enumerate(text.splitlines(), 1) if needle in line)
+
+
+def test_hc_qcli_012_text_mode_prints_also_line_for_the_duplicate(dup_repo):
+    r = queue(dup_repo, "get", "FX-DUP")
+    assert r.returncode == 0, r.stderr
+    stale_at = f"{QUEUE_PATH}:{_line_of(DUP_QUEUE, '`be/stale.py`')}"
+    also = [line for line in r.stdout.splitlines() if line.startswith("also: ")]
+    assert len(also) == 1 and also[0].startswith(f"also: {stale_at}  ") and "done" in also[0].lower(), r.stdout
+
+
+def test_hc_qcli_012_ambiguous_listing_names_exact_file_and_line(dup_repo):
+    for rid, files in (("FX-TWO-OPEN", ("be/two_a.py", "be/two_b.py")), ("FX-ALL-DONE", ("be/ad_a.py", "be/ad_b.py"))):
+        r = queue(dup_repo, "get", rid)
+        assert r.returncode == 1
+        for f in files:
+            assert f"{QUEUE_PATH}:{_line_of(DUP_QUEUE, f'`{f}`')}" in r.stderr, (rid, r.stderr)
