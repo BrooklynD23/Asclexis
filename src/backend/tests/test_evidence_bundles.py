@@ -1118,15 +1118,21 @@ def test_hc_evb_027_a_name_after_a_dash_label_is_refused(tmp_path: Path) -> None
     assert person_shaped_findings("INFO Patient - Zebediah", allowed) == ["line 1: dash_label_name"]
     # An allowlisted value before the name must not hide it: the 4-word cap and the digit in "E2E" stop the scan of
     # the line as written inside the allowlisted words, and in the masked lines the lowercase mask comes right
-    # after the dash. Only the masked-line scan, with the masks dropped, sees the name.
+    # after the dash. The masked-line scan, with the masks after the dash dropped, catches the three "Patient -"
+    # lines. Only the copy of the line as written, with the whole allowlisted values after the dash dropped,
+    # catches the "Test Patient -" lines: masking "Test Patient" removes the label.
     for line in (
         "INFO Patient - Playwright E2E Profile Zebediah",
         "INFO Patient - Test Profile Test Profile Zebediah",
         "INFO Patient - Demo Testamine Demo Exportamine Zebediah",
         # "Test Patient" ends in the label word, so on the line as written the dash scan starts at "Patient" and
-        # the 4-word cap or the digit in "E2E" stops it inside the allowlisted words: the name is out of reach.
+        # the 4-word cap or the digit in "E2E" stops it inside the allowlisted words. The copy, with the whole
+        # allowlisted values after the dash dropped, puts the name next to the label and it is found.
         "INFO Test Patient - Playwright E2E Profile Zebediah",
         "INFO Test Patient - Test Profile Test Profile Zebediah",
+        # Two lines that need the repeat in the drop (one value dropped is not enough).
+        "INFO Test Patient - Playwright E2E Profile Playwright E2E Profile Zebediah",
+        "INFO Test Patient - Test Profile Test Profile Test Profile Zebediah",
     ):
         assert person_shaped_findings(line, allowed) == ["line 1: dash_label_name"], line
     # The masked-line scan alone: an allowlisted value that ends in a thing word ("Lab") hides the label "Name"
