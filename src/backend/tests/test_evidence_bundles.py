@@ -1098,6 +1098,10 @@ def test_hc_evb_027_a_name_after_a_dash_label_is_refused(tmp_path: Path) -> None
         "INFO Patient - Playwright E2E Profile Zebediah",
         "INFO Patient - Test Profile Test Profile Zebediah",
         "INFO Patient - Demo Testamine Demo Exportamine Zebediah",
+        # "Test Patient" ends in the label word, so on the line as written the dash scan starts at "Patient" and
+        # the 4-word cap or the digit in "E2E" stops it inside the allowlisted words: the name is out of reach.
+        "INFO Test Patient - Playwright E2E Profile Zebediah",
+        "INFO Test Patient - Test Profile Test Profile Zebediah",
     ):
         assert person_shaped_findings(line, allowed) == ["line 1: dash_label_name"], line
     # The masked-line scan alone: an allowlisted value that ends in a thing word ("Lab") hides the label "Name"
