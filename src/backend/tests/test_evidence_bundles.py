@@ -1,4 +1,4 @@
-"""HC-EVB-001..013: the evidence-bundle guard (AGU-VERIFY-BUNDLE, owner AGENTIC-UP-Q8).
+"""HC-EVB-001..028: the evidence-bundle guard (AGU-VERIFY-BUNDLE, owner AGENTIC-UP-Q8).
 
 A bundle is a folder under docs/evidence/ that holds a manifest.json. Bundles are committed proof that a verify
 run happened, and they may come from synthetic profiles only. The guard below is a set of functions that take a
@@ -17,10 +17,15 @@ because the allowlisted "Test Patient" holds the label word "Patient": masked, "
 label and looks clean. The cost: a capitalised word that is not a label word right after "Test Patient" ("Test
 Patient Imported") is read as a name and refused, although every value on the line is synthetic. The guard cannot
 tell it from a real name.
+Strict redaction has no dash rule (owner REDACT-NG-DIFF-B-Q, "Guard only"), so the guard has its own,
+dash_label_name: a capitalised name after "Patient" / "Name" / "Patient Name" / "Test Patient" and a spaced dash,
+en dash or em dash ("Patient - <Name>"). It reads the masked lines and the line as written, with the same filter
+as the third scan, and it over-refuses on purpose ("Patient - Fasting" is refused); the logs are synthetic.
 What it cannot see: a bare name with no label ("Patient:", "Name:", ...) in a log, because strict redaction only
-finds labelled names ("Test Patient - <name>" is one such line); a name that is itself a label word ("Dr. No",
-"Name: Date") when the label it follows comes from an allowlisted value; and whether the gate result in the
-manifest is true; the fixtures only prove those fields are checked.
+finds labelled names; a lowercase name after a dash ("Patient - zebediah"), which the guard cannot tell from
+prose ("Patient - denies chest pain"); a name that is itself a label word ("Dr. No", "Name: Date") when the label
+it follows comes from an allowlisted value; and whether the gate result in the manifest is true; the fixtures
+only prove those fields are checked.
 The scanner never prints the value it found, only the file, the line and the rule, so a failing run cannot copy a
 real patient value into a CI log.
 """
@@ -121,6 +126,31 @@ LABEL_WORD = re.compile(
 )
 LETTER_OR_DIGIT = re.compile(r"[^\W_]")
 
+# Guard-local dash rule (REDACT-DASH-GUARD, owner REDACT-NG-DIFF-B-Q "Guard only": strict redaction gets no dash
+# rule, so the guard has one). Ported from the NG-1 pattern in docs/plans/2026-12-11-redact-name-gaps-plan.md
+# section 7: a "Patient" / "Name" / "Patient Name" label ("name" not after a thing word: "Test Name -" is a
+# column), a spaced "-", en dash or em dash, then 1 to 4 capitalised words; a label word stops the match.
+# Lowercase after the dash ("Patient - denies chest pain") is not caught, on purpose. The thing words are
+# word-bounded here, unlike the plan's pattern: "Profile Name -" ends in "file" but is not "File Name -".
+# Every part is bounded or flat, so the scan is linear in the line.
+DASH_RULE = "dash_label_name"
+_DASH_STOP = (
+    r"(?!(?i:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms)(?![\w\u0300-\u036f-]))"
+)
+_DASH_CAP_WORD = (
+    r"(?:[^\W\d_]['\u2019])?[^\W\d_a-z\u00df-\u00f6\u00f8-\u00ff](?:[^\W\d_]|[\u0300-\u036f])+"
+    r"(?:-(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?"
+)
+_DASH_THING_WORDS = (
+    "test", "analyte", "medication", "drug", "brand", "generic", "specimen", "sample", "product", "panel",
+    "procedure", "study", "file", "lab", "facility", "company", "device",
+)
+DASH_LABEL_NAME = re.compile(
+    r"(?i:\b(?:patient(?:[^\S\n]+name)?|" + "".join(rf"(?<!\b{word}[ \t])" for word in _DASH_THING_WORDS) + "name))"
+    r"[^\S\n]+[-\u2013\u2014][^\S\n]+" + _DASH_STOP + _DASH_CAP_WORD
+    + r"(?:[^\S\n]+" + _DASH_STOP + _DASH_CAP_WORD + r"){0,3}"
+)
+
 
 def _strict_finding_spans(line: str) -> list[tuple[str, int, int]]:
     """(rule name, start, end) for each strict finding in `line`; start and end are positions in `line`.
@@ -161,6 +191,7 @@ def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
             plain = plain.replace(value, MASK)
             whole = pattern.sub(MASK, whole)
         rules = {entry.rule_name for masked in {plain, whole} for entry in _engine().redact(masked).metadata}
+        rules.update(DASH_RULE for masked in {plain, whole} if DASH_LABEL_NAME.search(masked))
         # Third scan, the line as written: masking "Test Patient" also removes the label word "Patient", so
         # "Test Patient: <name>" is clean once masked. A finding here is dropped only when nothing is left of it
         # after the whole allowlisted values and the label words are taken out: no letter and no digit.
@@ -169,6 +200,12 @@ def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
             rest = "".join(" " if i in allowed_at else line[i] for i in range(start, end))
             if LETTER_OR_DIGIT.search(LABEL_WORD.sub(" ", rest)):
                 rules.add(rule)
+        # The dash rule reads the line as written too ("Test Patient - <name>" loses its label once masked), with
+        # the same filter: a match that holds nothing but whole allowlisted values and label words is dropped.
+        for match in DASH_LABEL_NAME.finditer(line):
+            rest = "".join(" " if i in allowed_at else line[i] for i in range(*match.span()))
+            if LETTER_OR_DIGIT.search(LABEL_WORD.sub(" ", rest)):
+                rules.add(DASH_RULE)
         if rules:
             findings.append(f"line {number}: {', '.join(sorted(rules))}")
     return findings
@@ -1030,6 +1067,9 @@ def test_hc_evb_027_a_name_after_a_dash_label_is_refused(tmp_path: Path) -> None
             f"INFO Patient Name {dash} Zebediah",
             f"INFO Patient {dash} Zebediah Quockerwodger Smith Jones",
             f"INFO Patient {dash} Zebediah Test Profile",  # a name, then an allowlisted value
+            f"INFO Profile Name {dash} Zebediah",  # "Profile" ends in the thing word "file"; it is not "file"
+            f"INFO Playwright E2E Profile Name {dash} Zebediah",
+            f"INFO Test Profile Name {dash} Zebediah",
             f"2026-12-14T10:00:00Z INFO Patient {dash} Zebediah seen",
         ):
             for allowance in (allowed, []):
