@@ -1,6 +1,5 @@
 {
   "security/test_security_remediation.py": {"direct_calls": 2, "raises_http_exception": 0},
   "test_backup_api.py": {"direct_calls": 0, "raises_http_exception": 2},
-  "test_fhir_export.py": {"direct_calls": 6, "raises_http_exception": 3},
   "test_profile_recovery.py": {"direct_calls": 2, "raises_http_exception": 0}
 }
