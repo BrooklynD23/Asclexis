@@ -125,6 +125,8 @@ def test_log_dose_returns_badges_in_response(master):
     assert audit.event_type == "document.medication_dose_log"
     assert audit.entity_id == body["dose"]["id"]
     assert audit.profile_id == profile_id
+    # The route passes details=None: a medication name must never end up in the audit row.
+    assert audit.details_json is None
 
 
 def test_log_dose_for_another_profiles_medication_is_refused_with_no_write(master):
@@ -145,6 +147,7 @@ def test_log_dose_rejects_non_uuid_medication_id_with_400(master):
     response = _post_dose(profile_db, master, "profile-a", "not-a-uuid", _DOSE_BODY)
 
     assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "Invalid medication_id format"
     assert profile_db._added == []
     assert audit_rows(master) == []
 
