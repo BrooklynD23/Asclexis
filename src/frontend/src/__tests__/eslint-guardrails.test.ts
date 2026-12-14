@@ -1,5 +1,5 @@
 // HC-FEG-001: ESLint guardrails for agent-written code. The Node API runs the real eslint.config.js.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ESLint } from 'eslint';
 import { spawnSync } from 'child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
@@ -20,19 +20,23 @@ function makeEslint() {
 }
 
 // ESLint 9.39 reads eslint-suppressions.json only in the CLI, not in the Node API, so the tree run goes through the CLI.
-function lintTreeWithCli(extraArgs: string[], target = 'e2e') {
+function lintTreeWithCli(extraArgs: string[], target = 'e2e', filter = waitBanMessages) {
   const run = spawnSync(
     process.execPath,
     [resolve(frontendRoot, 'node_modules/eslint/bin/eslint.js'), target, '--format', 'json', ...extraArgs],
     { cwd: frontendRoot, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   );
   const results = JSON.parse(run.stdout) as ESLint.LintResult[];
-  const files = results.filter((r) => waitBanMessages([r]).length > 0).map((r) => r.filePath);
-  return { status: run.status, hits: waitBanMessages(results), files };
+  const files = results.filter((r) => filter([r]).length > 0).map((r) => r.filePath);
+  return { status: run.status, hits: filter(results), files };
 }
 
 function waitBanMessages(results: ESLint.LintResult[]) {
   return results.flatMap((r) => r.messages).filter((m) => m.ruleId === RULE_ID && /waitForTimeout/.test(m.message));
+}
+
+function gateWindowMessages(results: ESLint.LintResult[]) {
+  return results.flatMap((r) => r.messages).filter((m) => m.ruleId === RULE_ID && /gateWindow/.test(m.message));
 }
 
 describe('HC-FEG-001 e2e waitForTimeout ban', () => {
@@ -100,6 +104,105 @@ export async function planted(page: Page) {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120000);
+});
+
+// HC-FEG-004 (GATEWINDOW-GUARD): gateWindow takes only a window name written as a string literal, and only as a direct call.
+const GATE_IMPORT = `import { gateWindow } from './support/gates';`;
+function gateSpec(body: string, importLine = GATE_IMPORT) {
+  return `import type { Page } from '@playwright/test';
+${importLine}
+export async function f(page: Page) {
+${body}
+}
+`;
+}
+
+async function gateHits(code: string, filePath = 'e2e/planted.spec.ts') {
+  return gateWindowMessages(await makeEslint().lintText(code, { filePath }));
+}
+
+describe('HC-FEG-004 gateWindow takes only a literal window name', () => {
+  it('HC-FEG-004a: a cast number is rejected with the agent text', async () => {
+    const hits = await gateHits(gateSpec(`  await gateWindow(page, 500 as never);`));
+    expect(hits).toHaveLength(1);
+    expect(hits[0].severity).toBe(2);
+    expect(hits[0].message).toContain('gateWindow');
+    expect(hits[0].message).toContain('Why banned');
+    expect(hits[0].message).toContain('Fix');
+    expect(hits[0].message).toContain('Do not add an eslint-disable or a suppression');
+    expect(hits[0].message).not.toContain('waitForTimeout');
+  });
+
+  it.each([
+    ['an angle-bracket cast', `  await gateWindow(page, <never>500);`],
+    ['a double cast', `  await gateWindow(page, 500 as unknown as 'probeScrollSettle');`],
+    ['an any cast', `  await gateWindow(page, 500 as any);`],
+    ['a variable', `  const w = 500 as never;\n  await gateWindow(page, w);`],
+    ['a number', `  await gateWindow(page, 500);`],
+    ['a template literal', '  await gateWindow(page, `probeScrollSettle`);'],
+    ['a spread', `  await gateWindow(...([page, 500] as never as [Page, 'probeScrollSettle']));`],
+  ])('HC-FEG-004b: %s as the window argument is rejected', async (_name, body) => {
+    expect(await gateHits(gateSpec(body))).toHaveLength(1);
+  });
+
+  it.each([
+    ['a cast of the function', `  await (gateWindow as unknown as (p: Page, n: number) => Promise<void>)(page, 500);`, GATE_IMPORT],
+    ['.call', `  await gateWindow.call(undefined, page, 500 as never);`, GATE_IMPORT],
+    ['an alias', `  const gw = gateWindow;\n  await gw(page, 'probeScrollSettle');`, GATE_IMPORT],
+    ['a namespace import', `  await gates.gateWindow(page, 500 as never);`, `import * as gates from './support/gates';`],
+  ])('HC-FEG-004c: %s is rejected', async (_name, body, importLine) => {
+    expect((await gateHits(gateSpec(body, importLine))).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('HC-FEG-004d: an aliased import is rejected', async () => {
+    const code = gateSpec(`  await gw(page, 500 as never);`, `import { gateWindow as gw } from './support/gates';`);
+    expect(await gateHits(code)).toHaveLength(1);
+  });
+
+  it('HC-FEG-004e: a literal window name is clean, and the gates.ts file itself is exempt', async () => {
+    for (const name of ['probeScrollSettle', 'bareTimerSample']) {
+      const results = await makeEslint().lintText(gateSpec(`  await gateWindow(page, '${name}');`), { filePath: 'e2e/planted.spec.ts' });
+      expect(results.flatMap((r) => r.messages)).toEqual([]);
+    }
+    expect(await gateHits(gateSpec(`  await gateWindow(page, 500 as never);`), 'e2e/support/gates.ts')).toHaveLength(0);
+  });
+
+  it('HC-FEG-004f: an inline eslint-disable cannot switch the guard off', async () => {
+    const code = gateSpec(`  // eslint-disable-next-line no-restricted-syntax\n  await gateWindow(page, 500 as never);`);
+    expect(await gateHits(code)).toHaveLength(1);
+  });
+
+  it('HC-FEG-004g: with suppressions bypassed the real e2e tree has no gateWindow hit, and both callers are linted', async () => {
+    const dir = mkdtempSync(resolve(tmpdir(), 'eslint-supp-'));
+    try {
+      const empty = resolve(dir, 'empty.json');
+      writeFileSync(empty, '{}');
+      const { status, hits } = lintTreeWithCli(['--suppressions-location', empty], 'e2e', gateWindowMessages);
+      expect(hits).toEqual([]);
+      expect(status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // The Node API does not read eslint-suppressions.json, so its per-file results show the callers were linted and clean.
+    const results = await makeEslint().lintFiles(['e2e']);
+    const linted = results.map((r) => r.filePath);
+    for (const caller of ['ui-results.spec.ts', 'ui-settings.spec.ts']) {
+      expect(linted).toContain(resolve(frontendRoot, 'e2e', caller));
+    }
+    expect(gateWindowMessages(results)).toEqual([]);
+  }, 120000);
+
+  it('HC-FEG-004h: at runtime gateWindow refuses anything that is not a name in its table', async () => {
+    const { gateWindow } = await import('../../e2e/support/gates');
+    const waitForTimeout = vi.fn().mockResolvedValue(undefined);
+    const fake = { waitForTimeout } as unknown as Parameters<typeof gateWindow>[0];
+    await expect(gateWindow(fake, 500 as never)).rejects.toThrow(/window name/);
+    await expect(gateWindow(fake, 'toString' as never)).rejects.toThrow(/window name/);
+    expect(waitForTimeout).not.toHaveBeenCalled();
+    await gateWindow(fake, 'probeScrollSettle');
+    expect(waitForTimeout).toHaveBeenCalledTimes(1);
+    expect(waitForTimeout.mock.calls[0][0]).toBeGreaterThan(0);
+  });
 });
 
 // HC-FEG-002 (AGU-FE-ANY-DEPS): no-explicit-any and react-hooks/exhaustive-deps are errors, not warnings.
