@@ -87,21 +87,32 @@ def load_rows(ref: str) -> list[dict]:
     return out
 
 
+def describe(r: dict) -> dict:
+    return {"at": f"{r['file']}:{r['line']}", "status": r["t"][:KIND_CAP]}
+
+
 def find_row(ref: str, row_id: str) -> dict:
+    """The row for an id. An id can appear twice (done early, READY later): return the single row that is not
+    done, with the others listed under "duplicates". With 0 or 2+ open rows there is no safe pick: report every hit."""
     hits = [r for r in load_rows(ref) if r["i"] == row_id]
     if not hits:
         die(f"{row_id}: no such row at {ref}")
-    for extra in hits[1:]:
-        print(f"queue.py: WARN {row_id} is also at {extra['file']}:{extra['line']}", file=sys.stderr)
-    return hits[0]
+    open_rows = [r for r in hits if bucket(r, {}) != "done"]
+    if len(hits) > 1 and len(open_rows) != 1:
+        listing = "".join(f"\n  {h['file']}:{h['line']}  {h['t'][:KIND_CAP]}" for h in hits)
+        die(f"{row_id}: ambiguous, {len(hits)} rows and {len(open_rows)} not done at {ref}:{listing}")
+    chosen = open_rows[0] if len(hits) > 1 else hits[0]
+    return {**chosen, "duplicates": [describe(h) for h in hits if h is not chosen]}
 
 
 def cmd_get(a) -> int:
     r = find_row(a.ref, a.id)
     if a.json:
-        print(json.dumps({"id": r["i"], "file": r["file"], "line": r["line"], "section": r["s"], "cells": r["c"]}, indent=2))
+        print(json.dumps({"id": r["i"], "file": r["file"], "line": r["line"], "section": r["s"], "cells": r["c"], "duplicates": r["duplicates"]}, indent=2))
         return 0
     print(f"{r['i']}\t{r['file']}:{r['line']}\nsection: {r['s']}")
+    for d in r["duplicates"]:
+        print(f"also: {d['at']}  {d['status']}")
     for header, cell in r["c"].items():
         print(f"{header}: {cell}")
     return 0

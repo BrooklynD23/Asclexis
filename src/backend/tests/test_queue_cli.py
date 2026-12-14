@@ -360,7 +360,7 @@ DUP_QUEUE = f"""# Queue
 {SEP}
 """ + (
     _row("FX-DUP", "**done** (#246)", "`be/stale.py`")
-    + _row("FX-OPEN-FIRST", "**READY**", "`be/fresh_first.py`")
+    + _row("FX-OPEN-FIRST", "**READY**", "`be/fresh_first.py`", ", plan [FX §B](../fx-plan.md#b-fx-section)")
     + _row("FX-TWO-OPEN", "**READY**", "`be/two_a.py`")
     + _row("FX-TWO-OPEN", "blocked: waiting", "`be/two_b.py`")
     + _row("FX-ALL-DONE", "**done** (#5)", "`be/ad_a.py`")
@@ -408,7 +408,7 @@ def test_hc_qcli_012_duplicate_id_returns_the_open_row(dup_repo, rid, want_file,
     assert r.returncode == 0, r.stderr
     row = json.loads(r.stdout)
     assert row["file"] == want_file
-    assert row["cells"]["files"] == want_files
+    assert row["cells"]["files"].startswith(want_files)
     assert "done" not in row["cells"]["status"].lower()
     # `duplicates` names the OTHER rows with the same id: file:line and status.
     assert len(row["duplicates"]) == 1
