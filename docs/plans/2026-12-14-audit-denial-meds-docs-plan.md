@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-14
 **Owner:** repository owner
-**Status:** PROPOSED, not executed. One row, one PR. The row is READY in the queue. Both open questions are answered (AD-Q1 Build, AD-Q2 after #758, #767 and #773 merge); the build waits for those three merges. A second row, DENIAL-LOG-IDS, is planned in the last section (owner DENIAL-LOG-IDS-Q).
+**Status:** PROPOSED, not executed. One row, one PR. The row is READY in the queue. Both open questions are answered (AD-Q1 Build, AD-Q2 after #758, #767 and #773 merge); the build waits for those three merges. A second row, DENIAL-LOG-IDS, is planned in the last section (owner DENIAL-LOG-IDS-Q; widened to the observation helper by owner DENIAL-LOG-OBS-Q).
 **Base measured:** origin/docs/batch-1214b @ 9dc13720 (PR #774). Its src/backend tree is identical to origin/main @ f5b894b5 (`git diff --stat origin/main HEAD -- src/backend` printed nothing), so every file:line below holds on main.
 **Refresh Trigger:** any commit to the two verify helpers in api/documents.py or api/medications.py, to core/denial_audit.py, or to any test file in the Files licence; the merge of #758, #767 or #773 (shared test files, see Risks R5).
 **Authority:** owner answer of 2026-12-14 to L0's question AUDIT-DENIAL-Q, label verbatim: "Plan + build a row (Recommended)". The scope is bound by AD-DENIALS "Cross-profile 403s only" (owner-decisions-2026-09-27.md:97), with AO-ASKFIRST (:102, :103) and AO-DENIAL-PLACEMENT (:144). Owner answers of 2026-12-14 to AUDIT-DENIAL-BUILD-Q, label verbatim: "Build it (Recommended)"; and to AUDIT-DENIAL-TIMING-Q, label verbatim: "After those merge (Recommended)". DENIAL-LOG-IDS-Q, label verbatim: "Yes, add a row (Recommended)" (last section). All three are recorded in owner-decisions-2026-09-27.md.
@@ -201,34 +201,37 @@ The queue row AUDIT-DENIAL-MEDS-DOCS (queue.md, section "Planned 2026-12-14, own
 
 ## Notes for L0 (not owner questions)
 
-- verify_document_access's logger.warning (api/documents.py:258-261) writes the target document id and its owner's profile id to the app log on every refusal. It is not an audit row, and the ids are not PHI, but it is the kind of target id AUDIT-PHI-001 keeps out of the audit table. Unchanged by this row. The owner answered DENIAL-LOG-IDS-Q "Yes, add a row (Recommended)"; the change is the row DENIAL-LOG-IDS (last section).
+- verify_document_access's logger.warning (api/documents.py:258-261) writes the target document id and its owner's profile id to the app log on every refusal. It is not an audit row, and the ids are not PHI, but it is the kind of target id AUDIT-PHI-001 keeps out of the audit table. Unchanged by this row. The owner answered DENIAL-LOG-IDS-Q "Yes, add a row (Recommended)"; the change is the row DENIAL-LOG-IDS (last section). The same line in verify_observation_access (api/observations.py:66-69) is folded into that row by the owner's answer to DENIAL-LOG-OBS-Q, "Fold into DENIAL-LOG-IDS (Recommended)".
 - The question to the owner said documents.py "around line 258" and medications.py "around line 61"; at the base the helpers start at :246 and :59.
 
-## DENIAL-LOG-IDS: drop the target ids from the document access-denied log line
+## DENIAL-LOG-IDS: drop the target ids from the document and observation access-denied log lines
 
-**Authority:** owner answer of 2026-12-14 to DENIAL-LOG-IDS-Q, label verbatim: "Yes, add a row (Recommended)". The rule it follows is AUDIT-PHI-001's no-target-id rule, which core/denial_audit.py already applies to the audit row (no artifact id, no target profile id).
+**Authority:** owner answer of 2026-12-14 to DENIAL-LOG-IDS-Q, label verbatim: "Yes, add a row (Recommended)". The rule it follows is AUDIT-PHI-001's no-target-id rule, which core/denial_audit.py already applies to the audit row (no artifact id, no target profile id). Widened the same day by the owner's answer to DENIAL-LOG-OBS-Q, label verbatim: "Fold into DENIAL-LOG-IDS (Recommended)". Recommended: yes. The question, verbatim: "While planning DENIAL-LOG-IDS, the agent found verify_observation_access (api/observations.py:66-69) has the same log line: on a denied access it logs the target observation id and its owner's profile id. Your answer covered verify_document_access only. Include observations too?" Both answers are recorded in owner-decisions-2026-09-27.md.
 
 **Goal.** On a cross-profile refusal, verify_document_access (api/documents.py:246-266 at base 9dc13720; the logger.warning is at :258-261) logs a fixed message and, at most, the caller's own session profile id. It no longer writes the target document id or the profile id of the document's owner. The 403 and its detail text "Access denied to this document" are unchanged, and so is the denial audit row AUDIT-DENIAL-MEDS-DOCS adds.
 
-**Depends on.** AUDIT-DENIAL-MEDS-DOCS merged (it rewrites the same function: async def plus the audit_denial call). Line numbers move when it merges; re-read them.
+The same holds for verify_observation_access (api/observations.py:54-72; the logger.warning is at :66-69): a fixed message and, at most, the caller's own session profile id; no target observation id and no profile id of the observation's owner. The 403 and its detail "Access denied to this observation" are unchanged. The observation routes write no denial audit row today and this row does not add one (AUDIT-DENIAL-MEDS-DOCS and AD-DENIALS cover documents and medications only).
+
+**Depends on.** AUDIT-DENIAL-MEDS-DOCS merged (it rewrites the same function: async def plus the audit_denial call). Line numbers move when it merges; re-read them. The observation half has no such dependency (AUDIT-DENIAL-MEDS-DOCS does not edit api/observations.py), but it must not be built beside another open PR that edits `src/backend/api/observations.py`. Checked 2026-12-14 against the 34 open PRs (`gh api "repos/BrooklynD23/Asclexis/pulls?state=open&per_page=100"`, then `/pulls/N/files` for each): none edits it. Re-run that check at Task 0; if a PR now does, wait for its merge or ask L0.
 
 **Other log lines checked (2026-12-14, base 9dc13720):**
 - verify_medication_access (api/medications.py:59-65): no log line. Nothing to change.
-- verify_observation_access (api/observations.py:54-69; warning at :66-69): the same pattern, "Observation access denied: session profile ... attempted to access observation <id> belonging to <profile id>". Not in this row: the owner's question named verify_document_access only, and it is a different file and route family. Named as a follow-up (needs its own owner question or an L0 ruling).
+- verify_observation_access (api/observations.py:54-72; warning at :66-69): the same pattern, "Observation access denied: session profile ... attempted to access observation <id> belonging to <profile id>". **In this row** (owner DENIAL-LOG-OBS-Q "Fold into DENIAL-LOG-IDS (Recommended)"); it is called by three routes (GET /observations/{id} at :449, POST /{id}/verify at :494, POST /{id}/unverify at :701).
 - core/auth.py:279-281 (profile access denied): logs the caller's own session profile id only. No change.
 - api/documents.py:1802 (logger.error in the page image route, PermissionError on the caller's own file; out of scope in §1): writes the caller's own document id and the OS error. Not a cross-profile line. No change.
-- A grep of api/ and core/ for warning and error lines with "belonging", "attempted to access" or "denied" finds only the two helper lines above, the core/auth.py line and the :1802 line.
+- A grep of api/ and core/ for warning and error lines with "belonging", "attempted to access" or "denied" finds only the two helper lines (the document and the observation one, both in this row), the core/auth.py line and the :1802 line.
 
 **Files licence.**
 
 | Path | new/edit | Why | ~Lines |
 |---|---|---|---|
 | `src/backend/api/documents.py` | edit | the logger.warning in verify_document_access: fixed message, no target document id, no owner profile id | 4 |
-| `src/backend/tests/test_denial_meds_docs.py` | edit (created by AUDIT-DENIAL-MEDS-DOCS) | HC-DENY-MD-101..104, appended; the existing cases stay as they are | 60 |
+| `src/backend/api/observations.py` | edit | the logger.warning in verify_observation_access (:66-69): fixed message, no target observation id, no owner profile id | 4 |
+| `src/backend/tests/test_denial_meds_docs.py` | edit (created by AUDIT-DENIAL-MEDS-DOCS) | HC-DENY-MD-101..108, appended; the existing cases stay as they are | 110 |
 
-Called, never edited: core/denial_audit.py, core/auth.py, core/audit.py, tests/conftest.py.
+Called, never edited: core/denial_audit.py, core/auth.py, core/audit.py, tests/conftest.py, tests/test_verify_single_noop.py (its seed helper is the model for the observation fixture, copied, not imported).
 
-**Tests (test first, all over HTTP, in the same file and with the same setup as HC-DENY-MD-001..007; caplog is the only new fixture).**
+**Tests (test first, all over HTTP, in the same file and with the same setup as HC-DENY-MD-001..007; caplog is the only new fixture for 101..104; 105..108 add an observation fixture, below).**
 
 | ID | Assertion | RED before the change because |
 |---|---|---|
@@ -236,22 +239,28 @@ Called, never edited: core/denial_audit.py, core/auth.py, core/audit.py, tests/c
 | HC-DENY-MD-102 | Same request: exactly one WARNING record from api.documents is captured (the fixed message), so 101 cannot pass because the logger was not captured or the line was deleted | GREEN pin before and after; RED if the build deletes the line or a propagate setting hides it |
 | HC-DENY-MD-103 | Parametrised over three document routes (GET /documents/{id}, DELETE /documents/{id}, POST /documents/{id}/reprocess): 403 with the same detail, one denial.cross_profile row (reusing the one-row assertion helper), and no captured record carries the planted id or OTHER | the warning writes both ids |
 | HC-DENY-MD-104 | Positive control: GET of CALLER's own document answers 200 and logs no access-denied warning | GREEN pin |
+| HC-DENY-MD-105 | GET /observations/{OTHER obs} as CALLER with caplog at WARNING on the api.observations logger: 403, body exactly `{"detail": "Access denied to this observation"}`, and for every captured record neither the planted observation id nor OTHER (profile-b) appears in the message, the args, the exc text or the extra fields | the warning writes both ids |
+| HC-DENY-MD-106 | Same request: exactly one WARNING record from api.observations is captured (the fixed message), so 105 cannot pass because the logger was not captured or the line was deleted | GREEN pin before and after; RED if the build deletes the line or a propagate setting hides it |
+| HC-DENY-MD-107 | Parametrised over the three observation routes that call verify_observation_access (GET /observations/{id}, POST /observations/{id}/verify with body `{}`, POST /observations/{id}/unverify): 403 with the same detail, the stored row unchanged (version, user_verified, verified_at, as HC-VSN-004 asserts), and no captured record carries the planted id or OTHER | the warning writes both ids |
+| HC-DENY-MD-108 | Positive control: GET of CALLER's own observation answers 200 and logs no access-denied warning | GREEN pin |
 
-Collected delta: 6 test cases (101, 102, 103 x3, 104) on top of AUDIT-DENIAL-MEDS-DOCS's 33.
+**How 105..108 plant the row.** Prior art exists: `tests/test_verify_single_noop.py` (HC-VSN-004, `_seed(db, verified=True, owner=OTHER)`) plants a Document and an Observation with `profile_id="profile-b"` in an in-memory aiosqlite vault built from `ProfileDatabaseBase.metadata.create_all`, and requests it over HTTP as "profile-a" through `route_client(obs_api.router, "/observations", profile_id=...)` with `get_profile_db_session` overridden to that session. `tests/test_value_range_compare.py` (HC-VRC-028, `another-profile`) does the same for GET. 105..108 reuse that shape: a ~12-line seed helper in test_denial_meds_docs.py (copied, not imported across test modules; the vault is the ProfileDatabaseBase one, not the 001..007 maker, so it is a second small fixture). 108 plants CALLER's own row with the same helper (`owner=CALLER`). There is no master-DB assertion on the observation routes: they write no denial audit row today, and 105..108 do not add one.
+
+Collected delta: 12 test cases (101, 102, 103 x3, 104, 105, 106, 107 x3, 108) on top of AUDIT-DENIAL-MEDS-DOCS's 33, so 45 in the file.
 
 **Tasks.**
-- [ ] **Task 0, gates.** AUDIT-DENIAL-MEDS-DOCS is merged to main (depends_on). The owner answer DENIAL-LOG-IDS-Q is in owner-decisions on main. Re-read the function and the log line on main. Baseline collected count from `cd src/backend && HF_HUB_OFFLINE=1 python -m pytest --collect-only -q -p no:cacheprovider | tail -1`.
-- [ ] **Task 1, RED.** Append HC-DENY-MD-101..104. Run them and paste the output: 101 and the three 103 cases fail; 102 and 104 pass.
-- [ ] **Task 2, GREEN.** Change the logger.warning in verify_document_access to a fixed message ("Document access denied for session profile %s" with session.profile_id, or no argument). Run acceptance command 1.
-- [ ] **Task 3, mutation.** Temporary, never committed; paste each RED, then restore and re-run command 1 green. M1: restore the original f-string with both ids; 101 and every 103 case fail. M2: log only the document id; 101 and 103 fail. M3: delete the logger.warning line; 102 fails.
-- [ ] **Task 4, PR.** Title names DENIAL-LOG-IDS. The body has each acceptance command with its real summary line, the collected count and its delta, the "other log lines checked" list above as it stands on main, and the observation follow-up.
+- [ ] **Task 0, gates.** AUDIT-DENIAL-MEDS-DOCS is merged to main (depends_on). The owner answer DENIAL-LOG-IDS-Q is in owner-decisions on main. Re-read both functions and both log lines on main, and re-run the open-PR check for `src/backend/api/observations.py` (depends_on). Baseline collected count from `cd src/backend && HF_HUB_OFFLINE=1 python -m pytest --collect-only -q -p no:cacheprovider | tail -1`.
+- [ ] **Task 1, RED.** Append HC-DENY-MD-101..108. Run them and paste the output: 101, 105 and the six 103 and 107 cases fail; 102, 104, 106 and 108 pass.
+- [ ] **Task 2, GREEN.** Change the logger.warning in verify_document_access to a fixed message ("Document access denied for session profile %s" with session.profile_id, or no argument), and the one in verify_observation_access likewise ("Observation access denied for session profile %s"). Run acceptance command 1.
+- [ ] **Task 3, mutation.** Temporary, never committed; paste each RED, then restore and re-run command 1 green. M1: restore the original f-string with both ids in both helpers; 101, 105 and every 103 and 107 case fail. M2: log only the document id and only the observation id; 101, 103, 105 and 107 fail. M2b: log only the owner's profile id (documents and observations); the same cases fail. M3: delete the logger.warning line; 102 fails for documents, 106 for observations. M4: restore the ids in verify_observation_access only; 105 and 107 fail and 101 and 103 stay green (proves the document and observation halves are tested independently); then the same the other way round (ids restored in verify_document_access only: 101 and 103 fail, 105 and 107 stay green).
+- [ ] **Task 4, PR.** Title names DENIAL-LOG-IDS. The body has each acceptance command with its real summary line, the collected count and its delta, the "other log lines checked" list above as it stands on main, and the result of the open-PR check on `src/backend/api/observations.py`.
 
 **Acceptance commands (from the repo root unless noted).**
-1. `cd src/backend && ../../scripts/pyslot.sh env HF_HUB_OFFLINE=1 python -m pytest tests/test_denial_meds_docs.py -q -p no:cacheprovider` → 39 passed (33 + 6).
-2. `grep -n "belonging to\|attempted to access document" src/backend/api/documents.py` prints nothing.
-3. `cd src/backend && ruff check api/documents.py tests/test_denial_meds_docs.py` is clean.
-4. `git diff --stat origin/main -- src/backend/core src/backend/modules src/frontend src/backend/tests/conftest.py` prints nothing, and `git diff --stat origin/main -- src/backend` lists only the two files of the licence.
+1. `cd src/backend && ../../scripts/pyslot.sh env HF_HUB_OFFLINE=1 python -m pytest tests/test_denial_meds_docs.py -q -p no:cacheprovider` → 45 passed (33 + 12).
+2. `grep -n "belonging to\|attempted to access document\|attempted to access observation" src/backend/api/documents.py src/backend/api/observations.py` prints nothing.
+3. `cd src/backend && ruff check api/documents.py api/observations.py tests/test_denial_meds_docs.py` is clean.
+4. `git diff --stat origin/main -- src/backend/core src/backend/modules src/frontend src/backend/tests/conftest.py` prints nothing, and `git diff --stat origin/main -- src/backend` lists only the three files of the licence.
 5. `python3 scripts/pr_licence_gate.py --title "<PR title>" --base origin/main --head HEAD --ref origin/main` reports no FAIL.
 6. CI on the final head: Backend Tests SUCCESS, zero failing checks.
 
-**Merge gate.** An Opus review (the log line carries no target id; the 403, its detail and the denial audit row are unchanged; no test loosened) with VERDICT: APPROVE at the pinned head, plus CI green. No ask-first file, no migration, no dependency, no frontend change.
+**Merge gate.** An Opus review (neither log line carries a target id; both 403s, their details and the denial audit row of the document routes are unchanged; no test loosened) with VERDICT: APPROVE at the pinned head, plus CI green. No ask-first file (api/observations.py is not one), no migration, no dependency, no frontend change.
