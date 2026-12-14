@@ -1,0 +1,127 @@
+#!/bin/sh
+# Pre-commit hook (EVIDENCE-PRECOMMIT): a commit that adds or changes anything under docs/evidence/ must pass the
+# bundle guard, `python3 src/backend/tests/test_evidence_bundles.py --check <bundle>`, for every touched bundle.
+# The repository is public, so a bad bundle is public the moment it is pushed; CI runs the same guard afterwards.
+# A hook is local, so CI stays the backstop. Install with scripts/install_hooks.sh.
+#
+# It checks the INDEX (what will be committed), not the working tree: the staged files are copied to a temp folder
+# and the guard runs on that copy. Python is not started unless a bundle was touched. Any failure to run is a refusal.
+# HC_PYTHON picks the interpreter (same variable as src/frontend/scripts/verify/bundle.mjs).
+
+set -u
+
+top=$(git rev-parse --show-toplevel) || { echo "pre-commit: not inside a git work tree." >&2; exit 1; }
+cd "$top" || exit 1
+
+touched=$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACDMRT -- docs/evidence/) || {
+  echo "pre-commit: git diff failed; evidence not checked, commit refused." >&2
+  exit 1
+}
+[ -z "$touched" ] && exit 0 # nothing under docs/evidence/: not our commit
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/evidence-hook.XXXXXX") || { echo "pre-commit: cannot make a temp folder, commit refused." >&2; exit 1; }
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+tree=$work/tree
+mkdir "$tree" || exit 1
+
+# A name git has to quote (a newline, a quote, a control character) is refused: there is no good reason for one here.
+if printf '%s\n' "$touched" | grep -q '^"'; then
+  echo "pre-commit: a file name under docs/evidence/ holds a control or quote character; commit refused." >&2
+  exit 1
+fi
+
+# The index as it will be committed, every file under docs/evidence/ (a bundle is checked whole).
+git ls-files -z -- docs/evidence >"$work/index.lst" || exit 1
+git checkout-index -z --stdin --prefix="$tree/" <"$work/index.lst" || {
+  echo "pre-commit: cannot copy the staged evidence files, commit refused." >&2
+  exit 1
+}
+
+: >"$work/bundles"
+: >"$work/problems"
+
+present() { [ -e "$tree/$1" ] || [ -L "$tree/$1" ]; }
+
+# Nearest folder, from the file's own folder up to docs/evidence, that holds a manifest.json in the index.
+owner() {
+  d=${1%/*}
+  while :; do
+    case $d in docs/evidence | docs/evidence/*) ;; *) return 1 ;; esac
+    if present "$d/manifest.json"; then
+      printf '%s\n' "$d"
+      return 0
+    fi
+    d=${d%/*}
+  done
+}
+
+check_path() {
+  p=$1
+  if o=$(owner "$p"); then
+    printf '%s\n' "$o" >>"$work/bundles"
+    return
+  fi
+  if [ "$p" = docs/evidence/README.md ] && [ ! -L "$tree/$p" ]; then return; fi # the one file allowed outside a bundle
+  if present "$p"; then
+    printf '%s: file is outside any bundle (no manifest.json in its folder or a parent). Evidence files live only inside a bundle written by writeBundle.\n' "$p" >>"$work/problems"
+  fi
+  # Absent and in no bundle: a deleted file, or a whole bundle deleted. Nothing is left to scan.
+  case $p in
+    */manifest.json)
+      # A manifest deleted from a folder that still holds files leaves those files outside any bundle.
+      dir=${p%/*}
+      if ! present "$p" && [ -d "$tree/$dir" ]; then
+        find "$tree/$dir" \( -type f -o -type l \) -print >"$work/orphans"
+        while IFS= read -r f; do
+          check_path "${f#"$tree"/}"
+        done <"$work/orphans"
+      fi
+      ;;
+  esac
+}
+
+printf '%s\n' "$touched" >"$work/touched"
+while IFS= read -r path; do
+  check_path "$path"
+done <"$work/touched"
+
+failed=0
+if [ -s "$work/problems" ]; then
+  echo "pre-commit: evidence commit refused." >&2
+  cat "$work/problems" >&2
+  failed=1
+fi
+
+if [ -s "$work/bundles" ]; then
+  sort -u "$work/bundles" >"$work/bundles.u"
+  py=${HC_PYTHON:-python3}
+  guard=$top/src/backend/tests/test_evidence_bundles.py
+  cant="pre-commit: the evidence guard could not run, so the commit is refused (fail closed). Set HC_PYTHON to a python3 that can run $guard (for example HC_PYTHON=~/venvs/asclexis-311/bin/python)."
+  if [ ! -f "$guard" ] || ! command -v "$py" >/dev/null 2>&1; then
+    echo "$cant" >&2
+    failed=1
+  else
+    while IFS= read -r b; do
+      (cd "$top/src/backend" && PYTHONDONTWRITEBYTECODE=1 "$py" "$guard" --check "$tree/$b") >"$work/out" 2>&1
+      rc=$?
+      if [ "$rc" -eq 0 ] && grep -qx 'evidence guard: pass' "$work/out"; then
+        continue
+      fi
+      failed=1
+      if [ "$rc" -eq 1 ]; then
+        echo "pre-commit: the evidence guard refused $b (folder names below are relative to its parent folder):" >&2
+        cat "$work/out" >&2
+      else
+        cat "$work/out" >&2
+        echo "$cant" >&2
+      fi
+    done <"$work/bundles.u"
+  fi
+fi
+
+if [ "$failed" -ne 0 ]; then
+  echo "pre-commit: fix the files under docs/evidence/ (regenerate a bundle with the verify writer; never edit one by hand), then commit again." >&2
+  exit 1
+fi
+exit 0
