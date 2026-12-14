@@ -10,29 +10,37 @@ Test IDs: HC-MCORR-0NN.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
 
-import pytest
-from fastapi import HTTPException
+from api.medications import router as medications_router
+from core.auth import get_profile_db_session
+from tests.support.routes import route_client
 
-import api.medications as medications_api
-from core.auth import Session
+MEDICATION_ID = "11111111-1111-4111-8111-111111111111"
 
 
-def _session(profile_id: str = "profile-a") -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="T",
-        expires_at=datetime(2099, 1, 1, tzinfo=timezone.utc),
-    )
+class _AuditMasterDb:
+    """Master DB double with a synchronous `add`, as the real AsyncSession has, so the
+    audit row the route writes can be read back (a bare AsyncMock would stay green if the
+    audit were deleted: AGU-W1-MEDS)."""
+
+    def __init__(self):
+        self.added: list = []
+        self.commit_calls = 0
+
+    def add(self, obj):
+        self.added.append(obj)
+
+    async def commit(self):
+        self.commit_calls += 1
 
 
 def _medication(*, started, ended=None, profile_id="profile-a"):
     return SimpleNamespace(
-        id="11111111-1111-4111-8111-111111111111",
+        id=MEDICATION_ID,
         profile_id=profile_id,
         name="Metformin",
         started_at=started,
@@ -91,21 +99,25 @@ class _ProfileDb:
         return SimpleNamespace(scalar_one=lambda: self._undated_count)
 
 
-async def _call(profile_db, **kwargs):
-    with patch.object(medications_api, "audit_and_commit", AsyncMock()) as audit:
-        response = await medications_api.get_medication_correlations(
-            medication_id="11111111-1111-4111-8111-111111111111",
-            session=_session(),
-            master_db=AsyncMock(),
-            profile_db=profile_db,
-            analyte=kwargs.get("analyte"),
-            verified_only=kwargs.get("verified_only", True),
-        )
-    return response, audit
+def _get(profile_db, medication_id=MEDICATION_ID, session_profile="profile-a", **params):
+    """GET /medications/{id}/correlations through route_client.
+
+    Returns (response, master_db); master_db.added holds the audit rows the route wrote.
+    """
+    master_db = _AuditMasterDb()
+    with route_client(
+        medications_router, "/medications", profile_id=session_profile, master_db=master_db
+    ) as client:
+
+        async def _override_profile_db():
+            return profile_db
+
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        response = client.get(f"/medications/{medication_id}/correlations", params=params)
+    return response, master_db
 
 
-@pytest.mark.asyncio
-async def test_hc_mcorr_001_returns_observations_in_the_active_window():
+def test_hc_mcorr_001_returns_observations_in_the_active_window():
     med = _medication(
         started=datetime(2026, 1, 1, tzinfo=timezone.utc),
         ended=datetime(2026, 6, 1, tzinfo=timezone.utc),
@@ -114,16 +126,19 @@ async def test_hc_mcorr_001_returns_observations_in_the_active_window():
         _observation(collected=datetime(2026, 2, 1, tzinfo=timezone.utc)),
         _observation(collected=datetime(2026, 5, 1, tzinfo=timezone.utc), analyte="A1c"),
     ]
-    response, _ = await _call(_ProfileDb(med, obs))
+    response, _ = _get(_ProfileDb(med, obs))
 
-    assert response.observation_count == 2
-    assert response.analytes == ["A1c", "Glucose"]
-    assert response.started_at == "2026-01-01T00:00:00+00:00"
-    assert response.ended_at == "2026-06-01T00:00:00+00:00"
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["medication_id"] == MEDICATION_ID
+    assert body["observation_count"] == 2
+    assert body["analytes"] == ["A1c", "Glucose"]
+    assert body["started_at"] == "2026-01-01T00:00:00+00:00"
+    assert body["ended_at"] == "2026-06-01T00:00:00+00:00"
+    assert {o["analyte_canonical"] for o in body["observations"]} == {"A1c", "Glucose"}
 
 
-@pytest.mark.asyncio
-async def test_hc_mcorr_002_query_bounds_match_the_frontend_overlap_rule():
+def test_hc_mcorr_002_query_bounds_match_the_frontend_overlap_rule():
     """started_at <= collected_at AND (ended_at IS NULL OR collected_at <= ended_at)
     — the same rule as utils/correlation.ts, now in one place."""
     med = _medication(
@@ -131,8 +146,9 @@ async def test_hc_mcorr_002_query_bounds_match_the_frontend_overlap_rule():
         ended=datetime(2026, 6, 1, tzinfo=timezone.utc),
     )
     db = _ProfileDb(med, [])
-    await _call(db)
+    response, _ = _get(db)
 
+    assert response.status_code == 200, response.text
     obs_query = db.statements[1]
     where = _where_clause(obs_query)
     assert "collected_at >=" in where
@@ -140,99 +156,104 @@ async def test_hc_mcorr_002_query_bounds_match_the_frontend_overlap_rule():
     assert "IS NOT NULL" in where.upper()
 
 
-@pytest.mark.asyncio
-async def test_hc_mcorr_003_open_ended_medication_has_no_upper_bound():
+def test_hc_mcorr_003_open_ended_medication_has_no_upper_bound():
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc), ended=None)
     db = _ProfileDb(med, [])
-    response, _ = await _call(db)
+    response, _ = _get(db)
 
-    assert response.ended_at is None
+    assert response.status_code == 200, response.text
+    assert response.json()["ended_at"] is None
     assert "collected_at <=" not in _where_clause(db.statements[1])
 
 
-@pytest.mark.asyncio
-async def test_hc_mcorr_004_undated_observations_are_excluded_but_counted():
+def test_hc_mcorr_004_undated_observations_are_excluded_but_counted():
     """Mirrors the existing rule: undated observations are listed elsewhere but
     never placed on a timeline. Counting them keeps the omission visible."""
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc))
-    response, _ = await _call(_ProfileDb(med, [], undated_count=3))
+    response, _ = _get(_ProfileDb(med, [], undated_count=3))
 
-    assert response.observation_count == 0
-    assert response.excluded_undated_count == 3
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["observation_count"] == 0
+    assert body["excluded_undated_count"] == 3
 
 
-@pytest.mark.asyncio
-async def test_hc_mcorr_005_defaults_to_verified_observations_only():
+def test_hc_mcorr_005_defaults_to_verified_observations_only():
     """An unverified extraction is not a fact worth correlating against."""
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc))
     db = _ProfileDb(med, [])
-    await _call(db)
+    response, _ = _get(db)
 
+    assert response.status_code == 200, response.text
     assert "user_verified" in _where_clause(db.statements[1])
 
 
-@pytest.mark.asyncio
-async def test_hc_mcorr_005b_verified_only_can_be_disabled():
+def test_hc_mcorr_005b_verified_only_can_be_disabled():
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc))
     db = _ProfileDb(med, [])
-    await _call(db, verified_only=False)
+    response, _ = _get(db, verified_only="false")
 
+    assert response.status_code == 200, response.text
     assert "user_verified" not in _where_clause(db.statements[1])
 
 
-@pytest.mark.asyncio
-async def test_hc_mcorr_006_analyte_filter_is_applied():
+def test_hc_mcorr_006_analyte_filter_is_applied():
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc))
     db = _ProfileDb(med, [])
-    await _call(db, analyte="Glucose")
+    response, _ = _get(db, analyte="Glucose")
 
+    assert response.status_code == 200, response.text
     assert "analyte_canonical" in _where_clause(db.statements[1])
 
 
-@pytest.mark.asyncio
-async def test_hc_mcorr_007_missing_medication_returns_404():
-    with pytest.raises(HTTPException) as exc:
-        await _call(_ProfileDb(None, []))
-    assert exc.value.status_code == 404
+def test_hc_mcorr_007_missing_medication_returns_404():
+    response, master = _get(_ProfileDb(None, []))
+
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == "Medication not found"
+    assert master.added == []
 
 
-@pytest.mark.asyncio
-async def test_hc_mcorr_008_other_profile_is_rejected():
+def test_hc_mcorr_008_other_profile_is_rejected():
     """Per-profile isolation: a medication belonging to another profile must
     not be readable even with a valid session."""
     med = _medication(
         started=datetime(2026, 1, 1, tzinfo=timezone.utc), profile_id="profile-b"
     )
-    with pytest.raises(HTTPException) as exc:
-        await _call(_ProfileDb(med, []))
-    assert exc.value.status_code in (403, 404)
+    response, master = _get(_ProfileDb(med, []))
+
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "Access denied to this medication"
+    assert "Metformin" not in response.text
+    assert master.added == []
 
 
-@pytest.mark.asyncio
-async def test_hc_mcorr_009_invalid_uuid_rejected():
-    with patch.object(medications_api, "audit_and_commit", AsyncMock()):
-        with pytest.raises(HTTPException) as exc:
-            await medications_api.get_medication_correlations(
-                medication_id="not-a-uuid",
-                session=_session(),
-                master_db=AsyncMock(),
-                profile_db=_ProfileDb(None, []),
-                analyte=None,
-                verified_only=True,
-            )
-    assert exc.value.status_code in (400, 422)
+def test_hc_mcorr_009_invalid_uuid_rejected():
+    db = _ProfileDb(None, [])
+    response, master = _get(db, medication_id="not-a-uuid")
+
+    assert response.status_code == 400, response.text
+    assert db.statements == []
+    assert master.added == []
 
 
-@pytest.mark.asyncio
-async def test_hc_mcorr_010_route_is_audit_logged():
+def test_hc_mcorr_010_route_is_audit_logged():
     """Audit logging on every route that touches observation data."""
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc))
-    _, audit = await _call(_ProfileDb(med, [_observation(
+    response, master = _get(_ProfileDb(med, [_observation(
         collected=datetime(2026, 2, 1, tzinfo=timezone.utc))]))
 
-    audit.assert_awaited_once()
-    details = audit.await_args.kwargs["details"]
+    assert response.status_code == 200, response.text
+    assert len(master.added) == 1
+    audit = master.added[0]
+    assert audit.event_type == "document.view"
+    assert audit.entity_id == MEDICATION_ID
+    assert audit.profile_id == "profile-a"
+    assert master.commit_calls == 1
+    details = json.loads(audit.details_json)
     assert details["count"] == 1
     # AUDIT-PHI-001: no analyte or medication name in the audit row.
     assert "analyte" not in details
     assert "medication_name" not in details
+    assert "Glucose" not in audit.details_json
+    assert "Metformin" not in audit.details_json
