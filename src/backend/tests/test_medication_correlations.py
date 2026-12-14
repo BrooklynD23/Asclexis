@@ -214,10 +214,14 @@ def test_hc_mcorr_008_other_profile_is_rejected(master):
     med = _medication(
         started=datetime(2026, 1, 1, tzinfo=timezone.utc), profile_id="profile-b"
     )
-    response = _get(master, _ProfileDb(med, []))
+    db = _ProfileDb(med, [])
+    response = _get(master, db)
 
     assert response.status_code == 403, response.text
     assert response.json()["detail"] == "Access denied to this medication"
+    # Only the medication lookup ran: the other profile's observations were
+    # never read before the ownership check refused.
+    assert len(db.statements) == 1
     assert "Metformin" not in response.text
     assert audit_rows(master) == []
 
@@ -227,6 +231,7 @@ def test_hc_mcorr_009_invalid_uuid_rejected(master):
     response = _get(master, db, medication_id="not-a-uuid")
 
     assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "Invalid medication_id format"
     assert db.statements == []
     assert audit_rows(master) == []
 
@@ -245,9 +250,9 @@ def test_hc_mcorr_010_route_is_audit_logged(master):
     assert audit.entity_id == MEDICATION_ID
     assert audit.profile_id == "profile-a"
     details = json.loads(audit.details_json)
-    assert details["count"] == 1
+    # Exact equality: a PHI key added at the call site is dropped by
+    # _scrub_details but leaves a `_scrubbed` count, so it fails here.
+    assert details == {"count": 1, "entity_type": "medication_correlations"}
     # AUDIT-PHI-001: no analyte or medication name in the audit row.
-    assert "analyte" not in details
-    assert "medication_name" not in details
     assert "Glucose" not in audit.details_json
     assert "Metformin" not in audit.details_json
