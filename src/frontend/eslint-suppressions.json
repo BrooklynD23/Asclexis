@@ -1,9 +1,4 @@
 {
-  "e2e/medication-detail.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "e2e/recovery-code.spec.ts": {
     "no-restricted-syntax": {
       "count": 1
