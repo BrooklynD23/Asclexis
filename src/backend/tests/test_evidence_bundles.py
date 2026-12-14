@@ -19,14 +19,16 @@ Patient Imported") is read as a name and refused, although every value on the li
 tell it from a real name.
 Strict redaction has no dash rule (owner REDACT-NG-DIFF-B-Q, "Guard only"), so the guard has its own,
 dash_label_name: a capitalised name after "Patient" / "Name" / "Patient Name" / "Test Patient" and a spaced dash,
-en dash or em dash ("Patient - <Name>"). It reads the masked lines (masks dropped, so a name after an allowlisted
-value is found) and the line as written, with the same filter as the third scan, and it over-refuses on purpose
-("Patient - Fasting" is refused); the logs are synthetic.
+en dash or em dash ("Patient - <Name>"). It reads the masked lines (the masks right after the dash dropped, so a name
+after an allowlisted value is found when only spaces separate them) and the line as written, with the same filter
+as the third scan, and it over-refuses on purpose ("Patient - Fasting" is refused); the logs are synthetic.
 What it cannot see: a bare name with no label ("Patient:", "Name:", ...) in a log, because strict redaction only
 finds labelled names; a lowercase name after a dash ("Patient - zebediah"), which the guard cannot tell from
 prose ("Patient - denies chest pain"); a dash form the rule does not take, each pinned in HC-EVB-028: no space
-before or after the dash ("Patient -<Name>", "Patient- <Name>"), two hyphens, a minus sign, a colon before the
-dash ("Patient: - <Name>"), an initial instead of a name ("Patient - J. Smith"), a quote before the name; a name
+before or after the dash ("Patient -<Name>", "Patient- <Name>", "Patient—<Name>"), two hyphens, any dash
+character other than "-", U+2013 and U+2014 (for example U+2010, U+2011, U+2012, U+2212), a colon before the
+dash ("Patient: - <Name>"), an initial instead of a name ("Patient - J. Smith"), a quote before the name, a name
+after an allowlisted value and a punctuation mark or another dash ("Patient - Test Profile, <Name>"); a name
 that is itself a label word ("Dr. No", "Name: Date") when the label
 it follows comes from an allowlisted value; and whether the gate result in the manifest is true; the fixtures
 only prove those fields are checked.
@@ -154,6 +156,7 @@ DASH_LABEL_NAME = re.compile(
     r"[^\S\n]+[-\u2013\u2014][^\S\n]+" + _DASH_STOP + _DASH_CAP_WORD
     + r"(?:[^\S\n]+" + _DASH_STOP + _DASH_CAP_WORD + r"){0,3}"
 )
+_MASKS_AFTER_DASH = re.compile(r"([-\u2013\u2014][^\S\n]+)(?:" + re.escape(MASK) + r"[^\S\n]*)+")
 
 
 def _strict_finding_spans(line: str) -> list[tuple[str, int, int]]:
@@ -195,12 +198,13 @@ def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
             plain = plain.replace(value, MASK)
             whole = pattern.sub(MASK, whole)
         rules = {entry.rule_name for masked in {plain, whole} for entry in _engine().redact(masked).metadata}
-        # The masks are dropped first: a lowercase mask right after the dash would stop the capitalised-word rule
-        # before it reaches a name that follows an allowlisted value ("Patient - Test Profile <name>").
+        # The masks right after the dash are dropped first: a lowercase mask there would stop the capitalised-word
+        # rule before it reaches a name that follows an allowlisted value ("Patient - Test Profile <name>"). Masks
+        # before the dash stay, so "Patient Test Profile - Saved" does not put the label next to the dash.
         rules.update(
             DASH_RULE
             for masked in {plain, whole}
-            if DASH_LABEL_NAME.search(re.sub(re.escape(MASK) + r"[^\S\n]*", "", masked))
+            if DASH_LABEL_NAME.search(_MASKS_AFTER_DASH.sub(r"\1", masked))
         )
         # Third scan, the line as written: masking "Test Patient" also removes the label word "Patient", so
         # "Test Patient: <name>" is clean once masked. A finding here is dropped only when nothing is left of it
@@ -1127,6 +1131,11 @@ def test_hc_evb_028_dash_label_rule_keeps_synthetic_and_ordinary_lines_clean() -
         "INFO Patient - denies chest pain",  # lowercase: plan 2026-12-11 section 6, not told apart from a name
         "INFO Test Name - Lipid Panel",
         "INFO Analyte Name - Glucose",
+        # An allowlisted value between the label and the dash: the masks before the dash stay, so the label is
+        # not put next to the dash.
+        "INFO Patient Test Profile - Saved",
+        "INFO Name Test Profile - Active",
+        "INFO Patient Playwright E2E Profile - Settings",
     ):
         assert person_shaped_findings(line, allowed) == [], line
     # Known blind spots, pinned so a change is seen. Each is a capitalised name after a label; the rule matches only
@@ -1137,6 +1146,12 @@ def test_hc_evb_028_dash_label_rule_keeps_synthetic_and_ordinary_lines_clean() -
         "INFO Patient- Zebediah",  # no space before it
         "INFO Patient -- Zebediah",  # two hyphens
         "INFO Patient \u2212 Zebediah",  # minus sign, not a hyphen or a dash
+        "INFO Patient \u2010 Zebediah",  # U+2010 hyphen, pasted text
+        "INFO Patient \u2011 Zebediah",  # non-breaking hyphen
+        "INFO Patient \u2012 Zebediah",  # figure dash
+        "INFO Patient\u2014Zebediah",  # the usual typographic em dash, no spaces
+        "INFO Patient - Test Profile, Zebediah",  # a separator after an allowlisted value hides the name
+        "INFO Patient - Test Profile - Zebediah",
         "INFO Patient: - Zebediah",  # a colon before the dash
         "INFO Patient - J. Smith",  # an initial is not a capitalised word of two letters or more
         'INFO Patient - "Zebediah"',  # a quote before the name
