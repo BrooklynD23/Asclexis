@@ -1,0 +1,205 @@
+# AUDIT-DENIAL-MEDS-DOCS plan: audit the cross-profile 403s of documents and medications
+
+**Last Updated:** 2026-12-14
+**Owner:** repository owner
+**Status:** PROPOSED, not executed. One row, one PR. The row is READY in the queue once this plan's docs PR merges; see "Open question for L0" before the build starts.
+**Base measured:** origin/docs/batch-1214b @ 9dc13720 (PR #774). Its src/backend tree is identical to origin/main @ f5b894b5 (`git diff --stat origin/main HEAD -- src/backend` printed nothing), so every file:line below holds on main.
+**Refresh Trigger:** any commit to the two verify helpers in api/documents.py or api/medications.py, to core/denial_audit.py, or to any test file in the Files licence; the merge of #758, #767 or #773 (shared test files, see Risks R5).
+**Authority:** owner answer of 2026-12-14 to L0's question AUDIT-DENIAL-Q, label verbatim: "Plan + build a row (Recommended)". The scope is bound by AD-DENIALS "Cross-profile 403s only" (owner-decisions-2026-09-27.md:97), with AO-ASKFIRST (:102, :103) and AO-DENIAL-PLACEMENT (:144).
+
+> For agentic workers:
+> - Do not use any superpowers:* skill (owner, 2026-12-05).
+> - Sonnet (effort high) implements test-first. Haiku (effort medium) runs tests only. Opus reviews.
+> - Every pytest goes through scripts/pyslot.sh.
+> - The CLAUDE.md and AGENT.md count lines are not edited (SLOT-RULE-2): report the measured count and the delta.
+> - In this file only licensed paths, and commands that contain a space, are in backticks. scripts/pr_licence_gate.py reads every backticked token without a space in the linked section as a licence token and matches it by basename, stem or directory prefix. An excluded path is written in plain text. Keep it that way in any later edit.
+
+## 1. Goal and scope
+
+**Goal.** A request that the profile check in verify_document_access or verify_medication_access refuses with 403 writes exactly one denial.cross_profile audit row through the existing helper, the same way the export downloads and the profile routes already do. The response stays 403 with the same detail text.
+
+**Source.** The AGU-W1-MEDS build (#773) found that these two 403 paths do not call audit_denial. CLAUDE.md requires "Audit logging on every route that touches documents, observations, or profile data".
+
+**In scope (cross-profile 403s only, AD-DENIALS):**
+- verify_document_access, api/documents.py:246-266 (the 403 with detail "Access denied to this document", :262-265).
+- verify_medication_access, api/medications.py:59-65 (the 403 with detail "Access denied to this medication", :62-65).
+- Every route that calls them inherits the row, because the call goes inside the helper. That is 12 medication routes, 10 document routes, and 4 routes in three other files that call verify_document_access: GET /care-tasks/candidates and POST /care-tasks/accept (through _load_document_or_404, api/care_tasks.py:116-122), POST /pinboards/{id}/items (through _validate_item_target, api/pinboards.py:104-113), and GET /med-reconciliation/ (api/med_reconcile.py:78).
+
+**Out of scope (say so in the PR body):**
+- The vault-unavailable 403 in the document import, api/documents.py:484-488 ("Profile vault not available - please log in again"). It refuses the caller's own vault, not another profile's data.
+- The PermissionError 403 in the page image route, api/documents.py:1801-1806 ("Cannot access document - session may have expired"). It is a file-system error on the caller's own file.
+- 404 probing (an unknown id). AD-DENIALS chose 403s only; its option text says "Downside: 404 probing stays unaudited".
+- core/auth.py, core/audit.py and core/denial_audit.py are **called, never edited**. If the change cannot be made without editing them, the build stops and reports to L0.
+- The cap (20 per caller per 10 minutes), the suppression row and the no-target-id rule are the helper's and stay as they are.
+- The logger.warning in verify_document_access (api/documents.py:258-261), which writes the document id and its owner's profile id to the app log. It is not an audit row and holds ids, not PHI. Unchanged here; L0 lead only (Notes for L0).
+- Any frontend change.
+
+## 2. Reachability (the key question)
+
+**Finding: neither 403 branch is reachable over HTTP in the shipped product.** They are defence in depth. A request only ever reads the caller's own vault, and every row written to that vault carries the caller's profile id.
+
+| Fact | Evidence (base 9dc13720 = main f5b894b5) |
+|---|---|
+| ProfileDbSession opens the vault of the session's own profile, and no other | core/auth.py:315-341 (get_profile_db_session calls _get_required_profile_connection(session.profile_id) at :334; :300-312) |
+| Document and Medication rows live in the per-profile vault; profile_id is a plain column, not a foreign key ("profiles are in master DB") | models/document.py:38-43, models/medication.py:39-42 |
+| Every route loads the row by id from that vault only, then calls the check | e.g. api/documents.py:1202-1212 (get_document), api/medications.py:413-426 (get_medication) |
+| The only Document constructor in product code sets profile_id from the session | api/documents.py:477 (profile_id = session.profile_id) and :512-514. A grep for Document( and Medication( under api, modules, core and scripts finds no other writer, and none for a raw INSERT into either table |
+| The only Medication constructor sets profile_id from the session | api/medications.py:326-328 |
+| A backup restore is scoped to one profile and copies that profile's own encrypted vault | scripts/backup.py:677-690; AGENT.md "Backup → restore" |
+
+**So the branch fires only if a vault holds a row whose profile_id is not its owner's**: a corrupted or hand-edited vault, a future writer bug, or a legacy row. The audit row is then the signal that such a row exists and that someone tried to read it.
+
+**How the tests trigger it.** A test-only fixture plants a Document or Medication with profile_id "profile-b" in a real aiosqlite vault, and the request goes over HTTP as "profile-a" through src/backend/tests/support/routes.py route_client. This is prior art, not new behaviour:
+- test_document_verify_all.py:45-51 (_seed_doc with owner=) and :125-126 (POST /documents/{other}/verify answers 403);
+- test_audit_read_routes.py:68 and :326-338 (MED_OTHER in a real vault: three medication routes answer 403).
+
+**Decision needed (put to L0, see "Open question for L0").** The owner's answer licenses the build. Because the branch is unreachable in the product, L0 may prefer to close the row instead. This plan is written for the build, which is the conservative choice: a 403 that can fire is audited like every other cross-profile 403, at the cost of about 30 product lines.
+
+## 3. Design
+
+**Pattern: core/auth.py's, not api/export.py's.**
+- core/auth.py:282-284 calls `await audit_denial(session.profile_id, "profile")` with no db, so the helper opens its own master session (core/denial_audit.py:68-77).
+- api/export.py:812, :1195 and :1661 pass the route's master_db instead.
+- This row takes the core/auth.py form, for three reasons:
+  1. The two helpers get no master_db parameter. The care-tasks and pinboards callers (api/care_tasks.py:116, api/pinboards.py:104) are inner helpers that have no master session to pass.
+  2. The helper commits its session. A separate session never commits the route's own master transaction. (At every one of the 25 call sites the check runs before the route's first master write, so this is belt and braces, not a fix.)
+  3. In tests, a route master that is an AsyncMock would swallow the row silently. With no db, a test that reaches the branch without a test master trips GATE-12 (tests/conftest.py:59-103) and fails loudly.
+
+**The change, per helper:**
+- def becomes `async def`; the signature is otherwise unchanged.
+- Inside the existing if, before the raise: `await audit_denial(session.profile_id, "document")` (or "medication"). Module-level import `from core.denial_audit import audit_denial`, as api/export.py:27 does.
+- Every call site gains await: 10 in api/documents.py (:1212, :1248, :1378, :1496, :1540, :1589, :1727, :1778, :1887, :1996), 12 in api/medications.py (:426, :509, :626, :696, :768, :827, :875, :949, :1020, :1171, :1230, :1426), and one each in api/care_tasks.py:121, api/pinboards.py:113 and api/med_reconcile.py:78. All 25 are already inside async functions.
+- entity_type is "document" or "medication". No id is passed: the helper's signature has no id parameter, and it stores entity_id=None (core/denial_audit.py:35-39, AUDIT-PHI-001).
+
+**The one new hazard: a missed await.** A call to an async helper without await creates a coroutine and never runs it. The check would then never raise, and the route would serve the other profile's row (Python only prints "coroutine ... was never awaited"). Three guards close this: HC-DENY-MD-003 and -004 hit every route over HTTP, HC-DENY-MD-007 is a static check, and mutation M3 proves they see it.
+
+**Planner probe** (scratch edit in this worktree, reverted, never committed): the design above applied to all five api files. `python -c "from main import app"` booted. The 15 test files that touch these routes then gave 14 errors and 2 failures (list in §4.2); every error is GATE-12 ("a test opened the real master DB"), which is the expected loud failure of rule 3 above. The full-suite result is in §4.2.
+
+## 4. Files licence
+
+### 4.1 Product and new files
+
+| Path | new/edit | Why | ~Lines |
+|---|---|---|---|
+| `src/backend/api/documents.py` | edit | verify_document_access async + one audit_denial call + import; await at 10 call sites | 13 |
+| `src/backend/api/medications.py` | edit | verify_medication_access async + one audit_denial call + import; await at 12 call sites | 15 |
+| `src/backend/api/care_tasks.py` | edit | await at :121 only | 1 |
+| `src/backend/api/pinboards.py` | edit | await at :113 only | 1 |
+| `src/backend/api/med_reconcile.py` | edit | await at :78 only | 1 |
+| `src/backend/tests/test_denial_meds_docs.py` | new | HC-DENY-MD-001..007 | 260 |
+| `src/backend/tests/support/master_db.py` | edit | one additive helper, route_denials_to(monkeypatch, db): points core.database.async_session_maker at db.maker and clears the in-process denial counter (the two lines test_profile_route_guards.py:82-84 has inline) | 10 |
+| `docs/agentic/recurring-failures.md` | edit (always licensed) | one dated instance at the end of §9 | 4 |
+
+### 4.2 Existing tests that reach the branch
+
+These tests plant or mock a row of another profile and assert the 403. After the change each one reaches audit_denial with no db, so each must point the master maker at a test master DB (route_denials_to). Where a test already asserts on audit rows, its assertion becomes "exactly one denial.cross_profile row and no other row", never looser.
+
+| Path | Test(s) the probe broke | Shared with open PR |
+|---|---|---|
+| `src/backend/tests/test_audit_read_routes.py` | test_hc_arr_008c_a_404_or_403_writes_no_view_row (the three MED_OTHER cases; the :68 comment "403, never audited" becomes "403, one denial row, no view row") | none |
+| `src/backend/tests/test_care_tasks.py` | TestCandidatesEndpoint::test_hc_task_014, TestAcceptEndpoint::test_hc_task_020 | none |
+| `src/backend/tests/test_document_category_api.py` | TestGetDocumentCategory::test_403_when_wrong_profile, TestGetDocumentEntities::test_403_when_wrong_profile | #767 |
+| `src/backend/tests/test_document_verify_all.py` | test_hc_dva_003 (its last line, the 403) | none |
+| `src/backend/tests/test_documents_api.py` | test_hc_documents_106 (3 cases: GET, reprocess, DELETE) | none |
+| `src/backend/tests/test_highlights.py` | TestDocumentHighlightsEndpoint::test_hc_hlt_018 | #773 |
+| `src/backend/tests/test_med_reconcile.py` | TestReconciliationEndpoint::test_hc_mrec_024 (on #773's version it asserts `audit_rows(master) == []` over HTTP; that becomes exactly one denial row) | #773 |
+| `src/backend/tests/test_medication_correlations.py` | test_hc_mcorr_008_other_profile_is_rejected | #773 |
+| `src/backend/tests/test_pinboards.py` | test_hc_pin_002b | none |
+| `src/backend/tests/test_source_spans.py` | TestEntityVerificationEndpoint::test_hc_span_008 | #758 |
+| `src/backend/tests/test_ocr_rapid.py` | test_hc_ocr_016 (the subprocess body at :1304 stubs verify_document_access with a sync lambda; an awaited None raises TypeError, so the stub becomes an `async def` that returns None) | none |
+
+Any further test the CI full suite reports as a GATE-12 hit or a 403 failure caused by this change is in the same class: fix it the same way and list it in the PR body. A file not in this table needs L0's ruling first (licence). test_hc_ocr_002 also failed in the probe; it fails the same way without the change (network to the OCR model host is blocked in the planner's sandbox), so it is environmental, not this row's.
+
+### 4.3 Called, never edited
+
+core/denial_audit.py, core/auth.py, core/audit.py, tests/conftest.py (GATE-12), test_denial_audit.py, test_profile_route_guards.py, test_gate12_master_db_guard.py.
+
+## 5. TDD test list (`src/backend/tests/test_denial_meds_docs.py`, all over HTTP)
+
+**Setup** (copy the shapes of test_document_verify_all.py:26-51 and test_profile_route_guards.py:72-87, do not import from them):
+- a real in-memory aiosqlite vault with ProfileDatabaseBase tables; get_profile_db_session overridden to yield it;
+- a real file master DB from make_master_db(tmp_path), seeded with CALLER = "profile-a"; use_master(client, master) for the route's own master session;
+- route_denials_to(monkeypatch, master) so the denial row lands in that same master, and the counter is cleared before and after each case (the cap is 20 per caller, and the parametrised cases share one caller);
+- planted rows: a Medication and a Document with profile_id OTHER = "profile-b", plus a Medication and a Document owned by CALLER (controls), plus whatever a route needs to get as far as the check (a pinboard owned by CALLER for the pin route, a schedule for the schedule routes). Bodies are built from each route's request model; a 422 is a broken test, not a pass.
+- One assertion helper, used by every case: audit_rows(master) has exactly one row; event_type and action are denial.cross_profile; profile_id == CALLER; entity_type is "medication" or "document"; entity_id is None; details_json is None; and neither the planted id nor OTHER appears in json.dumps of the row's columns.
+
+| ID | Assertion | RED before the change because |
+|---|---|---|
+| HC-DENY-MD-001 | GET /medications/{OTHER med} answers 403, body exactly `{"detail": "Access denied to this medication"}`, one denial row with entity_type "medication" | no row is written |
+| HC-DENY-MD-002 | GET /documents/{OTHER doc} answers 403, body exactly `{"detail": "Access denied to this document"}`, one denial row with entity_type "document"; the document's source filename is in neither the body nor the row | no row is written |
+| HC-DENY-MD-003 | Parametrised over all 12 medication routes that call verify_medication_access (GET, PATCH, DELETE /{id}; GET /{id}/correlations; POST and GET /{id}/schedules; PATCH and DELETE /{id}/schedules/{sid}; POST and GET /{id}/doses; GET /{id}/stats; POST /{id}/learn-patterns): 403 with the same detail, the one-row helper passes, and the vault is unchanged (the OTHER medication, its schedules and doses are still there, and no row was added) | no row is written |
+| HC-DENY-MD-004 | Parametrised over all 14 document routes: the 10 in api/documents.py (GET, DELETE /{id}; POST /{id}/reprocess; POST /{id}/verify; GET /{id}/category; GET /{id}/entities; PATCH the entity verification route; GET /{id}/highlights; GET /{id}/pages; GET /{id}/pages/{n}/image), GET /care-tasks/candidates, POST /care-tasks/accept, POST /pinboards/{id}/items and GET /med-reconciliation/: same assertions with "document"; no care task, pin or verify state is written | no row is written |
+| HC-DENY-MD-005 | Positive control: GET of CALLER's own medication and own document answer 200, and no denial.cross_profile row exists afterwards | GREEN pin: proves 001-004's 403 comes from the profile check, and that the success path writes no denial |
+| HC-DENY-MD-006 | Best effort: route_denials_to points at a maker whose engine has no audit_logs table. GET /medications/{OTHER med} and GET /documents/{OTHER doc} still answer 403 with the same detail (raise_server_exceptions=True, so a leaked exception fails the test) | GREEN pin before the change; RED if the build ever lets an audit failure replace the 403 |
+| HC-DENY-MD-007 | Static guard over src/backend/api (ast): both helpers are `async def`; every Call whose function name is verify_document_access or verify_medication_access is the direct value of an Await node; there are exactly 25 such calls (pinned: a new call site must be counted in deliberately); and no other reference to either name exists (no bare reference passed as a callback) | the helpers are sync |
+
+## 6. Tasks
+
+- [ ] **Task 0, gates.**
+  - The queue row is READY and the owner answer is in owner-decisions on origin/main (row AUDIT-DENIAL-Q).
+  - L0 has answered the open question below (build, not close).
+  - #758, #767 and #773 are merged, or L0 has ruled how the shared test files are handled (R5). Re-run the §4.2 overlap check: `gh api "repos/BrooklynD23/Asclexis/pulls?state=open&per_page=100" --jq ".[].number"`, then each PR's files.
+  - The licence check of the 2026-12-14 BATCH-1214A plan (its "Licence check" section) for AUDIT-DENIAL-MEDS-DOCS prints 10 cells (mode 24) and the tracked files of §4.1 and §4.2.
+  - `git log --since=2026-12-14 --oneline origin/main -- src/backend/core/denial_audit.py src/backend/core/auth.py` prints nothing. If it prints a commit, re-read §3.
+  - Re-read every §2 and §3 line number on origin/main.
+  - Baseline: `cd src/backend && HF_HUB_OFFLINE=1 python -m pytest --collect-only -q -p no:cacheprovider | tail -1`.
+- [ ] **Task 1, helper.** Add route_denials_to to tests/support/master_db.py. No behaviour change; acceptance command 2 without the new file stays green.
+- [ ] **Task 2, RED.** Write HC-DENY-MD-001..007. Run them and paste the output: 001, 002, 003 (every case), 004 (every case) and 007 fail; 005 and 006 pass.
+- [ ] **Task 3, GREEN.** Make the §3 change in the five api files. Run acceptance command 1, then fix each §4.2 test as that section says, then run command 2. Paste both summary lines.
+- [ ] **Task 4, mutations.** Each one temporary, never committed; paste each RED, then restore and re-run command 1 green.
+  - M1: delete the audit_denial line in verify_medication_access. 001 and every 003 case fail.
+  - M2: delete the audit_denial line in verify_document_access. 002 and every 004 case fail.
+  - M3: remove await at one call site, api/medications.py get_medication (:426 at base). 003[GET /{id}] fails (the route now answers 200 and serves the other profile's medication) and 007 fails.
+  - M4: change "medication" to "profile" in the audit_denial call. 001 and 003 fail.
+  - M5: move the audit_denial call above the if (it then runs on every access). 005 fails.
+  - M6: in test_med_reconcile.py's HC-MREC-024, drop the route_denials_to line. The test errors with GATE-12 (proves the §4.2 fixes are load-bearing, recurring-failures mode 16).
+- [ ] **Task 5, recurring-failures.** Add a dated instance at the end of §9 (an invariant enforced at one site, not across its class): AD-DENIALS audited the export downloads and the profile routes in October; the same cross-profile 403 shape in the document and medication helpers had no audit row until #773's review saw it. Recheck: grep api/ for HTTP_403_FORBIDDEN and classify each hit as cross-profile (audited) or not (named reason). Record the classification of the four 403s in the two files from §1.
+- [ ] **Task 6, PR.** Title names AUDIT-DENIAL-MEDS-DOCS. The body has each acceptance command with its real summary line, the collected count and its delta, the §1 out-of-scope list, the §2 reachability finding, and the §4.2 table as built.
+
+## 7. Acceptance commands (from the repo root unless noted)
+
+1. `cd src/backend && ../../scripts/pyslot.sh env HF_HUB_OFFLINE=1 python -m pytest tests/test_denial_meds_docs.py -q -p no:cacheprovider` → every case passed (7 test functions; 001, 002, 005, 006, 007 one case each, 003 twelve cases, 004 fourteen cases: 33 passed).
+2. `cd src/backend && ../../scripts/pyslot.sh env HF_HUB_OFFLINE=1 python -m pytest tests/test_denial_meds_docs.py tests/test_audit_read_routes.py tests/test_care_tasks.py tests/test_document_category_api.py tests/test_document_verify_all.py tests/test_documents_api.py tests/test_highlights.py tests/test_med_reconcile.py tests/test_medication_correlations.py tests/test_pinboards.py tests/test_source_spans.py tests/test_ocr_rapid.py tests/test_denial_audit.py tests/test_profile_route_guards.py tests/test_gate12_master_db_guard.py tests/test_export_redaction.py tests/test_medications_routes_http.py tests/test_medications_dose_logging.py -q -p no:cacheprovider` → all passed, apart from environmental failures that also fail on the base (name each, with the base run that shows it).
+3. The collected count equals the base plus the new test cases (33).
+4. `cd src/backend && python -c "from main import app"` succeeds.
+5. `cd src/backend && ruff check api/documents.py api/medications.py api/care_tasks.py api/pinboards.py api/med_reconcile.py tests/test_denial_meds_docs.py tests/support/master_db.py` is clean.
+6. `git diff --stat origin/main -- src/backend/core src/backend/modules src/frontend src/backend/tests/conftest.py` prints nothing (no edit to core/auth.py, core/audit.py, core/denial_audit.py or any ask-first module).
+7. `grep -rnE "verify_(document|medication)_access\(" src/backend/api | grep -vE "await verify_|def verify_"` prints nothing.
+8. `python3 scripts/pr_licence_gate.py --title "<PR title>" --base origin/main --head HEAD --ref origin/main` reports no FAIL.
+9. CI on the final head: Backend Tests SUCCESS (the full suite; it is the evidence that no GATE-12 hit is left), zero failing checks.
+
+## 8. Risks and known limits
+
+- **R1. Unreachable in the product (§2).** The tests reach the branch through a planted row. The row is defence in depth. If L0 or the owner closes the row instead, nothing here is built.
+- **R2. A missed await disables the access check.** Not a lost audit row: a cross-profile read. Guards: 003, 004 (every route over HTTP), 007 (static, pinned count), mutation M3. The reviewer re-runs acceptance command 7.
+- **R3. GATE-12 hits.** Any test that reaches the branch without a test master now errors. The probe found 14 in the 15 likely files (§4.2); the CI full suite is the complete check. A fix is always "point the maker at a test master", never a change to tests/conftest.py and never a removed assertion.
+- **R4. The cap is in-process state.** Parametrised cases share one caller; without clearing the counter, case 21 onwards would write a suppression instead of a row. The fixture clears it before and after each case.
+- **R5. Shared test files with open PRs (checked 2026-12-14 with the pulls files API on all 33 open PRs).** #773 (AGU-W1-MEDS, draft, stacked on #767) edits test_med_reconcile.py, test_highlights.py and test_medication_correlations.py; #767 (AGU-W1-IMPORT, draft, stacked on #758) edits test_document_category_api.py; #758 (AGU-W1-REST, open, not draft) edits test_source_spans.py. These PRs convert the same tests to HTTP, and #773's HC-MREC-024 newly pins `audit_rows(master) == []` for the 403, which this row must turn into one denial row. No open PR edits any of the five api files or the new test file. #760, #762, #764 and #748 edit other sections of recurring-failures.md (this row appends at the end of §9).
+- **R6. A second master connection during the request.** The helper opens its own master session, as core/auth.py already does in production on every profile-route 403. At all 25 call sites the check runs before the route's first master write, so no write lock is held.
+- **R7. Behaviour change.** A refused request now costs one extra master write (capped). The response body and status are unchanged; 001-004 pin the detail text exactly.
+
+## 9. Owner gates and merge gate
+
+- **Owner gate:** the owner answer AUDIT-DENIAL-Q "Plan + build a row (Recommended)" (2026-12-14), recorded verbatim in owner-decisions by the docs PR that adds this plan; scope bound by AD-DENIALS. No ask-first file is edited: core/auth.py, core/audit.py and core/denial_audit.py are called only. No migration, no dependency, no frontend change, no Windows check.
+- **Merge gate:** an Opus review (audit and access-check lens: no unawaited call, no target id in the row, the 403 unchanged, no test loosened) with VERDICT: APPROVE at the pinned head, plus CI green with zero failing checks.
+- **Human list.** AUTO-MERGE-1208's human list (docs/agentic/harness.md "Auto-merge policy") names core/auth.py and core/audit.py on this base, and open PR #730 (MERGEQ-HUMAN-FILES) adds core/denial_audit.py. This row edits none of them, so it does not land on the human list by file. It is still a PRODUCT row on the access-check path; L0 decides whether it merges through the merge queue or goes to the owner.
+
+## 10. Queue-row cells
+
+The queue row AUDIT-DENIAL-MEDS-DOCS (queue.md, section "Planned 2026-12-14, owner answer AUDIT-DENIAL-Q") carries these cells. A later edit replaces cells and never adds one (mode 24).
+- **lane** E; **kind** PRODUCT + TESTS.
+- **depends_on** none required for the product change; the shared test files of R5 are named there, and Task 0 applies AD-Q2.
+- **owner gates** the owner answer verbatim, AD-DENIALS as the scope bound, and the §9 merge gate.
+- **ask-first** none (core/auth.py, core/audit.py and core/denial_audit.py are called only).
+- **files** the backticked paths of §4.1 and §4.2, and a link to this plan.
+- **status** READY.
+
+## Open question for L0
+
+- **AD-Q1, build or close.** Both 403 branches are unreachable over HTTP in the shipped product (§2): the vault is the caller's own and every writer stamps the caller's profile id. The owner answered "Plan + build a row (Recommended)", and the question as asked did not say the branches are unreachable. Recommended: build (defence in depth, about 30 product lines, the same audit shape as every other cross-profile 403). Alternative: close the row and record the finding. L0 decides whether this needs to go back to the owner.
+- **AD-Q2, shared test files (R5).** Recommended: build after #758, #767 and #773 merge, so the §4.2 edits land on their HTTP versions. Stacking on #773's branch would need an owner answer like STACK-ALL-EIGHT-Q.
+
+## Notes for L0 (not owner questions)
+
+- verify_document_access's logger.warning (api/documents.py:258-261) writes the target document id and its owner's profile id to the app log on every refusal. It is not an audit row, and the ids are not PHI, but it is the kind of target id AUDIT-PHI-001 keeps out of the audit table. Unchanged by this row.
+- The question to the owner said documents.py "around line 258" and medications.py "around line 61"; at the base the helpers start at :246 and :59.
