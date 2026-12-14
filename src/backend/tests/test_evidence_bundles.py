@@ -1001,10 +1001,11 @@ def test_hc_evb_026_an_allowlisted_value_that_holds_a_label_word_cannot_hide_a_n
         "INFO Test Patient: Zebediah Test Profile",
         "INFO Test Patient: Mary Test Patient",
         "INFO Test Patient name: zebediah Test Profile",
+        # Strict redaction has no dash rule; the guard-local dash_label_name rule reads the line as written
+        # (masking "Test Patient" takes the label away). REDACT-DASH-GUARD, owner REDACT-NG-DIFF-B-Q.
+        "INFO Test Patient - Zebediah",
     ):
         assert person_shaped_findings(line, allowed), line
-    # Not a label to strict redaction with or without the allowlist, so the guard cannot see it (module docstring).
-    assert person_shaped_findings("INFO Test Patient - Zebediah", []) == []
     # The same label word inside the value, with allowlisted values only: still clean.
     for line in (
         "INFO Test Patient: Test Patient",
@@ -1013,6 +1014,61 @@ def test_hc_evb_026_an_allowlisted_value_that_holds_a_label_word_cannot_hide_a_n
         "INFO Test Patient DOB",  # "DOB" is a label word, not a name
     ):
         assert person_shaped_findings(line, allowed) == [], line
+
+
+def test_hc_evb_027_a_name_after_a_dash_label_is_refused(tmp_path: Path) -> None:
+    """REDACT-DASH-GUARD: strict redaction has no dash rule (owner REDACT-NG-DIFF-B-Q, "Guard only"), so the guard has one."""
+    allowed = load_allowlist()["values"]
+    for dash in ("-", "\u2013", "\u2014"):
+        for line in (
+            f"INFO Patient {dash} Zebediah",
+            f"INFO Test Patient {dash} Zebediah",
+            f"INFO Patient {dash} Zebediah Quockerwodger",
+            f"INFO Test Patient {dash} Zebediah Quockerwodger",
+            f"INFO Name {dash} Zebediah",
+            f"INFO Name {dash} Zebediah Quockerwodger",
+            f"INFO Patient Name {dash} Zebediah",
+            f"INFO Patient {dash} Zebediah Quockerwodger Smith Jones",
+            f"INFO Patient {dash} Zebediah Test Profile",  # a name, then an allowlisted value
+            f"2026-12-14T10:00:00Z INFO Patient {dash} Zebediah seen",
+        ):
+            for allowance in (allowed, []):
+                found = person_shaped_findings(line, allowance)
+                assert found, line
+                assert "Zebediah" not in " ".join(found), "the scanner must never print the value"
+    assert person_shaped_findings("INFO Patient - Zebediah", allowed) == ["line 1: dash_label_name"]
+
+    # Through the whole guard: a planted line in a real bundle copy is flagged, as HC-EVB-014 does for a colon.
+    good_copy = _good_copy(tmp_path)
+    bundle = _only_bundle(good_copy)
+    with (bundle / "backend.log").open("a", encoding="utf-8") as log:
+        log.write("INFO Test Patient - Zebediah\n")
+    _rewrite_manifest(bundle)
+    text = _joined(check_root(good_copy))
+    assert "backend.log: person-shaped value outside the synthetic allowlist (line 5: dash_label_name)" in text
+    assert "Zebediah" not in text
+
+
+def test_hc_evb_028_dash_label_rule_keeps_synthetic_and_ordinary_lines_clean() -> None:
+    """What must stay clean: allowlisted values after a dash, and prose that is not a label followed by a name."""
+    allowed = load_allowlist()["values"]
+    for line in (
+        "INFO Patient - Test Patient",
+        "INFO Name - Test Profile",
+        "INFO Test Patient - Test Profile",
+        "INFO Patient \u2013 Playwright E2E Profile",
+    ):
+        assert person_shaped_findings(line, []), f"the allowlist is what clears it, proves nothing without: {line}"
+        assert person_shaped_findings(line, allowed) == [], line
+    for line in (
+        "INFO Patient-reported",
+        "INFO Patient - denies chest pain",  # lowercase: plan 2026-12-11 section 6, not told apart from a name
+        "INFO Test Name - Lipid Panel",
+        "INFO Analyte Name - Glucose",
+        "INFO Patient -Zebediah",  # no space after the dash: not the spaced form
+    ):
+        assert person_shaped_findings(line, allowed) == [], line
+    assert check_root(FIX / "good") == []
 
 
 if __name__ == "__main__":
