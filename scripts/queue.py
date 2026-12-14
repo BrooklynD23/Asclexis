@@ -27,6 +27,7 @@ import json
 import os
 import posixpath
 import re
+import signal
 import subprocess
 from typing import NoReturn
 
@@ -177,4 +178,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if hasattr(signal, "SIGPIPE"):
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # `| head` ends quietly
     raise SystemExit(main())
