@@ -844,6 +844,9 @@ async def recover_profile(
     least one working credential: the old recovery code before the first commit,
     the new password after it. A crash between the rotation and the second
     commit loses only the ``recovery_code_generated`` audit row.
+
+    Recovery ends every session of the profile, then returns a fresh token
+    (SESSIONS-END-ON-PASSWORD, owner 2026-12-11).
     """
     result = await db.execute(select(Profile).where(Profile.id == profile_id))
     profile = result.scalar_one_or_none()
@@ -920,6 +923,7 @@ async def recover_profile(
         details={"password_reset": True, "recovery_rotated": True},
     )
     await db.commit()
+    end_profile_sessions(profile_id)
 
     # Rotate the recovery code rather than invalidating it: plain invalidation
     # would leave the user with *no* recovery until they remember to generate
@@ -1316,6 +1320,9 @@ async def change_password(
 
     Requires current password for verification.
     Re-seals the encryption key with the new password.
+
+    Ends every session of the profile, the caller's included, and returns a
+    fresh token (SESSIONS-END-ON-PASSWORD, owner 2026-12-11).
     """
     result = await db.execute(select(Profile).where(Profile.id == profile_id))
     profile = result.scalar_one_or_none()
@@ -1399,4 +1406,6 @@ async def change_password(
 
     logger.info(f"Password changed for profile: {profile_id}")
 
-    return {"status": "password_changed"}
+    end_profile_sessions(profile_id)
+    token = create_session_token(profile)
+    return {"status": "password_changed", **token.model_dump()}
