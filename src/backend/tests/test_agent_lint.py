@@ -319,3 +319,32 @@ def test_hc_agl_026_nested_tests_dir_inside_a_product_package_is_in_scope(tmp_pa
     result = _run(root, _empty_baseline(tmp_path))
     assert result.returncode == 1, result.stdout + result.stderr
     assert "modules/tests/x.py:4:" in result.stdout
+
+
+BARE = "def f():\n    try:\n        return 1\n    except:\n        return 2\n"
+
+
+def test_hc_agl_027_planted_bare_except_fails_with_agent_text(tmp_path):
+    root = _tree(tmp_path, {"modules/planted.py": BARE})
+    result = _run(root, _empty_baseline(tmp_path))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "modules/planted.py:4:" in result.stdout
+    assert "E722" in result.stdout
+    assert "Why banned" in result.stdout
+    assert "Do not add the file to per-file-ignores" in result.stdout
+
+
+def test_hc_agl_028_noqa_and_per_file_ignore_do_not_hide_e722(tmp_path):
+    root = _noqa_tree(tmp_path / "noqa", "except:  # noqa: E722")
+    result = _run(root, _empty_baseline(tmp_path))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "E722" in result.stdout
+    ignored = _tree(tmp_path / "ignore", {"modules/planted.py": BARE})
+    text = (ignored / "pyproject.toml").read_text(encoding="utf-8")
+    header = "[tool.ruff.lint.per-file-ignores]\n"
+    assert header in text
+    text = text.replace(header, header + '"modules/planted.py" = ["E722"]\n')
+    (ignored / "pyproject.toml").write_text(text, encoding="utf-8")
+    result = _run(ignored, _empty_baseline(tmp_path))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "E722" in result.stdout
