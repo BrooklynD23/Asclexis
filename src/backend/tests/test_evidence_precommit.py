@@ -1,4 +1,4 @@
-"""HC-EVPC-001..014: the versioned pre-commit hook that runs the evidence-bundle guard (EVIDENCE-PRECOMMIT).
+"""HC-EVPC-001..020: the versioned pre-commit hook that runs the evidence-bundle guard (EVIDENCE-PRECOMMIT).
 
 Every test is a real `git commit` in a throw-away repository. The repo's own `scripts/hooks/pre-commit` and
 `scripts/install_hooks.sh` are copied in (not re-implemented), the real guard `tests/test_evidence_bundles.py` runs
@@ -368,6 +368,17 @@ def test_hc_evpc_016_a_worktree_is_covered_and_one_whose_branch_lacks_the_hook_r
     ok = _commit(lacking)
     assert ok.returncode == 0, ok.stdout + ok.stderr  # the shim finds no hook and steps aside; it does not break git
 
+    # A hook file that exists but lost its execute bit is still run: the shim starts it with sh, so it cannot be skipped silently.
+    noexec = repo.parent / "wt-noexec"
+    assert _git(repo, "worktree", "add", "-q", "--detach", str(noexec)).returncode == 0
+    (noexec / HOOK).chmod(0o644)
+    _stage_bundle(noexec, BAD_NAME)
+    before = _head(noexec)
+    refused = _commit(noexec)
+    assert refused.returncode != 0, refused.stdout + refused.stderr
+    assert _head(noexec) == before
+    assert "person-shaped value outside the synthetic allowlist" in refused.stdout + refused.stderr
+
 
 def test_hc_evpc_017_edit_to_a_tracked_bundle_is_refused_through_gits_temporary_index(repo: Path) -> None:
     """Would not notice: an index edit made some other way (git add -p); `-a` and `-- path` are the two usual ones."""
@@ -400,7 +411,7 @@ def test_hc_evpc_018_a_guard_that_crashes_is_reported_as_unable_to_run_not_as_a_
 
 
 def test_hc_evpc_019_installer_warns_when_it_switches_off_existing_git_hooks(tmp_path: Path) -> None:
-    """Would not notice: a hook kept in a file git does not run anyway (only executable, non-sample files are named)."""
+    """Would not notice: a hook kept in a file git does not run anyway (only non-sample files are named)."""
     r = tmp_path / "clone"
     r.mkdir()
     _git(r, "init", "-q", "-b", "main")
@@ -419,3 +430,30 @@ def test_hc_evpc_019_installer_warns_when_it_switches_off_existing_git_hooks(tmp
     assert "pre-push" in text and ".git/hooks" in text and "no longer run" in text
     assert "commit-msg" not in text  # the samples git ships are not hooks anyone wrote
     assert mine.exists()  # nothing is deleted
+
+
+def test_hc_evpc_020_installer_warns_when_a_global_hooks_path_is_overridden_for_this_clone(tmp_path: Path) -> None:
+    """Would not notice: a system-level or command-line hooksPath (same code path; only the global one is built here)."""
+    theirs = tmp_path / "my-hooks"
+    theirs.mkdir()
+    scan = theirs / "pre-commit"
+    scan.write_text("#!/bin/sh\necho GLOBAL-SECRET-SCAN-RAN\n")
+    scan.chmod(0o755)
+    cfg = tmp_path / "global.gitconfig"
+    cfg.write_text(f"[core]\n\thooksPath = {theirs}\n")
+    r = tmp_path / "clone"
+    r.mkdir()
+    _git(r, "init", "-q", "-b", "main")
+    _copy(HOOK, r)
+    _copy(INSTALLER, r)
+    stale = r / ".git" / "hooks" / "pre-push"  # git is not reading .git/hooks here, so it must not be reported as lost
+    stale.write_text("#!/bin/sh\nexit 0\n")
+    stale.chmod(0o755)
+
+    out = _run(["sh", str(r / INSTALLER)], tmp_path, GIT_CONFIG_GLOBAL=str(cfg))
+    text = out.stdout + out.stderr
+    assert out.returncode == 0, text
+    assert "global" in text and str(theirs) in text and "pre-commit" in text and "no longer run" in text
+    assert "it was not set" not in text  # a global value was in effect
+    assert "pre-push" not in text  # that folder was never being read
+    assert _git(r, "config", "--local", "core.hooksPath").stdout.strip().endswith("hc-hooks")
