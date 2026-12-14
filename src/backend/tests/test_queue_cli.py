@@ -1,4 +1,4 @@
-"""scripts/queue.py and scripts/decisions.py: read-only queue and owner-decision lookups (DOCS-QUEUE-CLI).
+"""scripts/queue_cli.py and scripts/decisions.py: read-only queue and owner-decision lookups (DOCS-QUEUE-CLI).
 
 Every test runs the CLIs as subprocesses against a throwaway git repo built under tmp_path, with --ref HEAD
 (except HC-QCLI-013, which leaves --ref off to test the default).
@@ -17,6 +17,7 @@ HC-QCLI-011  a bad --ref exits 1 with a message and no traceback
 HC-QCLI-012  an id that is done in one row and open in another: get, licence and plan return the open row, with
              a `duplicates` list; two open rows, or only done rows, are reported and exit 1
 HC-QCLI-013  with no --ref both CLIs read origin/main (absent from the fixture repo, so exit 1 naming it)
+HC-QCLI-014  scripts/ on sys.path does not shadow the stdlib queue module, and no scripts/queue.py exists
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
-QUEUE_CLI = SCRIPTS / "queue.py"
+QUEUE_CLI = SCRIPTS / "queue_cli.py"
 DECISIONS_CLI = SCRIPTS / "decisions.py"
 
 QDIR = "docs/plans/2099-build-program"
@@ -325,7 +326,7 @@ def test_hc_qcli_010_subcommands_write_nothing(repo, script, args, tmp_path):
     assert _git(repo, "status", "--porcelain", "--ignored") == before_status == ""
     # Importing queue_drift and pr_licence_gate must not write bytecode (here or in scripts/).
     written = sorted(p.name for p in pyc_dir.rglob("*.pyc")) if pyc_dir.exists() else []
-    assert not [n for n in written if n.split(".")[0] in ("pr_licence_gate", "queue_drift", "queue", "decisions")], written
+    assert not [n for n in written if n.split(".")[0] in ("pr_licence_gate", "queue_drift", "queue_cli", "decisions")], written
 
 
 def test_hc_qcli_011_bad_ref_exits_one_without_traceback(repo):
@@ -443,3 +444,23 @@ def test_hc_qcli_012_no_single_open_row_reports_every_hit(dup_repo, rid, files):
         assert "no such row" not in r.stderr
         listed = [line for line in r.stderr.splitlines() if re.search(rf"{re.escape(QUEUE_PATH)}:\d+", line)]
         assert len(listed) == 2, r.stderr
+
+
+def test_hc_qcli_014_scripts_dir_on_sys_path_does_not_shadow_stdlib_queue(tmp_path):
+    # Every scripts/*.py run puts scripts/ first on sys.path; a scripts/queue.py then replaces the stdlib module
+    # (CI eval gates failed with "cannot import name 'Empty' from 'queue'").
+    code = (
+        f"import sys; sys.path.insert(0, {str(SCRIPTS)!r}); "
+        "from queue import Empty; import queue; print(queue.__file__)"
+    )
+    out, err = tmp_path / "shadow.out", tmp_path / "shadow.err"
+    with open(out, "w") as fo, open(err, "w") as fe:
+        p = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, stdout=fo, stderr=fe, timeout=60)
+    assert p.returncode == 0, err.read_text()
+    resolved = Path(out.read_text().strip()).resolve()
+    assert SCRIPTS.resolve() not in resolved.parents, resolved
+
+
+def test_hc_qcli_014_no_script_named_like_a_stdlib_module():
+    assert not (SCRIPTS / "queue.py").exists()
+    assert QUEUE_CLI.is_file()
