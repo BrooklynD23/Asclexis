@@ -6,6 +6,5 @@
   "test_med_reconcile.py": {"direct_calls": 7, "raises_http_exception": 3},
   "test_medication_correlations.py": {"direct_calls": 2, "raises_http_exception": 3},
   "test_medications_dose_logging.py": {"direct_calls": 2, "raises_http_exception": 0},
-  "test_profile_recovery.py": {"direct_calls": 2, "raises_http_exception": 0},
-  "test_structured_import.py": {"direct_calls": 10, "raises_http_exception": 3}
+  "test_profile_recovery.py": {"direct_calls": 2, "raises_http_exception": 0}
 }
