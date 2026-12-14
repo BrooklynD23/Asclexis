@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Agent lint: ruff with the agent rule codes, a baseline, and agent-actionable text.
 
-AGU-LINT-PY. Stdlib only, Python 3.11.
+AGU-LINT-PY. Stdlib only, Python 3.11. AGU-LINT-E722 adds E722 (bare `except:`), which BLE001
+does not flag.
 
 Two ruff runs over the backend tree (default src/backend):
 
 1. The project config over the whole tree, exactly what the old CI step
    (`ruff check .` in src/backend) did. Every finding fails; there is no baseline
    for these (the project selects F/I/W and passes today).
-2. The agent codes (BLE001, S110) over all of the backend tree except its
+2. The agent codes (BLE001, S110, E722) over all of the backend tree except its
    top-level tests, migrations and data directories (ruff's own defaults already
    skip virtualenv, cache and node_modules dirs), with `--isolated`, so no
    per-file-ignores or global ignore in pyproject.toml can hide a site. A
@@ -44,7 +45,7 @@ DEFAULT_BASELINE = Path(__file__).resolve().parent / "baselines" / "ruff.json"
 # Top-level directories of the backend tree that are not product code. Anchored to the root so a
 # product package that happens to contain a "tests" directory is still linted.
 NON_PRODUCT_DIRS = ("tests", "migrations", "data")
-AGENT_CODES = ("BLE001", "S110")
+AGENT_CODES = ("BLE001", "S110", "E722")
 RUFF_ENV = "AGENT_LINT_RUFF"
 # A site is exempt only when its own line names the code in a noqa comment and gives a reason:
 # "# noqa: BLE001 - <reason>". Blanket noqa, reasonless noqa and file-level "ruff: noqa" never exempt.
@@ -70,6 +71,14 @@ AGENT_TEXT = {
         "Fix: catch the specific exception you expect and handle or log it, or let "
         "it propagate. For audit writes use core.audit.audit_and_commit (fails closed). "
         + _COMMON_FIX.format(code="S110")
+    ),
+    "E722": (
+        "E722 bare except in product code. Why banned: a bare except also catches "
+        "KeyboardInterrupt and SystemExit and hides real failures, and in audit or redaction "
+        "paths it silently breaks a hard repo invariant. Fix: catch the specific exception you "
+        "expect, or let it propagate. If a catch-all really is the product decision, write "
+        '"except Exception:" with "# noqa: BLE001 - <reason degrading is safe>"; reviewers check '
+        "the reason. Do not add the file to per-file-ignores and do not add a baseline entry."
     ),
 }
 
