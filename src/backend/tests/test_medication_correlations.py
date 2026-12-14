@@ -15,27 +15,14 @@ import uuid
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import pytest
+
 from api.medications import router as medications_router
 from core.auth import get_profile_db_session
+from tests.support.master_db import audit_rows, make_master_db, seed_profile, use_master
 from tests.support.routes import route_client
 
 MEDICATION_ID = "11111111-1111-4111-8111-111111111111"
-
-
-class _AuditMasterDb:
-    """Master DB double with a synchronous `add`, as the real AsyncSession has, so the
-    audit row the route writes can be read back (a bare AsyncMock would stay green if the
-    audit were deleted: AGU-W1-MEDS)."""
-
-    def __init__(self):
-        self.added: list = []
-        self.commit_calls = 0
-
-    def add(self, obj):
-        self.added.append(obj)
-
-    async def commit(self):
-        self.commit_calls += 1
 
 
 def _medication(*, started, ended=None, profile_id="profile-a"):
@@ -99,25 +86,32 @@ class _ProfileDb:
         return SimpleNamespace(scalar_one=lambda: self._undated_count)
 
 
-def _get(profile_db, medication_id=MEDICATION_ID, session_profile="profile-a", **params):
+@pytest.fixture
+def master(tmp_path):
+    """A real file-backed master DB: audit_rows() reads only COMMITTED rows."""
+    db = make_master_db(tmp_path)
+    seed_profile(db, "profile-a", "Own")
+    return db
+
+
+def _get(master, profile_db, medication_id=MEDICATION_ID, session_profile="profile-a", **params):
     """GET /medications/{id}/correlations through route_client.
 
-    Returns (response, master_db); master_db.added holds the audit rows the route wrote.
+    Audit rows land in `master`, a real master DB; read them with audit_rows(master).
     """
-    master_db = _AuditMasterDb()
     with route_client(
-        medications_router, "/medications", profile_id=session_profile, master_db=master_db
+        medications_router, "/medications", profile_id=session_profile
     ) as client:
 
         async def _override_profile_db():
             return profile_db
 
         client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
-        response = client.get(f"/medications/{medication_id}/correlations", params=params)
-    return response, master_db
+        use_master(client, master)
+        return client.get(f"/medications/{medication_id}/correlations", params=params)
 
 
-def test_hc_mcorr_001_returns_observations_in_the_active_window():
+def test_hc_mcorr_001_returns_observations_in_the_active_window(master):
     med = _medication(
         started=datetime(2026, 1, 1, tzinfo=timezone.utc),
         ended=datetime(2026, 6, 1, tzinfo=timezone.utc),
@@ -126,7 +120,7 @@ def test_hc_mcorr_001_returns_observations_in_the_active_window():
         _observation(collected=datetime(2026, 2, 1, tzinfo=timezone.utc)),
         _observation(collected=datetime(2026, 5, 1, tzinfo=timezone.utc), analyte="A1c"),
     ]
-    response, _ = _get(_ProfileDb(med, obs))
+    response = _get(master, _ProfileDb(med, obs))
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -138,7 +132,7 @@ def test_hc_mcorr_001_returns_observations_in_the_active_window():
     assert {o["analyte_canonical"] for o in body["observations"]} == {"A1c", "Glucose"}
 
 
-def test_hc_mcorr_002_query_bounds_match_the_frontend_overlap_rule():
+def test_hc_mcorr_002_query_bounds_match_the_frontend_overlap_rule(master):
     """started_at <= collected_at AND (ended_at IS NULL OR collected_at <= ended_at)
     — the same rule as utils/correlation.ts, now in one place."""
     med = _medication(
@@ -146,7 +140,7 @@ def test_hc_mcorr_002_query_bounds_match_the_frontend_overlap_rule():
         ended=datetime(2026, 6, 1, tzinfo=timezone.utc),
     )
     db = _ProfileDb(med, [])
-    response, _ = _get(db)
+    response = _get(master, db)
 
     assert response.status_code == 200, response.text
     obs_query = db.statements[1]
@@ -156,21 +150,21 @@ def test_hc_mcorr_002_query_bounds_match_the_frontend_overlap_rule():
     assert "IS NOT NULL" in where.upper()
 
 
-def test_hc_mcorr_003_open_ended_medication_has_no_upper_bound():
+def test_hc_mcorr_003_open_ended_medication_has_no_upper_bound(master):
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc), ended=None)
     db = _ProfileDb(med, [])
-    response, _ = _get(db)
+    response = _get(master, db)
 
     assert response.status_code == 200, response.text
     assert response.json()["ended_at"] is None
     assert "collected_at <=" not in _where_clause(db.statements[1])
 
 
-def test_hc_mcorr_004_undated_observations_are_excluded_but_counted():
+def test_hc_mcorr_004_undated_observations_are_excluded_but_counted(master):
     """Mirrors the existing rule: undated observations are listed elsewhere but
     never placed on a timeline. Counting them keeps the omission visible."""
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc))
-    response, _ = _get(_ProfileDb(med, [], undated_count=3))
+    response = _get(master, _ProfileDb(med, [], undated_count=3))
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -178,78 +172,78 @@ def test_hc_mcorr_004_undated_observations_are_excluded_but_counted():
     assert body["excluded_undated_count"] == 3
 
 
-def test_hc_mcorr_005_defaults_to_verified_observations_only():
+def test_hc_mcorr_005_defaults_to_verified_observations_only(master):
     """An unverified extraction is not a fact worth correlating against."""
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc))
     db = _ProfileDb(med, [])
-    response, _ = _get(db)
+    response = _get(master, db)
 
     assert response.status_code == 200, response.text
     assert "user_verified" in _where_clause(db.statements[1])
 
 
-def test_hc_mcorr_005b_verified_only_can_be_disabled():
+def test_hc_mcorr_005b_verified_only_can_be_disabled(master):
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc))
     db = _ProfileDb(med, [])
-    response, _ = _get(db, verified_only="false")
+    response = _get(master, db, verified_only="false")
 
     assert response.status_code == 200, response.text
     assert "user_verified" not in _where_clause(db.statements[1])
 
 
-def test_hc_mcorr_006_analyte_filter_is_applied():
+def test_hc_mcorr_006_analyte_filter_is_applied(master):
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc))
     db = _ProfileDb(med, [])
-    response, _ = _get(db, analyte="Glucose")
+    response = _get(master, db, analyte="Glucose")
 
     assert response.status_code == 200, response.text
     assert "analyte_canonical" in _where_clause(db.statements[1])
 
 
-def test_hc_mcorr_007_missing_medication_returns_404():
-    response, master = _get(_ProfileDb(None, []))
+def test_hc_mcorr_007_missing_medication_returns_404(master):
+    response = _get(master, _ProfileDb(None, []))
 
     assert response.status_code == 404, response.text
     assert response.json()["detail"] == "Medication not found"
-    assert master.added == []
+    assert audit_rows(master) == []
 
 
-def test_hc_mcorr_008_other_profile_is_rejected():
+def test_hc_mcorr_008_other_profile_is_rejected(master):
     """Per-profile isolation: a medication belonging to another profile must
     not be readable even with a valid session."""
     med = _medication(
         started=datetime(2026, 1, 1, tzinfo=timezone.utc), profile_id="profile-b"
     )
-    response, master = _get(_ProfileDb(med, []))
+    response = _get(master, _ProfileDb(med, []))
 
     assert response.status_code == 403, response.text
     assert response.json()["detail"] == "Access denied to this medication"
     assert "Metformin" not in response.text
-    assert master.added == []
+    assert audit_rows(master) == []
 
 
-def test_hc_mcorr_009_invalid_uuid_rejected():
+def test_hc_mcorr_009_invalid_uuid_rejected(master):
     db = _ProfileDb(None, [])
-    response, master = _get(db, medication_id="not-a-uuid")
+    response = _get(master, db, medication_id="not-a-uuid")
 
     assert response.status_code == 400, response.text
     assert db.statements == []
-    assert master.added == []
+    assert audit_rows(master) == []
 
 
-def test_hc_mcorr_010_route_is_audit_logged():
+def test_hc_mcorr_010_route_is_audit_logged(master):
     """Audit logging on every route that touches observation data."""
     med = _medication(started=datetime(2026, 1, 1, tzinfo=timezone.utc))
-    response, master = _get(_ProfileDb(med, [_observation(
+    response = _get(master, _ProfileDb(med, [_observation(
         collected=datetime(2026, 2, 1, tzinfo=timezone.utc))]))
 
     assert response.status_code == 200, response.text
-    assert len(master.added) == 1
-    audit = master.added[0]
+    rows = audit_rows(master)
+    assert len(rows) == 1
+    audit = rows[0]
     assert audit.event_type == "document.view"
     assert audit.entity_id == MEDICATION_ID
     assert audit.profile_id == "profile-a"
-    assert master.commit_calls == 1
     details = json.loads(audit.details_json)
     assert details["count"] == 1
     # AUDIT-PHI-001: no analyte or medication name in the audit row.
