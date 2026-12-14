@@ -242,6 +242,16 @@ GH_API_METHOD_LINE = (
     "Pass `-X GET` whenever you add -f or -F, because `gh api` switches to POST on its own "
     "once either is passed; never use --input."
 )
+# Reviewer lane bounds: a reviewer starts no suite and no Playwright beside the held lane.
+REVIEWER_NO_RUN_LINES = {
+    "reviewer-safety": "You run no test suite and no server.",
+    "reviewer-code": "You run no test suite.",
+    "reviewer-ui": "You run no Playwright and no vitest; the Playwright lane is held by "
+    "whoever your brief names.",
+}
+WEAKENED_TEST_BLOCKER_LINE = (
+    "Flag any weakened, skipped or loosened test, threshold or validation as a BLOCKER."
+)
 PM_BASH_LINE = "No command that writes, installs or reaches the network beyond that."
 # Safety-lens anchors for reviewer-safety, beyond the ask-first paths 013 already pins.
 SAFETY_LENS_ANCHORS = (
@@ -532,6 +542,8 @@ def test_hc_agents_013_review_agent_bodies_state_their_rules() -> None:
     one PR comment; reviewer-code names the recurring-failures list and the HTTP
     route-test helper; pr-sweeper is report-only; pm-lane neither dispatches nor
     edits; flake-diagnostician keeps the Playwright-lane and never-weaken rules.
+    Each reviewer's no-suite or no-Playwright sentence is pinned, and reviewer-code's
+    weakened-test BLOCKER sentence.
     The read-only Bash bound is pinned for each body that has one: the reviewers'
     sentence names the single PR comment as its only network write, the sweeper
     and pm-lane say `-X GET` (gh api turns to POST once -f or -F is passed), and
@@ -554,6 +566,7 @@ def test_hc_agents_013_review_agent_bodies_state_their_rules() -> None:
         if name in REVIEWERS:
             required += [VERDICT_CONTRACT_LINE, NO_APPROVE_LINE, COMMENT_RULE_LINE]
             required.append(REVIEWER_BASH_LINES[name])
+            required.append(REVIEWER_NO_RUN_LINES[name])
         if name == "reviewer-safety":
             required += SAFETY_LENS_ANCHORS
         if name == "pr-sweeper":
@@ -563,7 +576,8 @@ def test_hc_agents_013_review_agent_bodies_state_their_rules() -> None:
         if name == "flake-diagnostician":
             required += [PLAYWRIGHT_LINE, NO_WEAKEN_LINE]
         if name == "reviewer-code":
-            required += ["`docs/agentic/recurring-failures.md`", "tests/support/routes.py", "route_client"]
+            required += ["`docs/agentic/recurring-failures.md`", "tests/support/routes.py", "route_client",
+                         WEAKENED_TEST_BLOCKER_LINE]
         if name in REVIEW_PYTEST_RUNNERS or "pytest" in body:
             required.append(PYSLOT_LINE)
         pinned = _ASK_FIRST_OPEN + BUILD_ASK_FIRST_NO_EDIT + _ASK_FIRST_CLOSE
