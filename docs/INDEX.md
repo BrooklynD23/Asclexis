@@ -1808,9 +1808,9 @@ Row REDACT-NAME-GAPS. Owner answer REDACT-NAME-GAPS-Q (2026-12-10, "Plan a row, 
 
 ## `docs/plans/2026-12-14-audit-denial-meds-docs-plan.md`
 
-**AUDIT-DENIAL-MEDS-DOCS plan: audit the cross-profile 403s of documents and medications**
+**AUDIT-DENIAL-MEDS-DOCS plan: audit the cross-profile 403s of documents, medications and observations**
 
-**Goal.** A request that the profile check in verify_document_access or verify_medication_access refuses with 403 writes exactly one denial.cross_profile audit row through the existing helper, the…
+**Goal.** A request that the profile check in verify_document_access, verify_medication_access or verify_observation_access refuses with 403 writes exactly one denial.cross_profile audit row through…
 
 ## `docs/plans/2026-12-14-batch-1214a-plan.md`
 
