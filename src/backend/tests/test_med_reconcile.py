@@ -30,6 +30,7 @@ from modules.med_reconcile import (
     SUGGESTION_TYPES,
     derive_reconciliation_suggestions,
 )
+from tests.support.master_db import audit_rows, make_master_db, seed_profile, use_master
 from tests.support.routes import route_client
 
 # ---------------------------------------------------------------------------
@@ -450,53 +451,41 @@ def _sequential_db(results: list[_ScalarResult]) -> AsyncMock:
     return db
 
 
-class _AuditMasterDb:
-    """Master DB double with a synchronous `add`, as the real AsyncSession has, so the
-    audit row the route writes can be read back (a bare AsyncMock would stay green if the
-    audit were deleted: AGU-W1-MEDS)."""
-
-    def __init__(self):
-        self.added: list = []
-        self.commit_calls = 0
-
-    def add(self, obj):
-        self.added.append(obj)
-
-    async def commit(self):
-        self.commit_calls += 1
+@pytest.fixture
+def master(tmp_path):
+    """A real file-backed master DB: audit_rows() reads only COMMITTED rows."""
+    db = make_master_db(tmp_path)
+    seed_profile(db, "test-profile", "Own")
+    return db
 
 
-def _get_reconciliation(profile_db, doc_id: str, session_profile: str = "test-profile"):
+def _get_reconciliation(profile_db, master, doc_id: str, session_profile: str = "test-profile"):
     """GET /med-reconciliation/?doc_id=... through route_client (auth, the UUID check and
-    profile scoping run for real). Returns (response, master_db)."""
-    master_db = _AuditMasterDb()
+    profile scoping run for real; audit rows land in the real master DB)."""
     with route_client(
-        med_reconcile_router,
-        "/med-reconciliation",
-        profile_id=session_profile,
-        master_db=master_db,
+        med_reconcile_router, "/med-reconciliation", profile_id=session_profile
     ) as client:
 
         async def _override_profile_db():
             return profile_db
 
         client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
-        response = client.get("/med-reconciliation/", params={"doc_id": doc_id})
-    return response, master_db
+        use_master(client, master)
+        return client.get("/med-reconciliation/", params={"doc_id": doc_id})
 
 
-def _assert_one_reconcile_audit(master_db, doc_id: str, count: int):
-    assert len(master_db.added) == 1
-    audit = master_db.added[0]
+def _assert_one_reconcile_audit(master, doc_id: str, count: int):
+    rows = audit_rows(master)
+    assert len(rows) == 1
+    audit = rows[0]
     assert audit.event_type == "document.med_reconcile"
     assert audit.entity_id == doc_id
     assert audit.profile_id == "test-profile"
     assert json.loads(audit.details_json) == {"action": "view_reconciliation", "count": count}
-    assert master_db.commit_calls >= 1
 
 
 class TestReconciliationEndpoint:
-    def test_hc_mrec_023_endpoint_returns_suggestions_and_audits(self):
+    def test_hc_mrec_023_endpoint_returns_suggestions_and_audits(self, master):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         ent = _med_entity(doc_id, "start metformin 500 mg twice daily")
@@ -506,7 +495,7 @@ class TestReconciliationEndpoint:
             _ScalarResult(all_items=[_medication("atorvastatin")]),
         ])
 
-        response, master_db = _get_reconciliation(profile_db, doc_id)
+        response = _get_reconciliation(profile_db, master, doc_id)
 
         # response_model=list[MedReconcileSuggestionResponse] covers the old isinstance check.
         assert response.status_code == 200, response.text
@@ -514,37 +503,37 @@ class TestReconciliationEndpoint:
         assert len(result) == 1
         assert result[0]["suggestion_type"] == "new_medication"
         assert result[0]["source_quote"] == ent.quote
-        _assert_one_reconcile_audit(master_db, doc_id, count=1)
+        _assert_one_reconcile_audit(master, doc_id, count=1)
 
-    def test_hc_mrec_024_endpoint_403_when_wrong_profile(self):
+    def test_hc_mrec_024_endpoint_403_when_wrong_profile(self, master):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id, profile_id="other-profile")
         profile_db = _sequential_db([_ScalarResult(one=doc)])
 
-        response, master_db = _get_reconciliation(profile_db, doc_id, "test-profile")
+        response = _get_reconciliation(profile_db, master, doc_id, "test-profile")
 
         assert response.status_code == 403, response.text
         assert response.json()["detail"] == "Access denied to this document"
-        assert master_db.added == []
+        assert audit_rows(master) == []
 
-    def test_hc_mrec_025_endpoint_404_when_document_missing(self):
+    def test_hc_mrec_025_endpoint_404_when_document_missing(self, master):
         profile_db = _sequential_db([_ScalarResult(one=None)])
 
-        response, master_db = _get_reconciliation(profile_db, str(uuid.uuid4()))
+        response = _get_reconciliation(profile_db, master, str(uuid.uuid4()))
 
         assert response.status_code == 404, response.text
         assert response.json()["detail"] == "Document not found"
-        assert master_db.added == []
+        assert audit_rows(master) == []
 
-    def test_hc_mrec_026_endpoint_400_on_invalid_doc_id(self):
+    def test_hc_mrec_026_endpoint_400_on_invalid_doc_id(self, master):
         # An empty result list: any query would raise StopIteration and fail the request.
-        response, master_db = _get_reconciliation(_sequential_db([]), "../etc/passwd")
+        response = _get_reconciliation(_sequential_db([]), master, "../etc/passwd")
 
         assert response.status_code == 400, response.text
         assert response.json()["detail"] == "Invalid doc_id format"
-        assert master_db.added == []
+        assert audit_rows(master) == []
 
-    def test_hc_mrec_027_rejected_entities_excluded_at_api_level(self):
+    def test_hc_mrec_027_rejected_entities_excluded_at_api_level(self, master):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         rejected = _med_entity(
@@ -556,11 +545,11 @@ class TestReconciliationEndpoint:
             _ScalarResult(all_items=[_medication("lisinopril")]),
         ])
 
-        response, master_db = _get_reconciliation(profile_db, doc_id)
+        response = _get_reconciliation(profile_db, master, doc_id)
 
         assert response.status_code == 200, response.text
         assert response.json() == []
-        _assert_one_reconcile_audit(master_db, doc_id, count=0)
+        _assert_one_reconcile_audit(master, doc_id, count=0)
 
 
 # ---------------------------------------------------------------------------
@@ -602,7 +591,7 @@ class TestProfileIsolation:
 
     @pytest.mark.asyncio
     async def test_hc_mrec_028_other_profiles_medications_never_match(
-        self, real_profile_db
+        self, real_profile_db, master
     ):
         """A medication belonging to another profile must not be compared
         against — the note's drug reads as 'not on your list'."""
@@ -615,7 +604,7 @@ class TestProfileIsolation:
         db.add(other)
         await db.commit()
 
-        response, master_db = _get_reconciliation(db, doc_id, "test-profile")
+        response = _get_reconciliation(db, master, doc_id, "test-profile")
 
         assert response.status_code == 200, response.text
         result = response.json()
@@ -624,10 +613,10 @@ class TestProfileIsolation:
         assert result[0]["matched_medication_id"] is None
         assert result[0]["current_list_summary"] == "not on your list"
         assert other.id not in response.text
-        _assert_one_reconcile_audit(master_db, doc_id, count=1)
+        _assert_one_reconcile_audit(master, doc_id, count=1)
 
     @pytest.mark.asyncio
-    async def test_hc_mrec_029_own_profile_medication_matches(self, real_profile_db):
+    async def test_hc_mrec_029_own_profile_medication_matches(self, real_profile_db, master):
         db = real_profile_db
 
         doc_id = str(uuid.uuid4())
@@ -637,14 +626,14 @@ class TestProfileIsolation:
         db.add(own)
         await db.commit()
 
-        response, master_db = _get_reconciliation(db, doc_id, "test-profile")
+        response = _get_reconciliation(db, master, doc_id, "test-profile")
 
         assert response.status_code == 200, response.text
         result = response.json()
         assert len(result) == 1
         assert result[0]["suggestion_type"] == "stopped_medication"
         assert result[0]["matched_medication_id"] == own.id
-        _assert_one_reconcile_audit(master_db, doc_id, count=1)
+        _assert_one_reconcile_audit(master, doc_id, count=1)
 
 
 # ---------------------------------------------------------------------------
