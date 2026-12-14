@@ -2,10 +2,10 @@
 
 **Last Updated:** 2026-12-14
 **Owner:** repository owner
-**Status:** PROPOSED, not executed. One row, one PR. The row is READY in the queue once this plan's docs PR merges; see "Open question for L0" before the build starts.
+**Status:** PROPOSED, not executed. One row, one PR. The row is READY in the queue. Both open questions are answered (AD-Q1 Build, AD-Q2 after #758, #767 and #773 merge); the build waits for those three merges. A second row, DENIAL-LOG-IDS, is planned in the last section (owner DENIAL-LOG-IDS-Q).
 **Base measured:** origin/docs/batch-1214b @ 9dc13720 (PR #774). Its src/backend tree is identical to origin/main @ f5b894b5 (`git diff --stat origin/main HEAD -- src/backend` printed nothing), so every file:line below holds on main.
 **Refresh Trigger:** any commit to the two verify helpers in api/documents.py or api/medications.py, to core/denial_audit.py, or to any test file in the Files licence; the merge of #758, #767 or #773 (shared test files, see Risks R5).
-**Authority:** owner answer of 2026-12-14 to L0's question AUDIT-DENIAL-Q, label verbatim: "Plan + build a row (Recommended)". The scope is bound by AD-DENIALS "Cross-profile 403s only" (owner-decisions-2026-09-27.md:97), with AO-ASKFIRST (:102, :103) and AO-DENIAL-PLACEMENT (:144).
+**Authority:** owner answer of 2026-12-14 to L0's question AUDIT-DENIAL-Q, label verbatim: "Plan + build a row (Recommended)". The scope is bound by AD-DENIALS "Cross-profile 403s only" (owner-decisions-2026-09-27.md:97), with AO-ASKFIRST (:102, :103) and AO-DENIAL-PLACEMENT (:144). Owner answers of 2026-12-14 to AUDIT-DENIAL-BUILD-Q, label verbatim: "Build it (Recommended)"; and to AUDIT-DENIAL-TIMING-Q, label verbatim: "After those merge (Recommended)". DENIAL-LOG-IDS-Q, label verbatim: "Yes, add a row (Recommended)" (last section). All three are recorded in owner-decisions-2026-09-27.md.
 
 > For agentic workers:
 > - Do not use any superpowers:* skill (owner, 2026-12-05).
@@ -31,7 +31,7 @@
 - 404 probing (an unknown id). AD-DENIALS chose 403s only; its option text says "Downside: 404 probing stays unaudited".
 - core/auth.py, core/audit.py and core/denial_audit.py are **called, never edited**. If the change cannot be made without editing them, the build stops and reports to L0.
 - The cap (20 per caller per 10 minutes), the suppression row and the no-target-id rule are the helper's and stay as they are.
-- The logger.warning in verify_document_access (api/documents.py:258-261), which writes the document id and its owner's profile id to the app log. It is not an audit row and holds ids, not PHI. Unchanged here; L0 lead only (Notes for L0).
+- The logger.warning in verify_document_access (api/documents.py:258-261), which writes the document id and its owner's profile id to the app log. It is not an audit row and holds ids, not PHI. Unchanged here; the owner answered DENIAL-LOG-IDS-Q "Yes, add a row (Recommended)" and the change is the separate row DENIAL-LOG-IDS (last section).
 - Any frontend change.
 
 ## 2. Reachability (the key question)
@@ -53,7 +53,7 @@
 - test_document_verify_all.py:45-51 (_seed_doc with owner=) and :125-126 (POST /documents/{other}/verify answers 403);
 - test_audit_read_routes.py:68 and :326-338 (MED_OTHER in a real vault: three medication routes answer 403).
 
-**Decision needed (put to L0, see "Open question for L0").** The owner's answer licenses the build. Because the branch is unreachable in the product, L0 may prefer to close the row instead. This plan is written for the build, which is the conservative choice: a 403 that can fire is audited like every other cross-profile 403, at the cost of about 30 product lines.
+**Decision (answered 2026-12-14).** Because the branch is unreachable in the product, the question AD-Q1 asked the owner to build or close. The owner answered AUDIT-DENIAL-BUILD-Q "Build it (Recommended)". This plan is written for the build, the conservative choice: a 403 that can fire is audited like every other cross-profile 403, at the cost of about 30 product lines.
 
 ## 3. Design
 
@@ -137,8 +137,8 @@ core/denial_audit.py, core/auth.py, core/audit.py, tests/conftest.py (GATE-12), 
 
 - [ ] **Task 0, gates.**
   - The queue row is READY and the owner answer is in owner-decisions on origin/main (row AUDIT-DENIAL-Q).
-  - L0 has answered the open question below (build, not close).
-  - #758, #767 and #773 are merged, or L0 has ruled how the shared test files are handled (R5). Re-run the §4.2 overlap check: `gh api "repos/BrooklynD23/Asclexis/pulls?state=open&per_page=100" --jq ".[].number"`, then each PR's files.
+  - AD-Q1 is answered: AUDIT-DENIAL-BUILD-Q "Build it (Recommended)" (nothing to ask).
+  - depends_on, owner AUDIT-DENIAL-TIMING-Q "After those merge (Recommended)": build only after #758, #767 and #773 are merged to main. Stop if any of the three is still open. Then re-run the §4.2 overlap check against main (R5): `gh api "repos/BrooklynD23/Asclexis/pulls?state=open&per_page=100" --jq ".[].number"`, then each PR's files.
   - The licence check of the 2026-12-14 BATCH-1214A plan (its "Licence check" section) for AUDIT-DENIAL-MEDS-DOCS prints 10 cells (mode 24) and the tracked files of §4.1 and §4.2.
   - `git log --since=2026-12-14 --oneline origin/main -- src/backend/core/denial_audit.py src/backend/core/auth.py` prints nothing. If it prints a commit, re-read §3.
   - Re-read every §2 and §3 line number on origin/main.
@@ -170,7 +170,7 @@ core/denial_audit.py, core/auth.py, core/audit.py, tests/conftest.py (GATE-12), 
 
 ## 8. Risks and known limits
 
-- **R1. Unreachable in the product (§2).** The tests reach the branch through a planted row. The row is defence in depth. If L0 or the owner closes the row instead, nothing here is built.
+- **R1. Unreachable in the product (§2).** The tests reach the branch through a planted row. The row is defence in depth. The owner knew this and answered AUDIT-DENIAL-BUILD-Q "Build it (Recommended)".
 - **R2. A missed await disables the access check.** Not a lost audit row: a cross-profile read. Guards: 003, 004 (every route over HTTP), 007 (static, pinned count), mutation M3. The reviewer re-runs acceptance command 7.
 - **R3. GATE-12 hits.** Any test that reaches the branch without a test master now errors. The probe found 14 in the 15 likely files (§4.2); the CI full suite is the complete check. A fix is always "point the maker at a test master", never a change to tests/conftest.py and never a removed assertion.
 - **R4. The cap is in-process state.** Parametrised cases share one caller; without clearing the counter, case 21 onwards would write a suppression instead of a row. The fixture clears it before and after each case.
@@ -180,7 +180,7 @@ core/denial_audit.py, core/auth.py, core/audit.py, tests/conftest.py (GATE-12), 
 
 ## 9. Owner gates and merge gate
 
-- **Owner gate:** the owner answer AUDIT-DENIAL-Q "Plan + build a row (Recommended)" (2026-12-14), recorded verbatim in owner-decisions by the docs PR that adds this plan; scope bound by AD-DENIALS. No ask-first file is edited: core/auth.py, core/audit.py and core/denial_audit.py are called only. No migration, no dependency, no frontend change, no Windows check.
+- **Owner gate:** the owner answers AUDIT-DENIAL-Q "Plan + build a row (Recommended)", AUDIT-DENIAL-BUILD-Q "Build it (Recommended)" and AUDIT-DENIAL-TIMING-Q "After those merge (Recommended)" (all 2026-12-14), recorded verbatim in owner-decisions by the docs PRs that add this plan; scope bound by AD-DENIALS. No ask-first file is edited: core/auth.py, core/audit.py and core/denial_audit.py are called only. No migration, no dependency, no frontend change, no Windows check.
 - **Merge gate:** an Opus review (audit and access-check lens: no unawaited call, no target id in the row, the 403 unchanged, no test loosened) with VERDICT: APPROVE at the pinned head, plus CI green with zero failing checks.
 - **Human list.** AUTO-MERGE-1208's human list (docs/agentic/harness.md "Auto-merge policy") names core/auth.py and core/audit.py on this base, and open PR #730 (MERGEQ-HUMAN-FILES) adds core/denial_audit.py. This row edits none of them, so it does not land on the human list by file. It is still a PRODUCT row on the access-check path; L0 decides whether it merges through the merge queue or goes to the owner.
 
@@ -188,18 +188,70 @@ core/denial_audit.py, core/auth.py, core/audit.py, tests/conftest.py (GATE-12), 
 
 The queue row AUDIT-DENIAL-MEDS-DOCS (queue.md, section "Planned 2026-12-14, owner answer AUDIT-DENIAL-Q") carries these cells. A later edit replaces cells and never adds one (mode 24).
 - **lane** E; **kind** PRODUCT + TESTS.
-- **depends_on** none required for the product change; the shared test files of R5 are named there, and Task 0 applies AD-Q2.
-- **owner gates** the owner answer verbatim, AD-DENIALS as the scope bound, and the §9 merge gate.
+- **depends_on** PRs #758, #767, #773 merged (AUDIT-DENIAL-TIMING-Q).
+- **owner gates** the owner answers AUDIT-DENIAL-Q and AUDIT-DENIAL-BUILD-Q verbatim, AD-DENIALS as the scope bound, and the §9 merge gate.
 - **ask-first** none (core/auth.py, core/audit.py and core/denial_audit.py are called only).
 - **files** the backticked paths of §4.1 and §4.2, and a link to this plan.
 - **status** READY.
 
-## Open question for L0
+## Answered questions (formerly open for L0)
 
-- **AD-Q1, build or close.** Both 403 branches are unreachable over HTTP in the shipped product (§2): the vault is the caller's own and every writer stamps the caller's profile id. The owner answered "Plan + build a row (Recommended)", and the question as asked did not say the branches are unreachable. Recommended: build (defence in depth, about 30 product lines, the same audit shape as every other cross-profile 403). Alternative: close the row and record the finding. L0 decides whether this needs to go back to the owner.
-- **AD-Q2, shared test files (R5).** Recommended: build after #758, #767 and #773 merge, so the §4.2 edits land on their HTTP versions. Stacking on #773's branch would need an owner answer like STACK-ALL-EIGHT-Q.
+- **AD-Q1, build or close: answered 2026-12-14, Build.** Both 403 branches are unreachable over HTTP in the shipped product (§2). The owner was told so and answered AUDIT-DENIAL-BUILD-Q, label verbatim: "Build it (Recommended)". Recommended: yes. The row is built; it is not closed.
+- **AD-Q2, shared test files (R5): answered 2026-12-14, after the three merge.** The owner answered AUDIT-DENIAL-TIMING-Q, label verbatim: "After those merge (Recommended)". Recommended: yes. The row is built only after #758, #767 and #773 are merged to main, so the §4.2 edits land on their HTTP versions. It is not stacked on #773's branch.
 
 ## Notes for L0 (not owner questions)
 
-- verify_document_access's logger.warning (api/documents.py:258-261) writes the target document id and its owner's profile id to the app log on every refusal. It is not an audit row, and the ids are not PHI, but it is the kind of target id AUDIT-PHI-001 keeps out of the audit table. Unchanged by this row.
+- verify_document_access's logger.warning (api/documents.py:258-261) writes the target document id and its owner's profile id to the app log on every refusal. It is not an audit row, and the ids are not PHI, but it is the kind of target id AUDIT-PHI-001 keeps out of the audit table. Unchanged by this row. The owner answered DENIAL-LOG-IDS-Q "Yes, add a row (Recommended)"; the change is the row DENIAL-LOG-IDS (last section).
 - The question to the owner said documents.py "around line 258" and medications.py "around line 61"; at the base the helpers start at :246 and :59.
+
+## DENIAL-LOG-IDS: drop the target ids from the document access-denied log line
+
+**Authority:** owner answer of 2026-12-14 to DENIAL-LOG-IDS-Q, label verbatim: "Yes, add a row (Recommended)". The rule it follows is AUDIT-PHI-001's no-target-id rule, which core/denial_audit.py already applies to the audit row (no artifact id, no target profile id).
+
+**Goal.** On a cross-profile refusal, verify_document_access (api/documents.py:246-266 at base 9dc13720; the logger.warning is at :258-261) logs a fixed message and, at most, the caller's own session profile id. It no longer writes the target document id or the profile id of the document's owner. The 403 and its detail text "Access denied to this document" are unchanged, and so is the denial audit row AUDIT-DENIAL-MEDS-DOCS adds.
+
+**Depends on.** AUDIT-DENIAL-MEDS-DOCS merged (it rewrites the same function: async def plus the audit_denial call). Line numbers move when it merges; re-read them.
+
+**Other log lines checked (2026-12-14, base 9dc13720):**
+- verify_medication_access (api/medications.py:59-65): no log line. Nothing to change.
+- verify_observation_access (api/observations.py:54-69; warning at :66-69): the same pattern, "Observation access denied: session profile ... attempted to access observation <id> belonging to <profile id>". Not in this row: the owner's question named verify_document_access only, and it is a different file and route family. Named as a follow-up (needs its own owner question or an L0 ruling).
+- core/auth.py:279-281 (profile access denied): logs the caller's own session profile id only. No change.
+- api/documents.py:1802 (logger.error in the page image route, PermissionError on the caller's own file; out of scope in §1): writes the caller's own document id and the OS error. Not a cross-profile line. No change.
+- A grep of api/ and core/ for warning and error lines with "belonging", "attempted to access" or "denied" finds only the two helper lines above, the core/auth.py line and the :1802 line.
+
+**Files licence.**
+
+| Path | new/edit | Why | ~Lines |
+|---|---|---|---|
+| `src/backend/api/documents.py` | edit | the logger.warning in verify_document_access: fixed message, no target document id, no owner profile id | 4 |
+| `src/backend/tests/test_denial_meds_docs.py` | edit (created by AUDIT-DENIAL-MEDS-DOCS) | HC-DENY-MD-101..104, appended; the existing cases stay as they are | 60 |
+
+Called, never edited: core/denial_audit.py, core/auth.py, core/audit.py, tests/conftest.py.
+
+**Tests (test first, all over HTTP, in the same file and with the same setup as HC-DENY-MD-001..007; caplog is the only new fixture).**
+
+| ID | Assertion | RED before the change because |
+|---|---|---|
+| HC-DENY-MD-101 | GET /documents/{OTHER doc} as CALLER with caplog at WARNING on the api.documents logger: 403, the same body, and for every captured record neither the planted document id nor OTHER (profile-b) appears in the message, the args, the exc text or the extra fields | the warning writes both ids |
+| HC-DENY-MD-102 | Same request: exactly one WARNING record from api.documents is captured (the fixed message), so 101 cannot pass because the logger was not captured or the line was deleted | GREEN pin before and after; RED if the build deletes the line or a propagate setting hides it |
+| HC-DENY-MD-103 | Parametrised over three document routes (GET /documents/{id}, DELETE /documents/{id}, POST /documents/{id}/reprocess): 403 with the same detail, one denial.cross_profile row (reusing the one-row assertion helper), and no captured record carries the planted id or OTHER | the warning writes both ids |
+| HC-DENY-MD-104 | Positive control: GET of CALLER's own document answers 200 and logs no access-denied warning | GREEN pin |
+
+Collected delta: 6 test cases (101, 102, 103 x3, 104) on top of AUDIT-DENIAL-MEDS-DOCS's 33.
+
+**Tasks.**
+- [ ] **Task 0, gates.** AUDIT-DENIAL-MEDS-DOCS is merged to main (depends_on). The owner answer DENIAL-LOG-IDS-Q is in owner-decisions on main. Re-read the function and the log line on main. Baseline collected count from `cd src/backend && HF_HUB_OFFLINE=1 python -m pytest --collect-only -q -p no:cacheprovider | tail -1`.
+- [ ] **Task 1, RED.** Append HC-DENY-MD-101..104. Run them and paste the output: 101 and the three 103 cases fail; 102 and 104 pass.
+- [ ] **Task 2, GREEN.** Change the logger.warning in verify_document_access to a fixed message ("Document access denied for session profile %s" with session.profile_id, or no argument). Run acceptance command 1.
+- [ ] **Task 3, mutation.** Temporary, never committed; paste each RED, then restore and re-run command 1 green. M1: restore the original f-string with both ids; 101 and every 103 case fail. M2: log only the document id; 101 and 103 fail. M3: delete the logger.warning line; 102 fails.
+- [ ] **Task 4, PR.** Title names DENIAL-LOG-IDS. The body has each acceptance command with its real summary line, the collected count and its delta, the "other log lines checked" list above as it stands on main, and the observation follow-up.
+
+**Acceptance commands (from the repo root unless noted).**
+1. `cd src/backend && ../../scripts/pyslot.sh env HF_HUB_OFFLINE=1 python -m pytest tests/test_denial_meds_docs.py -q -p no:cacheprovider` → 39 passed (33 + 6).
+2. `grep -n "belonging to\|attempted to access document" src/backend/api/documents.py` prints nothing.
+3. `cd src/backend && ruff check api/documents.py tests/test_denial_meds_docs.py` is clean.
+4. `git diff --stat origin/main -- src/backend/core src/backend/modules src/frontend src/backend/tests/conftest.py` prints nothing, and `git diff --stat origin/main -- src/backend` lists only the two files of the licence.
+5. `python3 scripts/pr_licence_gate.py --title "<PR title>" --base origin/main --head HEAD --ref origin/main` reports no FAIL.
+6. CI on the final head: Backend Tests SUCCESS, zero failing checks.
+
+**Merge gate.** An Opus review (the log line carries no target id; the 403, its detail and the denial audit row are unchanged; no test loosened) with VERDICT: APPROVE at the pinned head, plus CI green. No ask-first file, no migration, no dependency, no frontend change.
