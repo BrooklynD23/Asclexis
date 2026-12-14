@@ -73,7 +73,7 @@
 
 **The one new hazard: a missed await.** A call to an async helper without await creates a coroutine and never runs it. The check would then never raise, and the route would serve the other profile's row (Python only prints "coroutine ... was never awaited"). Three guards close this: HC-DENY-MD-003 and -004 hit every route over HTTP, HC-DENY-MD-007 is a static check, and mutation M3 proves they see it.
 
-**Planner probe** (scratch edit in this worktree, reverted, never committed): the design above applied to all five api files. `python -c "from main import app"` booted. The 15 test files that touch these routes then gave 14 errors and 2 failures (list in §4.2); every error is GATE-12 ("a test opened the real master DB"), which is the expected loud failure of rule 3 above. The full-suite result is in §4.2.
+**Planner probe** (scratch edit in this worktree, reverted, never committed): the design above applied to all five api files. `python -c "from main import app"` booted. The 15 test files that touch these routes then gave 14 errors and 2 failures (list in §4.2); every error is GATE-12 ("a test opened the real master DB"), which is the expected loud failure of rule 3 above. The full suite under the probe (venv Python 3.11, HF_HUB_OFFLINE=1, no xdist, 10m45s) gave 10 failed, 6237 passed, 3 skipped, 14 errors. The 14 errors and test_hc_ocr_016 are exactly the §4.2 list. The other 9 failures also fail on the unchanged base in the planner's sandbox: the five embedding-bundle tests CLAUDE.md names, test_hc_ocr_002 (OCR model host blocked), two in test_dev_sh_prereqs.py and one in test_sqlc_devsh_loud.py. With the probe reverted, test_hc_ocr_016 passes.
 
 ## 4. Files licence
 
@@ -108,7 +108,7 @@ These tests plant or mock a row of another profile and assert the 403. After the
 | `src/backend/tests/test_source_spans.py` | TestEntityVerificationEndpoint::test_hc_span_008 | #758 |
 | `src/backend/tests/test_ocr_rapid.py` | test_hc_ocr_016 (the subprocess body at :1304 stubs verify_document_access with a sync lambda; an awaited None raises TypeError, so the stub becomes an `async def` that returns None) | none |
 
-Any further test the CI full suite reports as a GATE-12 hit or a 403 failure caused by this change is in the same class: fix it the same way and list it in the PR body. A file not in this table needs L0's ruling first (licence). test_hc_ocr_002 also failed in the probe; it fails the same way without the change (network to the OCR model host is blocked in the planner's sandbox), so it is environmental, not this row's.
+The planner's full-suite probe found no other. Any further test the CI full suite reports as a GATE-12 hit or a 403 failure caused by this change is in the same class: fix it the same way and list it in the PR body. A file not in this table needs L0's ruling first (licence). test_hc_ocr_002 also failed in the probe; it fails the same way without the change (network to the OCR model host is blocked in the planner's sandbox), so it is environmental, not this row's.
 
 ### 4.3 Called, never edited
 
