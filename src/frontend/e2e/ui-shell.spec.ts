@@ -25,6 +25,7 @@ import {
   routeOpacitySamples,
   safetyVisible,
   setTheme,
+  settleTheme,
   stillnessProbe,
   type AxeViolation,
 } from './support/gates';
@@ -111,7 +112,8 @@ const ROUTE_CONTAINER = '[data-route-container]';
  * serious and critical, in one theme. Page content goes to the page rows (PAGE-A11Y), not this gate.
  */
 async function shellAxeBlocking(page: Page, theme: 'light' | 'dark'): Promise<AxeViolation[]> {
-  await setTheme(page, theme);
+  // Not setTheme: a Button's colour transition would be read mid-blend (G1-TRENDS-DARK-FLAKE).
+  await settleTheme(page, theme);
   let builder = new AxeBuilder({ page }).withTags(WCAG_TAGS);
   let included = 0;
   for (const selector of [...SHELL_REGIONS, MORE_SHEET]) {
@@ -1248,4 +1250,19 @@ test.describe('Gate G1 at phone width with the More sheet open', () => {
       });
     }
   }
+
+  // G1-TRENDS-DARK-FLAKE: the More tab is a Button, and its colour transition (150 ms) blends the light ink over
+  // the tab bar's already dark ground for the first frames after the flip (2.0:1 measured). Stretched here so the
+  // blend lasts longer than axe takes to start: the scan must wait for it to end, then read the settled colours.
+  test('GATE G1 at 390, dark: the shell axe never reads a colour transition mid-blend', async ({ page }) => {
+    await openRoute(page, '/trends');
+    await expect(page.locator('h1, main').first()).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('navigation', { name: 'Tab bar' }).getByRole('button', { name: 'More' }).click();
+    await page.addStyleTag({
+      content: 'nav[aria-label="Tab bar"] button { transition-duration: 2000ms !important; transition-timing-function: linear !important; }',
+    });
+
+    const violations = await shellAxeBlocking(page, 'dark');
+    expect(violations.map(describeViolation), 'dark axe serious/critical on the shell at 390').toEqual([]);
+  });
 });
