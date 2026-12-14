@@ -1,8 +1,6 @@
 {
-  "agent/test_s5_cutover_cache.py": {"direct_calls": 1, "raises_http_exception": 0},
   "security/test_security_remediation.py": {"direct_calls": 2, "raises_http_exception": 0},
   "test_backup_api.py": {"direct_calls": 0, "raises_http_exception": 2},
-  "test_chat_sessions.py": {"direct_calls": 1, "raises_http_exception": 0},
   "test_document_category_api.py": {"direct_calls": 8, "raises_http_exception": 5},
   "test_fhir_export.py": {"direct_calls": 6, "raises_http_exception": 3},
   "test_highlights.py": {"direct_calls": 8, "raises_http_exception": 2},
