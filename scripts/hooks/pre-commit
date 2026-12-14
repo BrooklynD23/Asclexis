@@ -109,7 +109,7 @@ if [ -s "$work/bundles" ]; then
         continue
       fi
       failed=1
-      if [ "$rc" -eq 1 ]; then
+      if [ "$rc" -eq 1 ] && ! grep -q '^Traceback' "$work/out"; then # a crash exits 1 too, but is not a verdict
         echo "pre-commit: the evidence guard refused $b (folder names below are relative to its parent folder):" >&2
         cat "$work/out" >&2
       else
