@@ -1,4 +1,4 @@
-"""HC-EVPC-001..012: the versioned pre-commit hook that runs the evidence-bundle guard (EVIDENCE-PRECOMMIT).
+"""HC-EVPC-001..014: the versioned pre-commit hook that runs the evidence-bundle guard (EVIDENCE-PRECOMMIT).
 
 Every test is a real `git commit` in a throw-away repository. The repo's own `scripts/hooks/pre-commit` and
 `scripts/install_hooks.sh` are copied in (not re-implemented), the real guard `tests/test_evidence_bundles.py` runs
@@ -271,3 +271,42 @@ def test_hc_evpc_012_root_readme_alone_needs_no_bundle_and_a_staged_symlink_is_r
     out = _commit(repo)
     assert out.returncode != 0, out.stdout + out.stderr
     assert _head(repo) == before
+    assert "docs/evidence/link.txt: file is outside any bundle" in out.stdout + out.stderr  # refused for THIS reason
+
+
+def test_hc_evpc_013_names_git_has_to_quote_are_refused_even_inside_a_good_bundle(repo: Path) -> None:
+    """Would not notice: a name git quotes in some other way (a tab, a non-ASCII byte); only a quote and a newline are tried.
+
+    Git prints such a path quoted, so the hook never matches it to a bundle and finds nothing to scan. Without the
+    refusal the file below would commit unscanned (verified by disabling the check: rc 0, value committed).
+    """
+    _stage_bundle(repo, GOOD)
+    assert _commit(repo).returncode == 0  # a good bundle is already committed: the stray name lands inside it
+    secret = "Patient: Zebediah Quarrington DOB 03/14/1961\n"
+    for rel in ('docs/evidence/sample-run/a"b.txt', "docs/evidence/sample-run/a\nb.txt", 'docs/evidence/a"b.txt'):
+        before = _head(repo)
+        (repo / rel).write_text(secret)
+        added = _git(repo, "add", "--", rel)
+        assert added.returncode == 0, added.stdout + added.stderr
+        assert rel in _git(repo, "ls-files", "-z").stdout.split("\0")  # it really is staged under that name
+        out = _commit(repo)
+        text = out.stdout + out.stderr
+        assert out.returncode != 0, f"{rel!r}: " + text
+        assert _head(repo) == before, rel
+        assert "control or quote character" in text, rel
+        assert "Zebediah" not in text, rel
+        _git(repo, "rm", "-q", "-f", "--cached", "--", rel)  # unstage it for the next name
+        (repo / rel).unlink()
+
+
+def test_hc_evpc_014_root_readme_that_is_a_symlink_is_refused(repo: Path) -> None:
+    """Would not notice: a README symlink that points inside a real bundle (the guard's symlink rule owns that)."""
+    before = _head(repo)
+    (repo / "docs" / "evidence").mkdir(parents=True)
+    (repo / "docs" / "evidence" / "README.md").symlink_to("../../scripts/install_hooks.sh")
+    _git(repo, "add", "docs/evidence/README.md")
+    assert _git(repo, "ls-files", "-s", "--", "docs/evidence/README.md").stdout.startswith("120000")  # staged as a link
+    out = _commit(repo)
+    assert out.returncode != 0, out.stdout + out.stderr
+    assert _head(repo) == before
+    assert "docs/evidence/README.md: file is outside any bundle" in out.stdout + out.stderr
