@@ -19,11 +19,15 @@ Patient Imported") is read as a name and refused, although every value on the li
 tell it from a real name.
 Strict redaction has no dash rule (owner REDACT-NG-DIFF-B-Q, "Guard only"), so the guard has its own,
 dash_label_name: a capitalised name after "Patient" / "Name" / "Patient Name" / "Test Patient" and a spaced dash,
-en dash or em dash ("Patient - <Name>"). It reads the masked lines and the line as written, with the same filter
-as the third scan, and it over-refuses on purpose ("Patient - Fasting" is refused); the logs are synthetic.
+en dash or em dash ("Patient - <Name>"). It reads the masked lines (masks dropped, so a name after an allowlisted
+value is found) and the line as written, with the same filter as the third scan, and it over-refuses on purpose
+("Patient - Fasting" is refused); the logs are synthetic.
 What it cannot see: a bare name with no label ("Patient:", "Name:", ...) in a log, because strict redaction only
 finds labelled names; a lowercase name after a dash ("Patient - zebediah"), which the guard cannot tell from
-prose ("Patient - denies chest pain"); a name that is itself a label word ("Dr. No", "Name: Date") when the label
+prose ("Patient - denies chest pain"); a dash form the rule does not take, each pinned in HC-EVB-028: no space
+before or after the dash ("Patient -<Name>", "Patient- <Name>"), two hyphens, a minus sign, a colon before the
+dash ("Patient: - <Name>"), an initial instead of a name ("Patient - J. Smith"), a quote before the name; a name
+that is itself a label word ("Dr. No", "Name: Date") when the label
 it follows comes from an allowlisted value; and whether the gate result in the manifest is true; the fixtures
 only prove those fields are checked.
 The scanner never prints the value it found, only the file, the line and the rule, so a failing run cannot copy a
@@ -191,7 +195,13 @@ def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
             plain = plain.replace(value, MASK)
             whole = pattern.sub(MASK, whole)
         rules = {entry.rule_name for masked in {plain, whole} for entry in _engine().redact(masked).metadata}
-        rules.update(DASH_RULE for masked in {plain, whole} if DASH_LABEL_NAME.search(masked))
+        # The masks are dropped first: a lowercase mask right after the dash would stop the capitalised-word rule
+        # before it reaches a name that follows an allowlisted value ("Patient - Test Profile <name>").
+        rules.update(
+            DASH_RULE
+            for masked in {plain, whole}
+            if DASH_LABEL_NAME.search(re.sub(re.escape(MASK) + r"[^\S\n]*", "", masked))
+        )
         # Third scan, the line as written: masking "Test Patient" also removes the label word "Patient", so
         # "Test Patient: <name>" is clean once masked. A finding here is dropped only when nothing is left of it
         # after the whole allowlisted values and the label words are taken out: no letter and no digit.
