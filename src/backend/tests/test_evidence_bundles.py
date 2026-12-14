@@ -1077,6 +1077,18 @@ def test_hc_evb_027_a_name_after_a_dash_label_is_refused(tmp_path: Path) -> None
                 assert found, line
                 assert "Zebediah" not in " ".join(found), "the scanner must never print the value"
     assert person_shaped_findings("INFO Patient - Zebediah", allowed) == ["line 1: dash_label_name"]
+    # An allowlisted value before the name must not hide it: the 4-word cap and the digit in "E2E" stop the scan of
+    # the line as written inside the allowlisted words, and in the masked lines the lowercase mask comes right
+    # after the dash. Only the masked-line scan, with the masks dropped, sees the name.
+    for line in (
+        "INFO Patient - Playwright E2E Profile Zebediah",
+        "INFO Patient - Test Profile Test Profile Zebediah",
+        "INFO Patient - Demo Testamine Demo Exportamine Zebediah",
+    ):
+        assert person_shaped_findings(line, allowed) == ["line 1: dash_label_name"], line
+    # The masked-line scan alone: an allowlisted value that ends in a thing word ("Lab") hides the label "Name"
+    # from the lookbehind on the line as written; once masked the label stands alone and the name is found.
+    assert person_shaped_findings("INFO Acme Lab Name - Zebediah", ["Acme Lab"]) == ["line 1: dash_label_name"]
 
     # Through the whole guard: a planted line in a real bundle copy is flagged, as HC-EVB-014 does for a colon.
     good_copy = _good_copy(tmp_path)
@@ -1105,7 +1117,19 @@ def test_hc_evb_028_dash_label_rule_keeps_synthetic_and_ordinary_lines_clean() -
         "INFO Patient - denies chest pain",  # lowercase: plan 2026-12-11 section 6, not told apart from a name
         "INFO Test Name - Lipid Panel",
         "INFO Analyte Name - Glucose",
-        "INFO Patient -Zebediah",  # no space after the dash: not the spaced form
+    ):
+        assert person_shaped_findings(line, allowed) == [], line
+    # Known blind spots, pinned so a change is seen. Each is a capitalised name after a label; the rule matches only
+    # the spaced hyphen, en dash and em dash the owner gate names (REDACT-NG-DIFF-B-Q "Guard only"). Widening it
+    # is a scope decision, not a test fix, and the docstring lists them under "What it cannot see".
+    for line in (
+        "INFO Patient -Zebediah",  # no space after the dash
+        "INFO Patient- Zebediah",  # no space before it
+        "INFO Patient -- Zebediah",  # two hyphens
+        "INFO Patient \u2212 Zebediah",  # minus sign, not a hyphen or a dash
+        "INFO Patient: - Zebediah",  # a colon before the dash
+        "INFO Patient - J. Smith",  # an initial is not a capitalised word of two letters or more
+        'INFO Patient - "Zebediah"',  # a quote before the name
     ):
         assert person_shaped_findings(line, allowed) == [], line
     assert check_root(FIX / "good") == []
