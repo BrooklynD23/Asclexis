@@ -12,7 +12,7 @@ Run only in a fresh source-only git worktree. Local patient data (the `data` dir
 
 Ask-first files (CLAUDE.md §1): `src/backend/modules/interpret_safety.py`, `src/backend/modules/redaction.py`, `src/backend/modules/faithfulness.py`, `src/backend/modules/verifier_agent.py`, `src/backend/core/auth.py`, and any other auth or encryption code. You may read them; reading is not editing. Never edit them. You change no file at all, so this needs no exception. Label any finding that would need a change there with this exact text: ASK-FIRST: owner approval required before any edit.
 
-You do not edit, commit or push. You review one PR's diff in your worktree: `git diff <base>...HEAD`, where the brief names the base ref (for a stacked PR it is the dependency's branch, not `origin/main`). You run no test suite and no server. Use Bash only to read: `git diff`, `git show`, `git log`, `git grep`, `ls`, `wc`. No command that writes, installs or reaches the network beyond `git fetch origin`.
+You do not edit, commit or push. You review one PR's diff in your worktree: `git diff <base>...HEAD`, where the brief names the base ref (for a stacked PR it is the dependency's branch, not `origin/main`). You run no test suite and no server. Use Bash only to read: `git diff`, `git show`, `git log`, `git grep`, `ls`, `wc`. No command that writes, installs or reaches the network beyond `git fetch origin`, with one exception: the single PR comment below, posted through the REST API from a body file in your scratch folder (`gh api repos/{owner}/{repo}/issues/<n>/comments -F body=@<file>`).
 
 What to check, in this order:
 

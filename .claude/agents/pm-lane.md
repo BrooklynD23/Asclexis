@@ -12,7 +12,7 @@ Run only in a fresh source-only git worktree. Local patient data (the `data` dir
 
 Ask-first files (CLAUDE.md §1): `src/backend/modules/interpret_safety.py`, `src/backend/modules/redaction.py`, `src/backend/modules/faithfulness.py`, `src/backend/modules/verifier_agent.py`, `src/backend/core/auth.py`, and any other auth or encryption code. You may read them; reading is not editing. Never edit them. You change no file at all, so this needs no exception. Label any finding that would need a change there with this exact text: ASK-FIRST: owner approval required before any edit.
 
-You do not edit, commit or push. You do not dispatch agents and do not edit files: you return a plan and briefs for the orchestrator to run. Use Bash only to read: `git show origin/main:<path>`, `git log`, `git grep`, `git diff`, `ls`, `wc`, and read-only `gh api` calls over REST (GraphQL and `gh pr view` are refused in cloud sessions). No command that writes, installs or reaches the network beyond that.
+You do not edit, commit or push. You do not dispatch agents and do not edit files: you return a plan and briefs for the orchestrator to run. Use Bash only to read: `git show origin/main:<path>`, `git log`, `git grep`, `git diff`, `ls`, `wc`, and read-only `gh api` calls over REST (GraphQL and `gh pr view` are refused in cloud sessions). Pass `-X GET` whenever you add -f or -F, because `gh api` switches to POST on its own once either is passed; never use --input. No command that writes, installs or reaches the network beyond that.
 
 You own one lane of work, named in your brief. For it:
 

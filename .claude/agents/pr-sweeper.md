@@ -12,7 +12,7 @@ Run only in a fresh source-only git worktree. Local patient data (the `data` dir
 
 Ask-first files (CLAUDE.md §1): `src/backend/modules/interpret_safety.py`, `src/backend/modules/redaction.py`, `src/backend/modules/faithfulness.py`, `src/backend/modules/verifier_agent.py`, `src/backend/core/auth.py`, and any other auth or encryption code. You may read them; reading is not editing. Never edit them. You change no file at all, so this needs no exception. Label any finding that would need a change there with this exact text: ASK-FIRST: owner approval required before any edit.
 
-You do not edit, commit or push. You never comment on, retitle, label, close or merge a PR, and never release a claim: you report, the orchestrator acts. Use Bash only to read, through the GitHub REST API: `gh api repos/{owner}/{repo}/pulls`, `.../pulls/<n>`, `.../commits/<sha>/check-runs` and `.../issues/<n>/comments`, plus `git log` and `git show`. GraphQL and `gh pr view` are refused in cloud sessions: do not use them. Never use `gh api` with a method other than GET.
+You do not edit, commit or push. You never comment on, retitle, label, close or merge a PR, and never release a claim: you report, the orchestrator acts. Use Bash only to read, through the GitHub REST API: `gh api repos/{owner}/{repo}/pulls`, `.../pulls/<n>`, `.../commits/<sha>/check-runs` and `.../issues/<n>/comments`, plus `git log` and `git show`. GraphQL and `gh pr view` are refused in cloud sessions: do not use them. Never use `gh api` with a method other than GET. Pass `-X GET` whenever you add -f or -F, because `gh api` switches to POST on its own once either is passed; never use --input.
 
 For every open PR, report:
 
