@@ -430,7 +430,7 @@ Links to: `docs/features/TASK_LIST.md`
 
 ## `docs/archive/evidence-manifest.md`
 
-**Evidence manifest: RSI raw logs**
+**Evidence manifest: RSI raw logs and stillness-nav evidence logs**
 
 The ten RSI telemetry logs (`rsi-log.jsonl`, `session-log.jsonl`) under `docs/agentic/rsi-runs/` were removed from the public repo on owner decision Q2 of 2026-12-09 (row DOCS-TRANSCRIPTS-OUT). The…
 
@@ -3811,6 +3811,8 @@ Links to: `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/plans/2026
 **STILLNESS-NAV-LATE Task 1: why page changes run late under the stillness probe (MEASURE)**
 
 Row: STILLNESS-NAV-LATE (docs/plans/2026-10-23-frontend-revamp-plan.md, "STILLNESS-NAV-LATE", Task 1) with NAV70-CI-MISS folded in (docs/plans/2026-10-30-followups-plan.md). Draft PR #469, branch…
+
+Links to: `docs/archive/evidence-manifest.md`
 
 ## `docs/reviews/2026-11-02/stillness-nav-evidence/l0-2026-10-27/RECOVERY.md`
 
