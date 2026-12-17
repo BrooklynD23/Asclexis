@@ -55,6 +55,7 @@ import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { duration, ease } from '@/motion/tokens';
 import { useAuthStore } from '@/stores/authStore';
 import { withLightTheme } from '@/theme/theme';
+import { orderedRange } from '@/components/results/RangeTick';
 import type { TrendData, TrendPoint } from '@/services/types';
 
 const VIEW_W = 320;
@@ -285,12 +286,6 @@ function cleanNumber(n: number): number {
 
 function finiteOrNull(n: number | null): number | null {
   return typeof n === 'number' && Number.isFinite(n) ? cleanNumber(n) : null;
-}
-
-// INVERTED-RANGE-NONE (owner INVERTED-RANGE, 2026-12-09): a pair whose low is above its high is read as no range,
-// so it draws no band and places no point. Equal bounds are a one-value range and are kept.
-function orderedRange(low: number | null, high: number | null): BandRange {
-  return low !== null && high !== null && low > high ? { low: null, high: null } : { low, high };
 }
 
 function seriesRangeOf(trend: TrendData): BandRange {

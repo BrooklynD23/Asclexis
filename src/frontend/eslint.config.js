@@ -8,6 +8,13 @@ const WAIT_FOR_TIMEOUT_MESSAGE =
   'Fix: wait on the thing you need: await expect(locator).toBeVisible(), page.waitForResponse(url) or expect.poll(fn). ' +
   'Timing-gate settle windows belong in e2e/support/gates.ts. Do not add an eslint-disable or a suppression.';
 
+// GATEWINDOW-GUARD: gateWindow takes only a literal window name and is only called directly; both selectors share this message.
+const GATE_WINDOW_MESSAGE =
+  'gateWindow with something other than a window name written as a string literal, or gateWindow used other than by a direct call. ' +
+  "Why banned: a gate window's length must come from GATE_WINDOWS_MS in e2e/support/gates.ts; a cast (as never, <never>, as unknown as), a variable, an alias or a cast of gateWindow itself hands it a value the type check would refuse. " +
+  "Fix: call gateWindow(page, '<name>') with a key of GATE_WINDOWS_MS (a new window is a new line in that table, in a reviewed diff of gates.ts); to wait for the page, wait on the thing itself (a locator, a response, expect.poll). " +
+  'Do not add an eslint-disable or a suppression.';
+
 // UI-MICRO: named transition properties and the 12 px type floor; raw <button className> belongs to components/ui/ only.
 const BANNED_CLASS_REGEX = '/transition-all|text-\\[(9|10)px\\]/';
 const BANNED_CLASS_MESSAGE =
@@ -22,6 +29,19 @@ const RAW_BUTTON_SELECTOR = {
   message:
     '<button className=...> outside src/components/ui/. Why banned: a raw button skips the press feedback, 44 px target and focus ring of the primitive. ' +
     'Fix: use Button or IconButton from components/ui and pass className as an override.',
+};
+
+// AGU-FE-TIMER-BAN (owner AGENTIC-UP-Q4): raw timers live in src/hooks only. Bare calls and member calls (window.,
+// globalThis., computed) are both caught.
+const RAW_TIMER_SELECTOR = {
+  selector:
+    "CallExpression[callee.type='Identifier'][callee.name=/^set(Timeout|Interval)$/], " +
+    "CallExpression[callee.type='MemberExpression'][callee.property.name=/^set(Timeout|Interval)$/], " +
+    "CallExpression[callee.type='MemberExpression'][callee.property.value=/^set(Timeout|Interval)$/]",
+  message:
+    'Raw setTimeout/setInterval in a component. Why banned: unmanaged timers leak after unmount, race React state and make tests wall-clock dependent. ' +
+    "Fix: use useTimeout, useIdlePrewarm or useFlag from src/hooks (import from '@/hooks/useTimeout' and so on). " +
+    "Moving focus after a dialog closes? Use the dialog's onCloseAutoFocus. Do not add an eslint-disable or a suppression.",
 };
 
 export default tseslint.config(
@@ -57,11 +77,17 @@ export default tseslint.config(
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/__tests__/**', 'src/**/*.test.{ts,tsx}'],
-    rules: { 'no-restricted-syntax': ['error', ...BANNED_CLASS_SELECTORS] },
+    rules: { 'no-restricted-syntax': ['error', ...BANNED_CLASS_SELECTORS, RAW_TIMER_SELECTOR] },
   },
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/components/ui/**', 'src/__tests__/**', 'src/**/*.test.{ts,tsx}'],
+    rules: { 'no-restricted-syntax': ['error', ...BANNED_CLASS_SELECTORS, RAW_BUTTON_SELECTOR, RAW_TIMER_SELECTOR] },
+  },
+  // AGU-FE-TIMER-BAN: src/hooks owns the raw timers, so it gets the block above without the timer selector.
+  {
+    files: ['src/hooks/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.{ts,tsx}'],
     rules: { 'no-restricted-syntax': ['error', ...BANNED_CLASS_SELECTORS, RAW_BUTTON_SELECTOR] },
   },
   // AGU-E2E-WAIT-BAN: no fixed sleeps in e2e code. Timing-gate settle windows live in e2e/support/gates.ts, the only exemption.
@@ -76,6 +102,15 @@ export default tseslint.config(
           selector:
             "CallExpression[callee.type='MemberExpression'][callee.property.name='waitForTimeout'], CallExpression[callee.type='MemberExpression'][callee.property.value='waitForTimeout']",
           message: WAIT_FOR_TIMEOUT_MESSAGE,
+        },
+        {
+          selector:
+            "CallExpression[callee.type='Identifier'][callee.name='gateWindow']:not([arguments.length=2][arguments.1.type='Literal'][arguments.1.value=/^[A-Za-z][A-Za-z0-9]*$/])",
+          message: GATE_WINDOW_MESSAGE,
+        },
+        {
+          selector: "Identifier[name='gateWindow']:not(CallExpression > Identifier.callee, ImportSpecifier[local.name='gateWindow'] > Identifier)",
+          message: GATE_WINDOW_MESSAGE,
         },
       ],
     },
