@@ -1,6 +1,6 @@
 # BATCH-1209B: docs architecture (queue CLI, archive, changelog split, transcripts out)
 
-**Last Updated:** 2026-12-09
+**Last Updated:** 2026-12-14 (BATCH-1214A: the queue CLI is scripts/queue_cli.py, not scripts/queue.py, which shadows the stdlib queue module; owner QUEUE-CLI-NAME-Q "Rename to queue_cli.py (Recommended)"; the DOCS-ARCH-Q3 option text quoted in owner-decisions is unchanged)
 **Owner:** PM-DOCS (L1), for L0
 **Refresh Trigger:** a merge of any row below, or an owner answer that changes DOCS-ARCH-Q1 to DOCS-ARCH-Q4.
 
@@ -10,7 +10,7 @@ Measured cost today, from the recommendation (tokens estimated at 4 bytes per to
 
 | Lookup | Today (median) | After the CLI and the moves |
 |---|---|---|
-| Grep one queue row id | about 14.6k tokens (58 KB) | `queue.py get` about 200 |
+| Grep one queue row id | about 14.6k tokens (58 KB) | `queue_cli.py get` about 200 |
 | Grep one owner decision | about 6.6k (26 KB) | `decisions.py find` about 120 |
 | build-item reads its row (`git show` the whole queue) | about 254k, truncated | about 200 |
 | Builder start-up rules reading | about 33.5k | about 8.5k |
@@ -33,7 +33,7 @@ Owner DOCS-ARCH-Q2 "Off-repo, private (Recommended)".
 ## B. DOCS-QUEUE-CLI
 
 Owner DOCS-ARCH-Q3 "Markdown + archive + CLI (Recommended)".
-- Add `scripts/queue.py`, read-only and stdlib only. It reads from a git ref (default `origin/main`) and parses rows with queue_drift.parse; it has no second parser. It reads the queue file plus every queue-archive-*.md file in the same folder, found by glob.
+- Add `scripts/queue_cli.py`, read-only and stdlib only. It reads from a git ref (default `origin/main`) and parses rows with queue_drift.parse; it has no second parser. It reads the queue file plus every queue-archive-*.md file in the same folder, found by glob.
   - `get ID [--ref R] [--json]`: the row's cells plus its source file and line.
   - `ready`: open rows whose status is READY, one line each (id, lane, est h, kind cut to 80 characters).
   - `plan ID`: the linked plan sections only.
@@ -43,7 +43,7 @@ Owner DOCS-ARCH-Q3 "Markdown + archive + CLI (Recommended)".
   - `find TEXT [--full]`: matching decision rows, each capped at 1,500 characters, with line numbers.
   - `get ID`.
 - Tests go in `src/backend/tests/test_queue_cli.py`, on fixture files in a temporary git repo. They cover: an unknown id exits non-zero; a row in the archive file is found; output is capped; the CLIs write nothing.
-- In `.claude/workflows/build-item.js`, change only the `ROW_READ` text, to `python3 scripts/queue.py get ${ID} --ref origin/main --json`, so the builder stops printing the whole queue.
+- In `.claude/workflows/build-item.js`, change only the `ROW_READ` text, to `python3 scripts/queue_cli.py get ${ID} --ref origin/main --json`, so the builder stops printing the whole queue.
 - Owner merge (harness file).
 
 ## C. DOCS-GATE-ARCHIVE
@@ -84,7 +84,7 @@ Owner DOCS-ARCH-Q4 (AGENTS.md stub and CLAUDE.md pointer).
 - Add an index table at the top of `docs/agentic/recurring-failures.md`: one line per mode, with its trigger and recheck.
 - Add a by-role table of contents at the top of `docs/plans/2026-10-15-build-program/RUNBOOK.md`.
 - In `CLAUDE.md`, change only the recurring-failures pointer: read the index, then the modes your change touches. Fix the mode count to the measured number of sections.
-- Add `docs/plans/2026-10-15-build-program/CLAUDE.md` and `docs/plans/2026-10-15-build-program/AGENTS.md`, 3 lines each: never print the queue file; use `scripts/queue.py get ID`.
+- Add `docs/plans/2026-10-15-build-program/CLAUDE.md` and `docs/plans/2026-10-15-build-program/AGENTS.md`, 3 lines each: never print the queue file; use `scripts/queue_cli.py get ID`.
 - Depends on DOCS-QUEUE-CLI, because the stubs name the CLI.
 - Owner merge (harness file).
 
