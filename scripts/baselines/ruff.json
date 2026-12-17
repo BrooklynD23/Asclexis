@@ -9,8 +9,6 @@
 {"path": "api/documents.py", "code": "BLE001", "line": "except Exception as exc:", "count": 1},
 {"path": "api/documents.py", "code": "BLE001", "line": "except Exception as rb_err:", "count": 1},
 {"path": "api/documents.py", "code": "BLE001", "line": "except Exception:", "count": 1},
-{"path": "api/feedback.py", "code": "BLE001", "line": "except Exception:", "count": 1},
-{"path": "api/feedback.py", "code": "S110", "line": "except Exception:", "count": 1},
 {"path": "api/interpretations.py", "code": "BLE001", "line": "except Exception as e:", "count": 1},
 {"path": "api/interpretations.py", "code": "BLE001", "line": "except Exception:", "count": 1},
 {"path": "api/medications.py", "code": "BLE001", "line": "except Exception as exc:", "count": 1},
