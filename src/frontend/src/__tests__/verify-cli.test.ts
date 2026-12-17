@@ -133,6 +133,7 @@ const NOISE = [
   '[WebServer] Traceback (most recent call last):',
   '[WebServer]   File "x.py", line 1, in <module>',
   '[WebServer] {"key": "value"}',
+  '[WebServer] INFO:     {"k": 1}',
   '[WebServer] ',
   '[WebServer] WARNING:  something worth keeping',
   '  1 passed (3s)',
@@ -219,11 +220,12 @@ describe('argument parsing', () => {
   it('HC-EVF-006: --commit resolves to docs/evidence/<ROW>/flow and writes nothing', async () => {
     const flow = await load();
     const before = evidenceEntries();
-    const parsed = flow.parseArgs(['--row', 'AGU-VERIFY-FLOW', '--commit']);
-    expect(parsed).toMatchObject({ ok: true, commit: true, out: join(REPO, 'docs/evidence/AGU-VERIFY-FLOW/flow') });
+    // a row id that never has an evidence folder, so this keeps passing after a real bundle is committed
+    const parsed = flow.parseArgs(['--row', 'HC-EVF-NEVER-A-ROW', '--commit']);
+    expect(parsed).toMatchObject({ ok: true, commit: true, out: join(REPO, 'docs/evidence/HC-EVF-NEVER-A-ROW/flow') });
     expect(flow.EVIDENCE_DIR).toBe(join(REPO, 'docs/evidence'));
     expect(evidenceEntries()).toEqual(before);
-    expect(existsSync(join(REPO, 'docs/evidence/AGU-VERIFY-FLOW'))).toBe(false);
+    expect(existsSync(join(REPO, 'docs/evidence/HC-EVF-NEVER-A-ROW'))).toBe(false);
   });
 
   it('HC-EVF-007: a usage error exits 2 with a usage message, runs nothing and writes nothing', async () => {
@@ -272,6 +274,16 @@ describe('refusals before the run', () => {
         'HC_E2E_PROFILE_NAME',
         'HC_E2E_PROVIDED_SERVERS',
         'HC_E2E_BASE_URL',
+        // e2e/support/auth.ts reads VITE_API_URL: the specs would send every API call to that server
+        'VITE_API_URL',
+        // drops the backend webServer and the global setup
+        'PLAYWRIGHT_ASSISTANT_CATEGORY_PROOF',
+        // the backend would send redacted prompts to a cloud runner: the run is local-first
+        'EXTERNAL_API_PROVIDER',
+        'EXTERNAL_API_KEY',
+        'EXTERNAL_API_REDACTION_BREAK_GLASS',
+        // the test hook that redirects the patient-data gates; never inherited into a real run
+        'HC_EVB_TEST_GATE_ROOT',
       ])
     );
     for (const name of flow.REFUSED_ENV) {
@@ -308,6 +320,64 @@ describe('refusals before the run', () => {
       await new Promise<void>((ok) => server.close(() => ok()));
     }
     expect(await flow.isPortInUse(port)).toBe(false);
+  });
+});
+
+describe('port check and hooks', () => {
+  it('HC-EVF-028: only a refused connection counts as a free port; a timeout or any other error is "in use"', async () => {
+    const flow = await load();
+    // nothing can answer on a reserved name (lookup error) or a TEST-NET address (timeout or unreachable)
+    expect(await flow.isPortInUse(3000, 'host.invalid')).toBe(true);
+    expect(await flow.isPortInUse(3000, '192.0.2.1', 100)).toBe(true);
+  });
+
+  it('HC-EVF-029: the gate-root test hook is ignored outside a vitest worker, and a runFlow env that carries it is refused', async () => {
+    const dirty = join(work, 'dirty');
+    mkdirSync(dirty);
+    writeFileSync(join(dirty, 'zz-planted.db'), 'x');
+    const files = (name: string) => join(work, name);
+    // VITEST unset: the hook is not honoured, the gate walks the real repository, the planted tree is never seen
+    process.env.HC_EVB_TEST_GATE_ROOT = dirty;
+    const vitest = process.env.VITEST;
+    delete process.env.VITEST;
+    let first;
+    try {
+      first = await run(['--row', 'X1', '--out', files('o1')], stub());
+    } finally {
+      process.env.VITEST = vitest;
+    }
+    expect(first.err).not.toContain('zz-planted.db');
+    // VITEST alone is not enough either: the worker id is needed too
+    process.env.HC_EVB_TEST_GATE_ROOT = dirty;
+    const worker = process.env.VITEST_WORKER_ID;
+    expect(worker, 'vitest sets a worker id in every test worker').toBeDefined();
+    delete process.env.VITEST_WORKER_ID;
+    let second;
+    try {
+      second = await run(['--row', 'X1', '--out', files('o2')], stub());
+    } finally {
+      process.env.VITEST_WORKER_ID = worker;
+    }
+    expect(second.err).not.toContain('zz-planted.db');
+    // and a caller env that carries the hook is refused outright
+    const s = stub();
+    const refused = await run(['--row', 'X1', '--out', files('o3')], s, { env: { ...flowEnv(), HC_EVB_TEST_GATE_ROOT: dirty } });
+    expect(refused.code).toBe(2);
+    expect(s.calls).toHaveLength(0);
+  });
+
+  it('HC-EVF-030: a relative --out is resolved against the folder the user typed it in (INIT_CWD under npm run)', async () => {
+    const flow = await load();
+    const init = process.env.INIT_CWD;
+    try {
+      process.env.INIT_CWD = work;
+      expect(flow.parseArgs(['--row', 'X1', '--out', 'rel/bundle'])).toMatchObject({ ok: true, out: join(work, 'rel/bundle') });
+      delete process.env.INIT_CWD;
+      expect(flow.parseArgs(['--row', 'X1', '--out', 'rel/bundle'])).toMatchObject({ ok: true, out: resolve('rel/bundle') });
+    } finally {
+      if (init === undefined) delete process.env.INIT_CWD;
+      else process.env.INIT_CWD = init;
+    }
   });
 });
 
@@ -443,6 +513,28 @@ describe('the bundle', () => {
     }
   });
 
+  it('HC-EVF-031: a flaky test (failed, then passed on retry) is a fail, never a pass', async () => {
+    const flaky = {
+      suites: [
+        {
+          title: 'x.spec.ts',
+          file: 'x.spec.ts',
+          specs: [
+            {
+              title: 'flaky one',
+              file: 'x.spec.ts',
+              tests: [{ status: 'flaky', results: [{ status: 'failed', duration: 5 }, { status: 'passed', duration: 5 }] }],
+            },
+          ],
+        },
+      ],
+    };
+    await run(['--row', 'X1', '--out', freshOut()], stub({ results: flaky }));
+    const summary = JSON.parse(read(join(freshOut(), 'summary.json')));
+    expect(summary.results).toEqual([{ name: 'x.spec.ts: flaky one', status: 'fail', duration_ms: 10 }]);
+    expect(summary.counts).toEqual({ passed: 0, failed: 1, skipped: 0, total: 1 });
+  });
+
   it('HC-EVF-020: a refusal by writeBundle prints its reason and exits 3, never 0', async () => {
     // The gate passes before the run; a data folder appears during the run, so the writer's own gate refuses.
     const s = stub({ during: () => mkdirSync(join(clean, 'data')) });
@@ -515,6 +607,9 @@ describe('cli.mjs', () => {
     expect(pkg.scripts['verify:flow']).toBe('node scripts/verify/cli.mjs flow');
     const text = read(cli);
     expect(text).toMatch(/runFlow/);
-    expect(text).not.toMatch(/playwright/i);
+    // the only thing it imports is ./flow.mjs
+    const imports = [...text.matchAll(/^\s*import\b[^;]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
+    expect(imports).toEqual(['./flow.mjs']);
+    expect(text).not.toMatch(/\bimport\s*\(|\brequire\s*\(|^\s*import\s+['"]/m);
   });
 });
