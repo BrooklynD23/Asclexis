@@ -278,6 +278,8 @@ describe('refusals before the run', () => {
         'HC_E2E_BASE_URL',
         // e2e/support/auth.ts reads VITE_API_URL: the specs would send every API call to that server
         'VITE_API_URL',
+        // vite.config.ts makes it the dev proxy target ahead of VITE_API_URL: the browser's API calls would go to that server
+        'VITE_DEV_API_ORIGIN',
         // drops the backend webServer and the global setup
         'PLAYWRIGHT_ASSISTANT_CATEGORY_PROOF',
         // the backend would send redacted prompts to a cloud runner: the run is local-first
@@ -301,16 +303,27 @@ describe('refusals before the run', () => {
         'TRUSTED_PROXY_ENABLED',
         'TRUSTED_PROXY_CIDRS',
         'VERIFICATION_ENABLED',
+        'FORWARDED_ALLOW_IPS',
+        // the thresholds of the protections above, and the lock and recovery limits the session-lock and recovery specs assert
+        'MIN_FAITHFULNESS_SCORE',
+        'MIN_ENTAILMENT_CONFIDENCE',
+        'FAIL_ON_CONTRADICTION',
+        'MIN_SUPPORTING_SOURCES',
+        'AUTO_LOCK_TIMEOUT_MINUTES',
+        'RECOVERY_RATE_LIMIT_MAX_ATTEMPTS',
+        'RECOVERY_RATE_LIMIT_WINDOW_SECONDS',
       ])
     );
     for (const name of flow.REFUSED_ENV) {
       for (const spelled of [name, name.toLowerCase()]) {
         const s = stub();
         const before = evfTemps();
-        const { code, err } = await run(['--row', 'X1', '--out', freshOut()], s, { env: { ...flowEnv(), [spelled]: 'x' } });
+        const value = 'planted-value-9f3c1e7a';
+        const { code, err } = await run(['--row', 'X1', '--out', freshOut()], s, { env: { ...flowEnv(), [spelled]: value } });
         expect(code, spelled).toBe(2);
-        expect(err, spelled).toContain(name);
+        expect(err, spelled).toContain(spelled); // printed as the user spelled it, so `unset <name>` clears it
         expect(err, spelled).toContain(flow.REFUSED_ENV_WHY[name]); // every name has its own reason, never none
+        expect(err, spelled).not.toContain(value); // the name and the reason only, never the value (EXTERNAL_API_KEY)
         expect(s.calls, spelled).toHaveLength(0);
         expect(existsSync(freshOut()), spelled).toBe(false);
         expect(evfTemps(), spelled).toEqual(before);
@@ -321,15 +334,17 @@ describe('refusals before the run', () => {
   it('HC-EVF-010b: (b) any inherited UVICORN_* variable is refused, whatever its letter case (UVICORN_ENV_FILE loads a settings file from anywhere)', async () => {
     const flow = await load();
     expect(flow.REFUSED_ENV_PREFIXES).toEqual(['UVICORN_']);
+    for (const prefix of flow.REFUSED_ENV_PREFIXES) expect(flow.REFUSED_ENV_WHY[prefix], prefix).toMatch(/\S{4,}/); // a prefix prints its own reason
     // uvicorn's CLI reads UVICORN_<OPTION> as that option, so UVICORN_ENV_FILE is --env-file: the file sets every backend
     // setting the other refusals cover, and any this command does not pin, from outside the repository
     for (const spelled of ['UVICORN_ENV_FILE', 'uvicorn_app_dir', 'Uvicorn_Log_Config', 'UVICORN_PORT']) {
       const s = stub();
       const before = evfTemps();
-      const { code, err } = await run(['--row', 'X1', '--out', freshOut()], s, { env: { ...flowEnv(), [spelled]: '/somewhere/else' } });
+      const { code, err } = await run(['--row', 'X1', '--out', freshOut()], s, { env: { ...flowEnv(), [spelled]: '/somewhere/else/planted-9f3c' } });
       expect(code, spelled).toBe(2);
       expect(err, spelled).toContain(spelled);
       expect(err, spelled).toContain(flow.REFUSED_ENV_WHY.UVICORN_);
+      expect(err, spelled).not.toContain('planted-9f3c');
       expect(s.calls, spelled).toHaveLength(0);
       expect(existsSync(freshOut()), spelled).toBe(false);
       expect(evfTemps(), spelled).toEqual(before);
