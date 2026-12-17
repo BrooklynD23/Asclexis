@@ -131,9 +131,9 @@ export function sanitizeName(file, title) {
  * True unless the connection is clearly refused. A connection that is accepted, times out or fails any other way
  * (EPERM, unreachable) counts as in use: a run that cannot tell must not go ahead and reuse a server.
  */
-export function isPortInUse(port, host = '127.0.0.1', timeoutMs = 1000) {
+export function isPortInUse(port, host = '127.0.0.1', timeoutMs = 1000, connectFn = connect) {
   return new Promise((done) => {
-    const socket = connect({ port, host });
+    const socket = connectFn({ port, host });
     const finish = (inUse) => {
       socket.destroy();
       done(inUse);
