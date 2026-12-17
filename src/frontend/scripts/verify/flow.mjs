@@ -1,0 +1,340 @@
+// AGU-VERIFY-FLOW: `npm run verify:flow -- --row <ID> [--out <dir> | --commit]`.
+//
+// Runs the real-backend flow specs (demo path, full verification, security, session lock, recovery code) once,
+// on a backend whose data folder is a fresh temp folder, and writes ONE text-only bundle through writeBundle.
+//
+// Owner EVIDENCE-TEXT-ONLY (BATCH-1209A section E): a committed bundle holds manifest.json, summary.json and
+// backend.log, nothing else. Playwright traces and screenshots go to a separate artifacts folder (a CI artifact)
+// that this command prints; they never enter the bundle.
+//
+// Refuses before Playwright runs (exit 2, nothing written) when:
+//   (a) the patient-data gate fails on this repository;
+//   (b) an inherited variable could point the backend at real data or at someone else's servers (REFUSED_ENV,
+//       checked case-insensitively because pydantic reads settings names case-insensitively);
+//   (c) port 8000 or 3000 already accepts a connection: playwright.config.ts would REUSE that server, which
+//       could be a developer's real-data backend.
+//
+// Deviation, on purpose: the backend runs with APP_MODE=server. In the default "local" mode core/config.py
+// puts the data folder at src/backend/data (a patient-data gate hit, and a shared folder). Only server mode
+// takes the folder from SQLITE_DATABASE_PATH. Server mode also sends HSTS/CSP headers.
+//
+// Exit code: the specs' exit code when the bundle is written (failed specs included). 2 = refused or bad usage.
+// 3 = no bundle was written (writeBundle refused, or Playwright produced no results). Never 0 without a bundle.
+
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { writeBundle } from './bundle.mjs';
+import { phiGate } from './phi-gate.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const FRONTEND = resolve(HERE, '../..');
+const REPO_ROOT = resolve(FRONTEND, '..', '..');
+const REAL_TMPDIR = realpathSync(tmpdir()); // captured once at load, same as bundle.mjs
+
+export const EVIDENCE_DIR = join(REPO_ROOT, 'docs/evidence');
+export const DEFAULT_PORTS = [8000, 3000];
+export const FLOW_SPECS = [
+  'e2e/demo-path-real.spec.ts',
+  'e2e/ui-full-verification.spec.ts',
+  'e2e/ui-security.spec.ts',
+  'e2e/session-lock-now.spec.ts',
+  'e2e/recovery-code.spec.ts',
+];
+export const REFUSED_ENV = [
+  'APP_MODE',
+  'SQLITE_DATABASE_PATH',
+  'DATABASE_TYPE',
+  'HC_E2E_REAL_PDF',
+  'HC_E2E_PROFILE_NAME',
+  'HC_E2E_PROVIDED_SERVERS',
+  'HC_E2E_BASE_URL',
+];
+const SYNTHETIC_PROFILES = ['Playwright E2E Profile'];
+const SYNTHETIC_PDF = join(FRONTEND, 'e2e/fixtures/synthetic-lab.pdf');
+const USAGE = 'usage: npm run verify:flow -- --row <ID> [--out <dir> | --commit]';
+
+// The writer's backend.log line shape. bundle.mjs does not export these, so they are copied; never loosen them
+// (the writer re-checks every line anyway). Same patterns as bundle.mjs and the evidence guard.
+const LOG_PREFIX =
+  /^(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,6})?(?:Z|[+-]\d{2}:?\d{2})?[ \t]+)?(?:DEBUG|INFO|WARN(?:ING|I)?|ERROR|CRIT(?:ICAL|I)?)(?::|[ \t])/;
+const JSON_PAIR = /"\s*:/;
+const LOG_LINE_MAX = 1000;
+const BASE64_RUN = /[A-Za-z0-9+/=_-]{200,}/;
+const ROW_ID = /^[A-Z0-9][A-Z0-9-]{0,63}$/;
+const RESULT_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.:/()-]{0,119}$/;
+const WEBSERVER = '[WebServer] ';
+
+/** @returns {{ok: true, row: string, out: string | null, commit: boolean} | {ok: false, error: string}} */
+export function parseArgs(argv) {
+  let row = null;
+  let out = null;
+  let commit = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--commit') {
+      if (commit) return { ok: false, error: '--commit given twice' };
+      commit = true;
+    } else if (arg === '--row' || arg === '--out') {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) return { ok: false, error: `${arg} needs a value` };
+      i++;
+      if (arg === '--row') {
+        if (row !== null) return { ok: false, error: '--row given twice' };
+        row = value;
+      } else {
+        if (out !== null) return { ok: false, error: '--out given twice' };
+        out = resolve(value);
+      }
+    } else {
+      return { ok: false, error: `unknown argument '${arg}'` };
+    }
+  }
+  if (row === null) return { ok: false, error: '--row is required' };
+  if (!ROW_ID.test(row)) return { ok: false, error: `--row '${row}' is not a row id such as AGU-VERIFY-FLOW` };
+  if (commit && out !== null) return { ok: false, error: '--out and --commit cannot be used together' };
+  if (commit) out = join(EVIDENCE_DIR, row, 'flow');
+  return { ok: true, row, out, commit };
+}
+
+/** "<spec basename>: <title>" in the summary.json name alphabet (see summaryProblem in bundle.mjs). */
+export function sanitizeName(file, title) {
+  const clean = (text) =>
+    text
+      .replace(/[^A-Za-z0-9 _.:/()-]/g, ' ')
+      .replace(/\d{6,}/g, '') // an id, SSN or phone number shape; the writer refuses a run of 6 digits
+      .replace(/\s+/g, ' ')
+      .trim();
+  const name = clean(`${basename(String(file).replace(/\\/g, '/'))}: ${title}`)
+    .replace(/^[^A-Za-z0-9]+/, '')
+    .slice(0, 120)
+    .trimEnd();
+  return RESULT_NAME.test(name) ? name : 'unnamed test';
+}
+
+/** True when something accepts a TCP connection on host:port. */
+export function isPortInUse(port, host = '127.0.0.1') {
+  return new Promise((done) => {
+    const socket = connect({ port, host });
+    const finish = (inUse) => {
+      socket.destroy();
+      done(inUse);
+    };
+    socket.setTimeout(1000, () => finish(false));
+    socket.once('connect', () => finish(true));
+    socket.once('error', () => finish(false));
+  });
+}
+
+// Test hook, never an argument: same rule as bundle.mjs. A vitest worker may point the pre-run gate at a temp tree
+// strictly inside the OS temp folder as it was when this module loaded.
+function gateRoot() {
+  const hook = process.env.HC_EVB_TEST_GATE_ROOT;
+  if (!hook || !process.env.VITEST || !process.env.VITEST_WORKER_ID) return REPO_ROOT;
+  try {
+    const real = realpathSync(resolve(hook));
+    return real.startsWith(REAL_TMPDIR + sep) ? real : REPO_ROOT;
+  } catch {
+    return REPO_ROOT;
+  }
+}
+
+function summaryStatus(test) {
+  const last = test.results?.[test.results.length - 1]?.status;
+  if (test.status === 'skipped') return 'skipped';
+  if (test.status === 'expected') return 'pass';
+  if (test.status === 'unexpected' || test.status === 'flaky') return 'fail';
+  if (last === 'passed') return 'pass';
+  if (last === 'skipped') return 'skipped';
+  return 'fail'; // failed, timedOut, interrupted, or anything unknown: the stricter direction
+}
+
+function collectResults(suites, out = []) {
+  for (const suite of suites ?? []) {
+    for (const spec of suite.specs ?? []) {
+      for (const test of spec.tests ?? []) {
+        out.push({
+          name: sanitizeName(spec.file ?? suite.file ?? '', spec.title ?? ''),
+          status: summaryStatus(test),
+          duration_ms: Math.round((test.results ?? []).reduce((sum, r) => sum + (r.duration ?? 0), 0)),
+        });
+      }
+    }
+    collectResults(suite.suites, out);
+  }
+  return out;
+}
+
+/** The "[WebServer] " lines of the run, prefix stripped, that pass the writer's backend.log line shape. */
+function backendLog(output) {
+  const kept = [];
+  for (const raw of output.split('\n')) {
+    const line = raw.replace(/\r$/, '');
+    if (!line.startsWith(WEBSERVER)) continue;
+    const text = line.slice(WEBSERVER.length);
+    if (LOG_PREFIX.test(text) && !JSON_PAIR.test(text) && text.length <= LOG_LINE_MAX && !BASE64_RUN.test(text)) kept.push(text);
+  }
+  return kept.length ? kept.join('\n') + '\n' : null;
+}
+
+function defaultRunPlaywright({ args, env, cwd }) {
+  return new Promise((done, fail) => {
+    const child = spawn('npx', ['playwright', 'test', ...args], {
+      cwd,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: process.platform === 'win32',
+    });
+    const chunks = [];
+    child.stdout.on('data', (d) => {
+      chunks.push(d);
+      process.stdout.write(d);
+    });
+    child.stderr.on('data', (d) => {
+      chunks.push(d);
+      process.stderr.write(d);
+    });
+    child.on('error', fail);
+    child.on('close', (status) => done({ status: status ?? 1, output: Buffer.concat(chunks).toString('utf8') }));
+  });
+}
+
+/**
+ * @param {{argv: string[], env?: Record<string, string | undefined>,
+ *   runPlaywright?: (call: {args: string[], env: Record<string, string>, cwd: string}) => Promise<{status: number, output: string}> | {status: number, output: string},
+ *   ports?: number[], stdout?: {write: Function}, stderr?: {write: Function}}} opts
+ * @returns {Promise<number>} the process exit code
+ */
+export async function runFlow({
+  argv,
+  env = process.env,
+  runPlaywright = defaultRunPlaywright,
+  ports = DEFAULT_PORTS,
+  stdout = process.stdout,
+  stderr = process.stderr,
+}) {
+  const say = (text) => stdout.write(`${text}\n`);
+  const refuse = (text, usage = false) => {
+    stderr.write(`verify:flow: ${text}\n${usage ? `${USAGE}\n` : ''}`);
+    return 2;
+  };
+
+  const parsed = parseArgs(argv);
+  if (!parsed.ok) return refuse(parsed.error, true);
+  const { row, commit } = parsed;
+  const outDir = parsed.out ?? join(tmpdir(), `evf-bundle-${row}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  if (existsSync(outDir)) return refuse(`${outDir} already exists; write the bundle to a new folder.`);
+
+  // (a) the patient-data gate, on this repository
+  const gate = phiGate(gateRoot());
+  if (!gate.pass) {
+    return refuse(
+      `refused, the patient-data gate did not pass (${[...gate.hits, gate.error].filter(Boolean).join(', ')}). ` +
+        'Evidence may come from synthetic profiles only; run from a fresh source-only worktree.'
+    );
+  }
+  // (b) inherited variables that could aim the run at real data or at someone else's servers
+  const inherited = REFUSED_ENV.filter((name) => Object.keys(env).some((key) => key.toUpperCase() === name && env[key] !== undefined));
+  if (inherited.length) {
+    return refuse(
+      `refused, ${inherited.join(', ')} is set in the environment. This command sets the backend data folder to a ` +
+        'fresh temp folder itself and starts its own servers; unset the variable and run again.'
+    );
+  }
+  // (c) a server already listening would be reused by playwright.config.ts (reuseExistingServer)
+  for (const port of ports) {
+    if (await isPortInUse(port)) {
+      return refuse(
+        `refused, port ${port} already accepts connections. Playwright would reuse that server, which could hold real data. Stop it and run again.`
+      );
+    }
+  }
+  const git = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' });
+  const sha = (git.stdout ?? '').trim();
+  if (git.status !== 0 || !/^[0-9a-f]{7,40}$/.test(sha)) return refuse('refused, could not read the git commit (git rev-parse HEAD).');
+
+  // Everything below writes only to temp folders, until writeBundle copies the checked bundle to outDir.
+  const scratch = mkdtempSync(join(tmpdir(), 'evf-data-')); // the backend data folder and the staged bundle files; always removed
+  const artifacts = mkdtempSync(join(tmpdir(), 'evf-artifacts-')); // traces and screenshots; a CI artifact, kept
+  try {
+    mkdirSync(join(scratch, 'data', 'vaults'), { recursive: true }); // server mode does not create these
+    mkdirSync(join(scratch, 'stage'));
+    const resultsFile = join(artifacts, 'results.json');
+    const args = [
+      ...FLOW_SPECS,
+      '--grep-invert', 'GATE G', // the G1..G10 timing gates belong to a quiet box (verify:ui and verify:perf)
+      '--retries=0', // a flake must show as a failure
+      '--trace', 'on',
+      '--output', join(artifacts, 'test-results'),
+      '--reporter=line,json',
+    ];
+    const childEnv = {
+      ...env,
+      APP_MODE: 'server',
+      SQLITE_DATABASE_PATH: join(scratch, 'data', 'asclexis.db'),
+      CORS_ORIGINS: '["http://127.0.0.1:3000","http://localhost:3000"]',
+      HC_E2E_REAL_PDF: SYNTHETIC_PDF,
+      PLAYWRIGHT_JSON_OUTPUT_FILE: resultsFile,
+      NO_COLOR: '1',
+      FORCE_COLOR: '0',
+    };
+
+    let run;
+    try {
+      run = await runPlaywright({ args, env: childEnv, cwd: FRONTEND });
+    } catch (err) {
+      stderr.write(`verify:flow: could not run Playwright, no bundle written: ${err.message}\n`);
+      say(`artifacts: ${artifacts}`);
+      return 3;
+    }
+
+    let results = [];
+    try {
+      results = collectResults(JSON.parse(readFileSync(resultsFile, 'utf8')).suites);
+    } catch (err) {
+      stderr.write(`verify:flow: no usable Playwright results (${err.message}), no bundle written.\n`);
+      say(`artifacts: ${artifacts}`);
+      return 3;
+    }
+    if (results.length === 0) {
+      stderr.write('verify:flow: Playwright reported no tests, no bundle written.\n');
+      say(`artifacts: ${artifacts}`);
+      return 3;
+    }
+    const count = (status) => results.filter((r) => r.status === status).length;
+    const summary = {
+      row_id: row,
+      mode: 'flow',
+      git_sha: sha,
+      results,
+      counts: { passed: count('pass'), failed: count('fail'), skipped: count('skipped'), total: results.length },
+    };
+    const files = [];
+    writeFileSync(join(scratch, 'stage', 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
+    files.push({ src: join(scratch, 'stage', 'summary.json'), as: 'summary.json' });
+    const log = backendLog(run.output);
+    if (log === null) {
+      stderr.write('verify:flow: warning, no backend log lines were captured, so the bundle has no backend.log.\n');
+    } else {
+      writeFileSync(join(scratch, 'stage', 'backend.log'), log);
+      files.push({ src: join(scratch, 'stage', 'backend.log'), as: 'backend.log' });
+    }
+
+    try {
+      writeBundle({ rowId: row, sha, mode: 'flow', syntheticProfiles: SYNTHETIC_PROFILES, files, outDir });
+    } catch (err) {
+      stderr.write(`verify:flow: ${err.message}\nverify:flow: no bundle written.\n`);
+      say(`artifacts: ${artifacts}`);
+      return 3;
+    }
+    say(`specs: ${summary.counts.passed} passed, ${summary.counts.failed} failed, ${summary.counts.skipped} skipped (exit ${run.status})`);
+    say(`bundle: ${outDir}${commit ? ' (evidence folder, not committed to git)' : ''}`);
+    say(`artifacts: ${artifacts}`);
+    return run.status;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}

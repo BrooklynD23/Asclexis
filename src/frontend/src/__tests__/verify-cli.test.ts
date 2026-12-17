@@ -8,7 +8,7 @@
 // has: it is honoured only inside a vitest worker and only for a folder strictly inside the OS temp folder.
 // No test writes under docs/evidence: --commit is only ever resolved, never run.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, afterAll, beforeEach, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -45,6 +45,19 @@ interface FlowModule {
   REFUSED_ENV: string[];
   EVIDENCE_DIR: string;
 }
+
+// This file works in its own temp folder (TMPDIR is read on every os.tmpdir() call, and flow.mjs and bundle.mjs
+// capture their boundary only when they load, which happens after this line). Otherwise the staging folders of
+// writeBundle here would show up in verify-bundle.test.ts's "no leftovers in the temp folder" check, which runs
+// in a parallel worker.
+const ORIGINAL_TMPDIR = process.env.TMPDIR;
+const PRIVATE_TMP = mkdtempSync(join(tmpdir(), 'evf-test-'));
+process.env.TMPDIR = PRIVATE_TMP;
+afterAll(() => {
+  if (ORIGINAL_TMPDIR === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = ORIGINAL_TMPDIR;
+  rmSync(PRIVATE_TMP, { recursive: true, force: true });
+});
 
 const SCRIPTS = resolve(__dirname, '../../scripts/verify');
 const FRONTEND = resolve(__dirname, '../..');

@@ -17,7 +17,8 @@
     "test:run": "vitest run",
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
-    "typecheck:e2e": "tsc -p tsconfig.e2e.json"
+    "typecheck:e2e": "tsc -p tsconfig.e2e.json",
+    "verify:flow": "node scripts/verify/cli.mjs flow"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.0.19",
