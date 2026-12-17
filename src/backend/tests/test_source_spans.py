@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sys
 import uuid
-from datetime import timedelta
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -17,14 +17,14 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core.auth import Session
-from core.time import utcnow
+from core.auth import get_profile_db_session
 from models.document_category import DocumentEntity
 from modules.extract_imaging import extract_imaging_entities
 from modules.extract_pathology import extract_pathology_entities
 from modules.extract_spans import EXTRACTION_VERSION, with_span
 from modules.extract_visit_notes import extract_visit_note_entities
 from tests.support.migrations import PROFILE_HEAD
+from tests.support.routes import route_client
 
 IMAGING_TEXT = (
     "RADIOLOGY REPORT\n"
@@ -112,16 +112,11 @@ class TestExtractorSpans:
 
 
 # ---------------------------------------------------------------------------
-# API round-trip and verification endpoint (mock-session style matches
-# tests/test_document_category_api.py)
+# API round-trip and verification endpoint, over HTTP through `route_client`
+# (AGU-W1-REST): auth, the profile-db dependency and the real status mapping run.
 # ---------------------------------------------------------------------------
 
-from api.documents import (  # noqa: E402
-    DocumentEntityResponse,
-    EntityVerificationRequest,
-    get_document_entities,
-    set_entity_verification,
-)
+from api.documents import router as documents_router  # noqa: E402
 
 
 class _ScalarResult:
@@ -139,12 +134,21 @@ class _ScalarResult:
         return self._all_items
 
 
-def _make_session(profile_id: str = "test-profile") -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="Test Profile",
-        expires_at=utcnow() + timedelta(hours=1),
-    )
+PROFILE = "test-profile"
+
+
+@contextmanager
+def _entities_client(profile_db, master_db=None, profile_id: str = PROFILE):
+    """`route_client` for the documents router with `profile_db` as the profile vault."""
+    with route_client(
+        documents_router, "/documents", profile_id=profile_id, master_db=master_db
+    ) as client:
+
+        async def _override_profile_db():
+            return profile_db
+
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        yield client
 
 
 def _make_document(doc_id: str, profile_id: str = "test-profile") -> MagicMock:
@@ -175,8 +179,7 @@ def _make_entity(doc_id: str, **overrides) -> DocumentEntity:
 
 
 class TestEntitiesApiRoundTrip:
-    @pytest.mark.asyncio
-    async def test_hc_span_005_new_fields_round_trip_through_api(self):
+    def test_hc_span_005_new_fields_round_trip_through_api(self):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         ent = _make_entity(doc_id, verified_by_user=True)
@@ -193,15 +196,27 @@ class TestEntitiesApiRoundTrip:
         mock_db = AsyncMock()
         mock_db.execute = mock_execute
 
-        result = await get_document_entities(doc_id, _make_session(), mock_db, AsyncMock())
-        assert len(result) == 1
-        resp = result[0]
-        assert isinstance(resp, DocumentEntityResponse)
-        assert resp.quote == "MRI"
-        assert resp.char_start == 17
-        assert resp.char_end == 20
-        assert resp.verified_by_user is True
-        assert resp.extraction_version == EXTRACTION_VERSION
+        with _entities_client(mock_db) as client:
+            resp = client.get(f"/documents/{doc_id}/entities")
+
+        assert resp.status_code == 200
+        assert resp.json() == [
+            {
+                "id": ent.id,
+                "doc_id": doc_id,
+                "category": "imaging",
+                "entity_type": "modality",
+                "entity_value": "MRI",
+                "confidence": 0.95,
+                "source_page": None,
+                "source_bbox_json": None,
+                "char_start": 17,
+                "char_end": 20,
+                "quote": "MRI",
+                "verified_by_user": True,
+                "extraction_version": EXTRACTION_VERSION,
+            }
+        ]
 
 
 class TestEntityVerificationEndpoint:
@@ -220,9 +235,8 @@ class TestEntityVerificationEndpoint:
         master_db = AsyncMock()
         return profile_db, master_db
 
-    @pytest.mark.asyncio
     @pytest.mark.parametrize("verified", [True, False, None])
-    async def test_hc_span_006_patch_sets_state_and_audits(self, verified, monkeypatch):
+    def test_hc_span_006_patch_sets_state_and_audits(self, verified, monkeypatch):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         ent = _make_entity(doc_id, verified_by_user=None if verified is not None else True)
@@ -231,17 +245,19 @@ class TestEntityVerificationEndpoint:
         audit_mock = AsyncMock()
         monkeypatch.setattr("api.documents.log_document_event", audit_mock)
 
-        result = await set_entity_verification(
-            doc_id,
-            ent.id,
-            EntityVerificationRequest(verified=verified),
-            _make_session(),
-            profile_db,
-            master_db,
-        )
+        with _entities_client(profile_db, master_db) as client:
+            resp = client.patch(
+                f"/documents/{doc_id}/entities/{ent.id}/verification",
+                json={"verified": verified},
+            )
 
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["id"] == ent.id
+        assert body["doc_id"] == doc_id
+        assert body["quote"] == "MRI"
+        assert body["verified_by_user"] is verified
         assert ent.verified_by_user is verified
-        assert result.verified_by_user is verified
         profile_db.commit.assert_awaited()
 
         # Audit entry written and committed on the master DB.
@@ -253,43 +269,35 @@ class TestEntityVerificationEndpoint:
         assert audit_kwargs["details"]["verified"] is verified
         master_db.commit.assert_awaited()
 
-    @pytest.mark.asyncio
-    async def test_hc_span_007_patch_404_when_entity_missing(self):
-        from fastapi import HTTPException
-
+    def test_hc_span_007_patch_404_when_entity_missing(self):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         profile_db, master_db = self._mock_dbs(doc, None)
 
-        with pytest.raises(HTTPException) as exc_info:
-            await set_entity_verification(
-                doc_id,
-                str(uuid.uuid4()),
-                EntityVerificationRequest(verified=True),
-                _make_session(),
-                profile_db,
-                master_db,
+        with _entities_client(profile_db, master_db) as client:
+            resp = client.patch(
+                f"/documents/{doc_id}/entities/{uuid.uuid4()}/verification",
+                json={"verified": True},
             )
-        assert exc_info.value.status_code == 404
 
-    @pytest.mark.asyncio
-    async def test_hc_span_008_patch_403_when_wrong_profile(self):
-        from fastapi import HTTPException
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "Entity not found"
+        profile_db.commit.assert_not_awaited()
 
+    def test_hc_span_008_patch_403_when_wrong_profile(self):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id, profile_id="other-profile")
         profile_db, master_db = self._mock_dbs(doc, None)
 
-        with pytest.raises(HTTPException) as exc_info:
-            await set_entity_verification(
-                doc_id,
-                str(uuid.uuid4()),
-                EntityVerificationRequest(verified=True),
-                _make_session(),
-                profile_db,
-                master_db,
+        with _entities_client(profile_db, master_db) as client:
+            resp = client.patch(
+                f"/documents/{doc_id}/entities/{uuid.uuid4()}/verification",
+                json={"verified": True},
             )
-        assert exc_info.value.status_code == 403
+
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "Access denied to this document"
+        profile_db.commit.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------

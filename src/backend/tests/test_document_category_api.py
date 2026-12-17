@@ -4,22 +4,16 @@ from __future__ import annotations
 
 import sys
 import uuid
-from datetime import timedelta
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from api.documents import (
-    DocumentCategoryResponse,
-    get_document_category,
-    get_document_entities,
-)
-from core.auth import Session
-from core.time import utcnow
+from api.documents import router as documents_router
+from core.auth import get_profile_db_session
 from models.document_category import DocumentCategory, DocumentEntity
+from tests.support.routes import no_logout_cutoff, route_client
 
 
 class _ScalarResult:
@@ -37,24 +31,39 @@ class _ScalarResult:
         return self._all_items
 
 
-def _make_session(profile_id: str = "test-profile") -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="Test Profile",
-        expires_at=utcnow() + timedelta(hours=1),
-    )
+@contextmanager
+def _documents_client(profile_db, profile_id: str = "test-profile", master_db=None):
+    """`route_client` for the documents router with `profile_db` as the profile vault
+    (AGU-W1-IMPORT), so auth, the UUID check and the profile-scoping check run for real."""
+    with route_client(
+        documents_router, "/documents", profile_id=profile_id, master_db=master_db
+    ) as client:
+
+        async def _override_profile_db():
+            return profile_db
+
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        yield client
+
+
+def _audit_db() -> AsyncMock:
+    """A master DB whose `add` is synchronous like the real session, so the audit row the
+    route writes can be read back from `add.call_args_list`."""
+    db = no_logout_cutoff(AsyncMock())
+    db.add = MagicMock()
+    return db
 
 
 def _make_document(doc_id: str, profile_id: str = "test-profile") -> MagicMock:
     doc = MagicMock()
     doc.id = doc_id
     doc.profile_id = profile_id
+    doc.source = "report.pdf"
     return doc
 
 
 class TestGetDocumentCategory:
-    @pytest.mark.asyncio
-    async def test_returns_category_when_exists(self) -> None:
+    def test_returns_category_when_exists(self) -> None:
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         cat = DocumentCategory(
@@ -77,30 +86,29 @@ class TestGetDocumentCategory:
         mock_db = AsyncMock()
         mock_db.execute = mock_execute
 
-        session = _make_session()
-        master_db = AsyncMock()
-        result = await get_document_category(doc_id, session, mock_db, master_db)
+        master_db = _audit_db()
+        with _documents_client(mock_db, master_db=master_db) as client:
+            r = client.get(f"/documents/{doc_id}/category")
 
-        assert isinstance(result, DocumentCategoryResponse)
-        assert result.category == "imaging"
-        assert result.confidence == 0.95
-        assert result.doc_id == doc_id
+        assert r.status_code == 200, r.text
+        assert master_db.add.call_count == 1  # the view is audited
+        result = r.json()
+        assert result["category"] == "imaging"
+        assert result["confidence"] == 0.95
+        assert result["doc_id"] == doc_id
 
-    @pytest.mark.asyncio
-    async def test_404_when_document_not_found(self) -> None:
+    def test_404_when_document_not_found(self) -> None:
         doc_id = str(uuid.uuid4())
 
         mock_db = AsyncMock()
         mock_db.execute = AsyncMock(return_value=_ScalarResult(one=None))
 
-        from fastapi import HTTPException
+        with _documents_client(mock_db) as client:
+            r = client.get(f"/documents/{doc_id}/category")
+        assert r.status_code == 404
+        assert r.json()["detail"] == "Document not found"
 
-        with pytest.raises(HTTPException) as exc_info:
-            await get_document_category(doc_id, _make_session(), mock_db, AsyncMock())
-        assert exc_info.value.status_code == 404
-
-    @pytest.mark.asyncio
-    async def test_404_when_no_category(self) -> None:
+    def test_404_when_no_category(self) -> None:
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         call_count = 0
@@ -115,31 +123,27 @@ class TestGetDocumentCategory:
         mock_db = AsyncMock()
         mock_db.execute = mock_execute
 
-        from fastapi import HTTPException
+        with _documents_client(mock_db) as client:
+            r = client.get(f"/documents/{doc_id}/category")
+        assert r.status_code == 404
+        assert r.json()["detail"] == "No category found for this document"
 
-        with pytest.raises(HTTPException) as exc_info:
-            await get_document_category(doc_id, _make_session(), mock_db, AsyncMock())
-        assert exc_info.value.status_code == 404
 
-
-    @pytest.mark.asyncio
-    async def test_403_when_wrong_profile(self) -> None:
+    def test_403_when_wrong_profile(self) -> None:
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id, profile_id="other-profile")
 
         mock_db = AsyncMock()
         mock_db.execute = AsyncMock(return_value=_ScalarResult(one=doc))
 
-        from fastapi import HTTPException
-
-        with pytest.raises(HTTPException) as exc_info:
-            await get_document_category(doc_id, _make_session("test-profile"), mock_db, AsyncMock())
-        assert exc_info.value.status_code == 403
+        with _documents_client(mock_db) as client:
+            r = client.get(f"/documents/{doc_id}/category")
+        assert r.status_code == 403
+        assert r.json()["detail"] == "Access denied to this document"
 
 
 class TestGetDocumentEntities:
-    @pytest.mark.asyncio
-    async def test_returns_entities_list(self) -> None:
+    def test_returns_entities_list(self) -> None:
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         ent1 = DocumentEntity(
@@ -173,13 +177,17 @@ class TestGetDocumentEntities:
         mock_db = AsyncMock()
         mock_db.execute = mock_execute
 
-        result = await get_document_entities(doc_id, _make_session(), mock_db, AsyncMock())
+        master_db = _audit_db()
+        with _documents_client(mock_db, master_db=master_db) as client:
+            r = client.get(f"/documents/{doc_id}/entities")
+        assert r.status_code == 200, r.text
+        assert master_db.add.call_count == 1  # the view is audited
+        result = r.json()
         assert len(result) == 2
-        assert result[0].entity_type == "modality"
-        assert result[1].entity_type == "body_region"
+        assert result[0]["entity_type"] == "modality"
+        assert result[1]["entity_type"] == "body_region"
 
-    @pytest.mark.asyncio
-    async def test_returns_empty_list_when_no_entities(self) -> None:
+    def test_returns_empty_list_when_no_entities(self) -> None:
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         call_count = 0
@@ -194,32 +202,32 @@ class TestGetDocumentEntities:
         mock_db = AsyncMock()
         mock_db.execute = mock_execute
 
-        result = await get_document_entities(doc_id, _make_session(), mock_db, AsyncMock())
-        assert result == []
+        master_db = _audit_db()
+        with _documents_client(mock_db, master_db=master_db) as client:
+            r = client.get(f"/documents/{doc_id}/entities")
+        assert r.status_code == 200, r.text
+        assert master_db.add.call_count == 1  # the view is audited
+        assert r.json() == []
 
-    @pytest.mark.asyncio
-    async def test_404_when_document_not_found(self) -> None:
+    def test_404_when_document_not_found(self) -> None:
         doc_id = str(uuid.uuid4())
 
         mock_db = AsyncMock()
         mock_db.execute = AsyncMock(return_value=_ScalarResult(one=None))
 
-        from fastapi import HTTPException
+        with _documents_client(mock_db) as client:
+            r = client.get(f"/documents/{doc_id}/entities")
+        assert r.status_code == 404
+        assert r.json()["detail"] == "Document not found"
 
-        with pytest.raises(HTTPException) as exc_info:
-            await get_document_entities(doc_id, _make_session(), mock_db, AsyncMock())
-        assert exc_info.value.status_code == 404
-
-    @pytest.mark.asyncio
-    async def test_403_when_wrong_profile(self) -> None:
+    def test_403_when_wrong_profile(self) -> None:
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id, profile_id="other-profile")
 
         mock_db = AsyncMock()
         mock_db.execute = AsyncMock(return_value=_ScalarResult(one=doc))
 
-        from fastapi import HTTPException
-
-        with pytest.raises(HTTPException) as exc_info:
-            await get_document_entities(doc_id, _make_session("test-profile"), mock_db, AsyncMock())
-        assert exc_info.value.status_code == 403
+        with _documents_client(mock_db) as client:
+            r = client.get(f"/documents/{doc_id}/entities")
+        assert r.status_code == 403
+        assert r.json()["detail"] == "Access denied to this document"

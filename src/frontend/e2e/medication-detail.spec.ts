@@ -10,7 +10,7 @@
  * about specific clinical content, which depends on seeded data.
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { E2E_API_URL, ensureE2EProfile, openAuthenticatedPage, resetE2EProfile } from './support/auth';
 
 /**
@@ -29,6 +29,32 @@ async function ensureOneMedication(request: import('@playwright/test').APIReques
     data: { name: 'Demo Seedamine', dosage_amount: 5, dosage_unit: 'mg', frequency: 'once_daily' },
   });
   expect(created.ok(), await created.text()).toBeTruthy();
+}
+
+/**
+ * Tracks the last request, response or main-frame navigation of the page. `quietFor(ms)` polls until the page has been
+ * quiet for `ms` and every new event restarts the window, so a negative check reads after activity has stopped
+ * instead of after a fixed sleep.
+ */
+function watchActivity(page: Page): { quietFor(ms: number): Promise<void> } {
+  let last = Date.now();
+  const touch = () => {
+    last = Date.now();
+  };
+  page.on('request', touch);
+  page.on('requestfinished', touch);
+  page.on('requestfailed', touch);
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) touch();
+  });
+  return {
+    quietFor: (ms) => {
+      const asked = Date.now();
+      return expect
+        .poll(() => Date.now() - Math.max(last, asked), { message: `no request and no navigation for ${ms} ms` })
+        .toBeGreaterThanOrEqual(ms);
+    },
+  };
 }
 
 test.describe('Medication Detail', () => {
@@ -84,6 +110,11 @@ test.describe('Medication Detail', () => {
     page,
     request,
   }) => {
+    // Listen before the page opens, so an error thrown while it loads is counted too.
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    const activity = watchActivity(page);
+
     await openAuthenticatedPage(
       page,
       request,
@@ -98,9 +129,8 @@ test.describe('Medication Detail', () => {
     await expect(body).toBeVisible();
     await expect(body).not.toBeEmpty();
 
-    const pageErrors: string[] = [];
-    page.on('pageerror', (err) => pageErrors.push(err.message));
-    await page.waitForTimeout(500);
+    // An error can land after the page looks done. Read the list once the page has sent and navigated nowhere for 500 ms.
+    await activity.quietFor(500);
     expect(pageErrors).toEqual([]);
   });
 

@@ -517,6 +517,12 @@ async def verify_observation(
             detail="ref_low must not exceed ref_high",
         )
 
+    # VERIFY-SINGLE-NOOP (owner answer VERIFY-SINGLE-NOOP-Q): a Verify that sends
+    # no edit on a row already verified returns it unchanged, with no version
+    # bump, the original check date kept, no audit row and no write.
+    if observation.user_verified is True and not verify_data.model_dump(exclude_none=True):
+        return ObservationResponse.from_model(observation)
+
     # Store original values if this is first edit
     if not observation.original_value_json:
         original = {

@@ -22,6 +22,8 @@ export function ReferenceRangeComparison({
   className,
 }: ReferenceRangeComparisonProps) {
   if (refLow === null || refHigh === null) return null;
+  // An inverted pair (low above high) is no range: no block, no verdict (RANGE-ORDER-SINGLE).
+  if (refLow > refHigh) return null;
 
   // A verdict only on a scale that exists: with a non-finite value or bound every comparison is false, and "Normal"
   // would be printed for a number that was never compared.
