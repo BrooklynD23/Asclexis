@@ -156,9 +156,11 @@ jobs:
       - name: Install ruff
         run: pip install "ruff==0.17.1"
 
-      - name: Run ruff
-        working-directory: src/backend
-        run: ruff check . --output-format=github
+      # AGU-LINT-PY: runs the same project-config `ruff check .` as before (F/I/W,
+      # every finding fails) plus BLE001 and S110 on product code against
+      # scripts/baselines/ruff.json.
+      - name: Run ruff (agent_lint wrapper)
+        run: python scripts/agent_lint.py
 
   frontend-tests:
     name: Frontend Tests
