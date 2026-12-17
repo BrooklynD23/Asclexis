@@ -1,8 +1,8 @@
 # AUDIT-DENIAL-MEDS-DOCS plan: audit the cross-profile 403s of documents, medications and observations
 
-**Last Updated:** 2026-12-14
+**Last Updated:** 2026-12-15 (BATCH-1214D: section AUDIT-DENIAL-INTERP added, owner AUDIT-DENIAL-INTERP-Q); 2026-12-14
 **Owner:** repository owner
-**Status:** PROPOSED, not executed. One row, one PR. The row is READY in the queue. Both open questions are answered (AD-Q1 Build, AD-Q2 after #758, #767 and #773 merge); the build waits for those three merges. Extended to observations by owner AUDIT-DENIAL-OBS-Q (AD-Q3), same row. A second row, DENIAL-LOG-IDS, is planned in the last section (owner DENIAL-LOG-IDS-Q; widened to the observation helper by owner DENIAL-LOG-OBS-Q).
+**Status:** PROPOSED, not executed. One row, one PR. The row is READY in the queue. Both open questions are answered (AD-Q1 Build, AD-Q2 after #758, #767 and #773 merge); the build waits for those three merges. Extended to observations by owner AUDIT-DENIAL-OBS-Q (AD-Q3), same row. A second row, DENIAL-LOG-IDS, is planned in the last section (owner DENIAL-LOG-IDS-Q; widened to the observation helper by owner DENIAL-LOG-OBS-Q). A third row, AUDIT-DENIAL-INTERP, is planned in the section after it (owner AUDIT-DENIAL-INTERP-Q, 2026-12-15).
 **Base measured:** origin/docs/batch-1214b @ 9dc13720 (PR #774). Its src/backend tree is identical to origin/main @ f5b894b5 (`git diff --stat origin/main HEAD -- src/backend` printed nothing), so every file:line below holds on main.
 **Refresh Trigger:** any commit to the three verify helpers in api/documents.py, api/medications.py or api/observations.py, to core/denial_audit.py, or to any test file in the Files licence; the merge of #758, #767 or #773 (shared test files, see Risks R5).
 **Authority:** owner answer of 2026-12-14 to L0's question AUDIT-DENIAL-Q, label verbatim: "Plan + build a row (Recommended)". The scope is bound by AD-DENIALS "Cross-profile 403s only" (owner-decisions-2026-09-27.md:97), with AO-ASKFIRST (:102, :103) and AO-DENIAL-PLACEMENT (:144). Owner answers of 2026-12-14 to AUDIT-DENIAL-BUILD-Q, label verbatim: "Build it (Recommended)"; and to AUDIT-DENIAL-TIMING-Q, label verbatim: "After those merge (Recommended)". DENIAL-LOG-IDS-Q, label verbatim: "Yes, add a row (Recommended)" (last section). AUDIT-DENIAL-OBS-Q, label verbatim: "Extend the row (Recommended)" (AD-Q3 below). All of them are recorded in owner-decisions-2026-09-27.md.
@@ -33,7 +33,7 @@
 - core/auth.py, core/audit.py and core/denial_audit.py are **called, never edited**. If the change cannot be made without editing them, the build stops and reports to L0.
 - The cap (20 per caller per 10 minutes), the suppression row and the no-target-id rule are the helper's and stay as they are.
 - The logger.warning in verify_document_access (api/documents.py:258-261) and in verify_observation_access (api/observations.py:66-69), which write the target id and its owner's profile id to the app log. They are not audit rows and hold ids, not PHI. Unchanged here; the owner answered DENIAL-LOG-IDS-Q "Yes, add a row (Recommended)" and DENIAL-LOG-OBS-Q "Fold into DENIAL-LOG-IDS (Recommended)", and the change is the separate row DENIAL-LOG-IDS (last section), which follows this row.
-- The inline cross-profile 403s in api/interpretations.py (:487, :559 and :781, detail "Access denied to this observation"; :1139 puts "Access denied" in a batch failure list, not a 403). They do not go through verify_observation_access, they write no denial row, and the owner's AUDIT-DENIAL-OBS-Q named verify_observation_access only. Named for L0 as a possible follow-up, not licensed here (a different route family and file; it would need its own owner question). HC-VRC-028 in test_value_range_compare.py hits these, so that file is untouched by this row.
+- The inline cross-profile 403s in api/interpretations.py (:487, :559 and :781, detail "Access denied to this observation"; :1139 puts "Access denied" in a batch failure list, not a 403). They do not go through verify_observation_access, they write no denial row, and the owner's AUDIT-DENIAL-OBS-Q named verify_observation_access only. Named for L0 as a possible follow-up, not licensed here (a different route family and file; it would need its own owner question). The owner answered that question on 2026-12-15 (AUDIT-DENIAL-INTERP-Q "Yes, add a queue row (Recommended)"): the separate row AUDIT-DENIAL-INTERP, last section, covers them; this row still does not touch api/interpretations.py. HC-VRC-028 in test_value_range_compare.py hits these, so that file is untouched by this row.
 - Any frontend change.
 
 ## 2. Reachability (the key question)
@@ -218,7 +218,7 @@ The queue row AUDIT-DENIAL-MEDS-DOCS (queue.md, section "Planned 2026-12-14, own
 ## Notes for L0 (not owner questions)
 
 - verify_document_access's logger.warning (api/documents.py:258-261) writes the target document id and its owner's profile id to the app log on every refusal. It is not an audit row, and the ids are not PHI, but it is the kind of target id AUDIT-PHI-001 keeps out of the audit table. Unchanged by this row. The owner answered DENIAL-LOG-IDS-Q "Yes, add a row (Recommended)"; the change is the row DENIAL-LOG-IDS (last section). The same line in verify_observation_access (api/observations.py:66-69) is folded into that row by the owner's answer to DENIAL-LOG-OBS-Q, "Fold into DENIAL-LOG-IDS (Recommended)". Both halves of DENIAL-LOG-IDS follow this row, because this row rewrites verify_observation_access too (AUDIT-DENIAL-OBS-Q).
-- The inline 403s in api/interpretations.py (:487, :559, :781) are the same cross-profile shape without the helper and without a denial row. Not in this row or in DENIAL-LOG-IDS; a follow-up for L0 to ask the owner about if wanted.
+- The inline 403s in api/interpretations.py (:487, :559, :781) are the same cross-profile shape without the helper and without a denial row. Not in this row or in DENIAL-LOG-IDS; a follow-up for L0 to ask the owner about if wanted. Asked and answered 2026-12-15 (AUDIT-DENIAL-INTERP-Q "Yes, add a queue row (Recommended)"): row AUDIT-DENIAL-INTERP, last section.
 - The question to the owner said documents.py "around line 258" and medications.py "around line 61"; at the base the helpers start at :246 and :59.
 
 ## DENIAL-LOG-IDS: drop the target ids from the document and observation access-denied log lines
@@ -281,3 +281,120 @@ Collected delta: 12 test cases (101, 102, 103 x3, 104, 105, 106, 107 x3, 108) on
 6. CI on the final head: Backend Tests SUCCESS, zero failing checks.
 
 **Merge gate.** An Opus review (neither log line carries a target id; both 403s, their details and the denial audit row of the document routes are unchanged; no test loosened) with VERDICT: APPROVE at the pinned head, plus CI green. No ask-first file (api/observations.py is not one), no migration, no dependency, no frontend change.
+
+## AUDIT-DENIAL-INTERP: audit the three inline cross-profile 403s in interpretations
+
+**Authority:** owner answer of 2026-12-15 to AUDIT-DENIAL-INTERP-Q, label verbatim: "Yes, add a queue row (Recommended)". Recommended: yes. The question, verbatim: "api/interpretations.py has three cross-profile 403 checks (lines 487, 559, 781). None of them writes a denial audit record. Should they?" Recorded in owner-decisions-2026-09-27.md. The scope is bound by AD-DENIALS "Cross-profile 403s only" (owner-decisions-2026-09-27.md:97) and AO-DENIAL-PLACEMENT (:144). This answer supersedes the clause "(the inline cross-profile 403s in api/interpretations.py are not covered)" of AUDIT-DENIAL-OBS-Q only in that this new row now covers them; the row AUDIT-DENIAL-MEDS-DOCS is unchanged.
+
+**Base measured:** origin/docs/plan-audit-denial @ 0009e0e7; every file:line below was read on origin/main @ f5b894b5 (the docs branch does not touch src/backend).
+
+**Goal.** A request that one of the three inline profile checks in api/interpretations.py refuses with 403 writes exactly one denial.cross_profile audit row through the existing helper, the same way core/auth.py's profile routes and (after AUDIT-DENIAL-MEDS-DOCS) verify_observation_access do. The response stays 403 with the same detail, "Access denied to this observation".
+
+**In scope (cross-profile 403s only, AD-DENIALS), at main f5b894b5:**
+- generate_interpretation, POST /interpretations/observations/{observation_id}/interpret: the check at :487-491.
+- generate_grounded_interpretation, POST /interpretations/observations/{observation_id}/interpret-grounded: the check at :559-563.
+- get_interpretation, GET /interpretations/observations/{observation_id}/interpretation: the check at :781-785.
+(The router is mounted at /interpretations, api/__init__.py:54.)
+
+**Out of scope (say so in the PR body):**
+- batch_generate_interpretations, :1139-1141: a foreign row is put in the response's failed list as "Access denied" and the route answers 200. Not a 403, so not AD-DENIALS's class. Named for L0 (see Notes below), not licensed here.
+- generate_panel_interpretation (:884) and get_recent_interpretations (:982) filter by session.profile_id in the query, so a foreign row looks absent: that is 404-style probing, which AD-DENIALS leaves unaudited.
+- modules/interpret_safety.py (ask-first) and everything in modules/: not touched. core/denial_audit.py, core/auth.py and core/audit.py are **called, never edited**. If the change cannot be made without editing them, the build stops and reports to L0.
+- The cap, the suppression row and the no-target-id rule are the helper's and stay as they are.
+- Any frontend change, any change to the 403 status or detail.
+
+**Reachability (the key question). Finding: none of the three branches is reachable over HTTP in the shipped product.** They are defence in depth, for the same reason as verify_observation_access (§2 above).
+
+| Fact | Evidence (main f5b894b5) |
+|---|---|
+| Each route takes profile_db as ProfileDbSession, the vault of the session's own profile and no other | api/interpretations.py:460, :544, :756; core/auth.py:315-341 (get_profile_db_session opens _get_required_profile_connection(session.profile_id), :334) |
+| Each route loads the Observation by id from that vault only, 404s if absent, then compares observation.profile_id with session.profile_id | :475-491 (generate_interpretation), :550-563 (generate_grounded_interpretation), :770-785 (get_interpretation) |
+| Observation.profile_id is a plain column, not a foreign key ("profiles are in master DB") | models/observation.py:39-44 |
+| The only Observation writers in product code take profile_id from the session (import) or from an already verified document (reprocess) | §2 above: api/documents.py:477, :696, :813, :1998 |
+| A backup restore copies one profile's own vault | §2 above: scripts/backup.py:677-690 |
+
+So, as for verify_observation_access, a branch fires only if a vault holds an Observation whose profile_id is not its owner's (a corrupted or hand-edited vault, a future writer bug, a legacy row). Nothing before the check writes to the master DB: each route runs only validate_uuid and the vault lookup before it (:473-491, :548-563, :767-785), so no master transaction is open when the helper runs.
+
+**How the tests reach it.** Prior art on main, not new behaviour: test_value_range_compare.py HC-VRC-028 plants an Observation with profile_id "another-profile" in an in-memory vault and requests the three routes over route_client as "profile-a" (test_hc_vrc_028_a_stale_card_on_another_profiles_row_is_403_and_untouched, parametrised GET and POST, :2117-2132; test_hc_vrc_028_grounded_on_another_profiles_row_is_403_and_untouched, :2655-2668). Both answer 403 with the detail above. The new file plants its rows the way test_verify_single_noop.py HC-VSN-004 does (`_seed(db, verified=True, owner=OTHER)`: a Document and an Observation with profile_id "profile-b" in an in-memory aiosqlite vault built from ProfileDatabaseBase, get_profile_db_session overridden to it).
+
+**Design. The core/auth.py call form, exactly as AUDIT-DENIAL-MEDS-DOCS uses it.**
+- Inside each of the three existing if blocks, before the raise: `await audit_denial(session.profile_id, "observation")`. Module-level import `from core.denial_audit import audit_denial`, as api/export.py:27 does (and as AUDIT-DENIAL-MEDS-DOCS adds to api/observations.py). Three call lines plus one import: about 4 product lines.
+- entity_type "observation": the refused artifact is the observation (the detail says so), and AUDIT-DENIAL-MEDS-DOCS writes the same entity_type for the same refusal in verify_observation_access, so a reader sees one kind for one refusal.
+- No db argument, although these routes have a master_db. Two of the three reasons in §3 still hold: the helper commits its own session, so it never commits the route's master transaction; and route_client's default master_db is an AsyncMock, which would swallow a row passed to it silently, while the no-db form trips GATE-12 (tests/conftest.py:59-103) loudly in any test that reaches the branch without a test master. The call is the same one-liner at every denial site in the codebase except api/export.py.
+- The checks stay inline. No shared helper is extracted (three call sites, CLAUDE.md §2), and no function changes from def to async def, so the missed-await hazard of AUDIT-DENIAL-MEDS-DOCS does not arise here.
+
+**Files licence.**
+
+| Path | new/edit | Why | ~Lines |
+|---|---|---|---|
+| `src/backend/api/interpretations.py` | edit | one import; one await audit_denial line in each of the three if blocks (:487, :559, :781) | 4 |
+| `src/backend/tests/test_denial_interpretations.py` | new | HC-DENY-IN-001..005 | 200 |
+| `src/backend/tests/test_value_range_compare.py` | edit | HC-VRC-028's two 403 tests only (below) | 10 |
+| docs/agentic/recurring-failures.md | edit (always licensed) | only if the build finds a new instance; the class is recorded by AUDIT-DENIAL-MEDS-DOCS Task 5 | 0-4 |
+
+**Existing tests that reach the branch.** Found by grep of src/backend/tests on main f5b894b5 for the detail text (3 hits: two in test_value_range_compare.py, one in test_verify_single_noop.py, which is verify_observation_access's and belongs to AUDIT-DENIAL-MEDS-DOCS), for "another-profile", "other-profile", "profile-b" and 403 in every test file that imports the interpretations router or names its routes (25 files; only test_value_range_compare.py and test_audit_read_routes.py have a 403, and test_audit_read_routes.py's are the medication routes of §4.2). No planner probe was run (no Python environment in this session); the build's Task 0 runs one.
+
+| Test | Today | After the change | Edit |
+|---|---|---|---|
+| test_hc_vrc_028_a_stale_card_on_another_profiles_row_is_403_and_untouched [GET], [POST] (:2117-2132) | 403; asserts `_audit_events(master_db) == []` on the rdbs in-memory master | reaches audit_denial with no db, which opens the real master maker: GATE-12 error | add the monkeypatch and tmp_path fixtures; route the denial row to a fresh make_master_db(tmp_path) seeded with "profile-a" through route_denials_to (added by AUDIT-DENIAL-MEDS-DOCS); keep `_audit_events(master_db) == []` exactly as it is (the route itself still writes nothing to its own master); add one assertion that the denial master holds exactly one row, denial.cross_profile, entity_type "observation", entity_id None |
+| test_hc_vrc_028_grounded_on_another_profiles_row_is_403_and_untouched (:2655-2668) | same | same | same |
+
+Every existing assertion stays. The rdbs fixture is not edited (other tests share it). The two HC-VRC-029 batch tests that assert "Access denied" in the failed list (:2671-2703) answer 200 and are untouched. Why a separate master and not the rdbs one: rdbs's master is an in-memory StaticPool engine shared with the route's master session, and a second session committing on that one connection is a hazard this row does not need to take; it also keeps the existing `== []` line unchanged. If L0 prefers the rdbs master and `== ["denial.cross_profile"]`, that is a stricter alternative, not a looser one.
+
+**Called, never edited.** core/denial_audit.py, core/auth.py, core/audit.py, modules/interpret_safety.py, tests/conftest.py (GATE-12), tests/support/master_db.py (route_denials_to is AUDIT-DENIAL-MEDS-DOCS's), test_denial_meds_docs.py, test_audit_order_guard.py (its registry classifies the three routes as A2 at :66-68; open PRs #239 and #264 edit it; the build checks it still passes), test_audit_read_routes.py.
+
+**Tests (test first, all over HTTP, in `src/backend/tests/test_denial_interpretations.py`).**
+
+Setup, copied from test_denial_meds_docs.py's shapes (do not import from it): an in-memory aiosqlite vault from ProfileDatabaseBase with get_profile_db_session overridden; a real file master from make_master_db(tmp_path) seeded with CALLER = "profile-a"; use_master(client, master); route_denials_to(monkeypatch, master), the in-process denial counter cleared before and after each case; requests through route_client(interp_api.router, "/interpretations", profile_id=CALLER). Planted rows: a Document and an Observation with profile_id OTHER = "profile-b", a saved LabInterpretation card for that observation (viewed_at None), and the same three rows owned by CALLER. The interpret module, ModelSelector.run_inference, ModelSelector.get_model_for_inference and the RAG module getters are patched to raise if called (rdbs's approach). One assertion helper, used by every denial case: audit_rows(master) has exactly one row; event_type and action are denial.cross_profile; profile_id == CALLER; entity_type == "observation"; entity_id is None; details_json is None; and neither the planted observation id, OTHER, nor the analyte appears in json.dumps of the row's columns.
+
+| ID | Assertion | RED before the change because |
+|---|---|---|
+| HC-DENY-IN-001 | Parametrised over the three routes (POST .../interpret, POST .../interpret-grounded, GET .../interpretation) on OTHER's observation: 403, body exactly `{"detail": "Access denied to this observation"}`, the one-row helper passes, no model or module was called, and OTHER's card is unchanged (id, text, regeneration_count, viewed_at still None) | no row is written |
+| HC-DENY-IN-002 | Parametrised over POST .../interpret?force_regenerate=true and POST .../interpret-grounded?force_regenerate=true on OTHER's observation: 403, the one-row helper passes (so no generate or grounded "started" row is written ahead of the check), the card unchanged | no row is written |
+| HC-DENY-IN-003 | Positive control: GET .../interpretation of CALLER's own observation with no card answers 404 with detail "No interpretation found for this observation" (the route passed the profile check), and audit_rows(master) is empty | GREEN pin: proves 001's 403 comes from the profile check and the success path writes no denial row |
+| HC-DENY-IN-004 | Best effort: route_denials_to points at a maker whose engine has no audit_logs table. The three routes of 001 still answer 403 with the same detail (raise_server_exceptions=True, so a leaked exception fails the test) | GREEN pin before the change; RED if the build lets an audit failure replace the 403 |
+| HC-DENY-IN-005 | Static guard over src/backend/api/interpretations.py (ast): every `raise HTTPException` whose detail is "Access denied to this observation" is the last statement of an if block whose test compares observation.profile_id with session.profile_id, and the statement right before it is `await audit_denial(session.profile_id, "observation")` (an Await of a Call with exactly those two positional arguments and no db); there are exactly three such raises (one each in generate_interpretation, generate_grounded_interpretation, get_interpretation), exactly three audit_denial calls in the file, and none in batch_generate_interpretations | the call is absent |
+
+Collected delta: 10 test cases (001 x3, 002 x2, 003, 004 x3, 005). The two HC-VRC-028 tests are edited, not added.
+
+**Tasks.**
+- [ ] **Task 0, gates.** AUDIT-DENIAL-MEDS-DOCS is merged to main (depends_on); route_denials_to exists in tests/support/master_db.py and its signature is as that row's §4.1 says (else stop and ask L0). The owner answer AUDIT-DENIAL-INTERP-Q is in owner-decisions on main. Re-run the open-PR check for `src/backend/api/interpretations.py`: `gh api "repos/BrooklynD23/Asclexis/pulls?state=open&per_page=100" --jq ".[].number"`, then each PR's files (pulls/N/files); if #264 or any other open PR still edits it, wait or ask L0. `git log --since=2026-12-15 --oneline origin/main -- src/backend/core/denial_audit.py src/backend/core/auth.py src/backend/api/interpretations.py` and re-read every line number above. Probe: apply the change in a scratch tree, run every test file that imports the interpretations router, and list any further GATE-12 hit or 403 failure; a test file not in this licence needs L0's ruling. Baseline: `cd src/backend && HF_HUB_OFFLINE=1 python -m pytest --collect-only -q -p no:cacheprovider | tail -1`.
+- [ ] **Task 1, RED.** Write HC-DENY-IN-001..005 and paste the run: every 001 and 002 case and 005 fail; 003 and every 004 case pass.
+- [ ] **Task 2, GREEN.** Make the design change. Fix the two HC-VRC-028 tests as the table says. Run acceptance commands 1 and 2 and paste both summary lines.
+- [ ] **Task 3, mutations.** Each temporary, never committed; paste each RED, then restore and re-run command 1 green.
+  - M1: delete the audit_denial line in generate_interpretation. 001[interpret], 002[interpret] and 005 fail.
+  - M2: the same in generate_grounded_interpretation. 001[interpret-grounded], 002[interpret-grounded] and 005 fail.
+  - M3: the same in get_interpretation. 001[GET] and 005 fail.
+  - M4: change "observation" to "interpretation" in one call. That 001 case and 005 fail.
+  - M5: move get_interpretation's call above its if (it then runs on every request). 003 and 005 fail.
+  - M6: pass master_db as the third argument in one call. 005 fails.
+  - M7: in HC-VRC-028 [GET], drop the route_denials_to line. The test errors with GATE-12 (the fixture edit is load-bearing).
+- [ ] **Task 4, PR.** Title names AUDIT-DENIAL-INTERP. The body has each acceptance command with its real summary line, the collected count and its delta, the out-of-scope list above, the reachability finding, the Task 0 probe result and the open-PR check result.
+
+**Acceptance commands (from the repo root unless noted).**
+1. `cd src/backend && ../../scripts/pyslot.sh env HF_HUB_OFFLINE=1 python -m pytest tests/test_denial_interpretations.py -q -p no:cacheprovider` → 10 passed.
+2. `cd src/backend && ../../scripts/pyslot.sh env HF_HUB_OFFLINE=1 python -m pytest tests/test_denial_interpretations.py tests/test_value_range_compare.py tests/test_denial_meds_docs.py tests/test_denial_audit.py tests/test_gate12_master_db_guard.py tests/test_audit_order_guard.py tests/test_audit_order.py tests/test_audit_read_routes.py tests/test_interpret_regenerate.py tests/test_safe_interp_grounded.py tests/test_safety_mode_verified.py tests/test_interpret_withhold_msg.py -q -p no:cacheprovider` → all passed, apart from environmental failures that also fail on the base (name each, with the base run that shows it).
+3. The collected count equals the base plus 10.
+4. `cd src/backend && python -c "from main import app"` succeeds.
+5. `cd src/backend && ruff check api/interpretations.py tests/test_denial_interpretations.py tests/test_value_range_compare.py` is clean.
+6. `git diff --stat origin/main -- src/backend/core src/backend/modules src/frontend src/backend/tests/conftest.py src/backend/tests/support` prints nothing, and `git diff --stat origin/main -- src/backend` lists only the three files of the licence.
+7. `grep -c 'await audit_denial(session.profile_id, "observation")' src/backend/api/interpretations.py` prints 3.
+8. `python3 scripts/pr_licence_gate.py --title "<PR title>" --base origin/main --head HEAD --ref origin/main` reports no FAIL.
+9. CI on the final head: Backend Tests SUCCESS (the full suite is the evidence that no GATE-12 hit is left), zero failing checks.
+
+**Risks and known limits.**
+- **R1. Unreachable in the product.** The tests reach the branches through a planted row. The owner's question said the checks exist; the plan's finding that they cannot fire today is reported to L0 with this row (Notes for L0 below), the same finding the owner accepted for AUDIT-DENIAL-MEDS-DOCS (AUDIT-DENIAL-BUILD-Q).
+- **R2. GATE-12 hits outside HC-VRC-028.** Found by reading only. Any further test the Task 0 probe or CI reports is fixed the same way (route the denial row to a test master), never by editing tests/conftest.py or removing an assertion; a file outside the licence needs L0's ruling first.
+- **R3. #264 edits the same file** (one hunk in generate_grounded_interpretation, :716, away from :559). Text-disjoint today, but the depends_on rule is "never beside another open PR editing api/interpretations.py"; #264 is a draft last updated 2026-12-07.
+- **R4. The cap is in-process state.** The fixture clears the counter before and after each case, as in AUDIT-DENIAL-MEDS-DOCS R4.
+- **R5. A second master connection during the request.** The helper opens its own master session, as core/auth.py does in production. The check runs before each route's first master read or write, so no write lock is held.
+- **R6. Behaviour change.** A refused request now costs one extra master write (capped). The body and status are unchanged; 001, 002 and 004 pin the detail text exactly.
+
+**Merge gate.** An Opus review (audit and access-check lens: the three calls sit inside the profile-check if blocks, no target id in the row, the 403 and detail unchanged, the HC-VRC-028 assertions all kept, no test loosened) with VERDICT: APPROVE at the pinned head, plus CI green with zero failing checks. No ask-first file (api/interpretations.py is not one; modules/interpret_safety.py is not touched), no migration, no dependency, no frontend change, no Windows check. AUTO-MERGE-1208's human list (docs/agentic/harness.md "Auto-merge policy") does not name api/interpretations.py; it is still a PRODUCT row on an access-check path, so L0 decides whether it merges through the merge queue or goes to the owner.
+
+**Queue-row cells.** The queue row AUDIT-DENIAL-INTERP (queue.md, section "Planned 2026-12-15, owner answer AUDIT-DENIAL-INTERP-Q (BATCH-1214D)") carries ten cells. A later edit replaces cells and never adds one (mode 24). lane E; kind PRODUCT + TESTS; depends_on AUDIT-DENIAL-MEDS-DOCS merged and the open-PR check on `src/backend/api/interpretations.py` (#264); owner gates AUDIT-DENIAL-INTERP-Q verbatim, AD-DENIALS as the scope bound, and the merge gate above; ask-first none; files the three backticked paths of the Files licence and a link to this section; status READY.
+
+**Notes for L0 (not owner questions).**
+- batch_generate_interpretations (:1139-1141) refuses a foreign row inside a 200 response, with no denial row. Not a 403, so outside AD-DENIALS and outside this row. If L0 wants it audited, that is a new owner question (it widens AD-DENIALS's class).
+- The owner's question cited :487, :559 and :781 (the if lines); the raises are at :488-491, :560-563 and :782-785 on main f5b894b5.
+- The owner's question did not say the three branches are unreachable over HTTP in the shipped app (this section, Reachability). AUDIT-DENIAL-BUILD-Q settled the same trade-off for the sibling helpers as "Build it (Recommended)", so the row is READY; if L0 judges the owner should hear it for these three too, ask before the build claims the row.
