@@ -21,6 +21,7 @@ from api.assistant import get_rag_module, get_strict_rag_module, is_strict_safet
 from core.audit import audit_and_commit, audit_intent, create_audit_log
 from core.auth import ProfileDbSession, RequireAuth
 from core.database import get_db
+from core.denial_audit import audit_denial
 from core.time import NaiveUtcDatetime, utcnow
 from models import (
     BiomarkerKnowledge,
@@ -485,6 +486,7 @@ async def generate_interpretation(
         )
 
     if observation.profile_id != session.profile_id:
+        await audit_denial(session.profile_id, "observation")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this observation"
@@ -557,6 +559,7 @@ async def generate_grounded_interpretation(
             detail="Observation not found",
         )
     if observation.profile_id != session.profile_id:
+        await audit_denial(session.profile_id, "observation")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this observation",
@@ -779,6 +782,7 @@ async def get_interpretation(
         )
 
     if observation.profile_id != session.profile_id:
+        await audit_denial(session.profile_id, "observation")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this observation"
