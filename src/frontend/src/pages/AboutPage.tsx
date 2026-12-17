@@ -29,6 +29,7 @@ import { BeamBorder } from '@/components/ui/BeamBorder';
 import { Button } from '@/components/ui/Button';
 import { ShowcaseReveal } from '@/components/ui/ShowcaseReveal';
 import { ThinkingOrb } from '@/components/ui/ThinkingOrb';
+import { useTimeout } from '@/hooks/useTimeout';
 import type { TrendData } from '@/services/types';
 
 /**
@@ -63,16 +64,14 @@ const STEPS: Array<{ name: string; text: string }> = [
  */
 function useAfterFirstPaint(): boolean {
   const [painted, setPainted] = useState(false);
+  const { schedule, cancel } = useTimeout(() => startTransition(() => setPainted(true)), 0);
   useEffect(() => {
-    let timer: number | undefined;
-    const frame = window.requestAnimationFrame(() => {
-      timer = window.setTimeout(() => startTransition(() => setPainted(true)), 0);
-    });
+    const frame = window.requestAnimationFrame(() => schedule());
     return () => {
       window.cancelAnimationFrame(frame);
-      if (timer !== undefined) window.clearTimeout(timer);
+      cancel();
     };
-  }, []);
+  }, [schedule, cancel]);
   return painted;
 }
 

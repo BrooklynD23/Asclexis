@@ -13,6 +13,7 @@
 
 import { Fragment, useState } from 'react';
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@/components/ui';
+import { useFlag } from '@/hooks/useFlag';
 
 interface RecoveryCodeCardProps {
   code: string;
@@ -29,13 +30,12 @@ export function RecoveryCodeCard({
   title = 'Save your recovery code',
 }: RecoveryCodeCardProps) {
   const [stored, setStored] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, raiseCopied] = useFlag(2000);
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      raiseCopied();
     } catch {
       // Clipboard can be blocked by permissions; the code is on screen anyway.
     }

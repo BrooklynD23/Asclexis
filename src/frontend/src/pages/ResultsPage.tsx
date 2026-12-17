@@ -53,6 +53,7 @@ import { useExternalApiSettings } from '@/services/modelSettings';
 import { ApiError } from '@/services/api';
 import { useAuthStore } from '@/stores/authStore';
 import { useSafetyMode } from '@/hooks/useSafetyMode';
+import { useIdlePrewarm } from '@/hooks/useIdlePrewarm';
 import { findActiveMedications } from '@/utils/correlation';
 import { MedicationOverlay } from '@/components/MedicationOverlay';
 import { UnverifiedTrendNote } from '@/components/TrendVerificationMarkers';
@@ -99,26 +100,6 @@ function useIsDesktop(): boolean {
     return () => query.removeEventListener('change', onChange);
   }, []);
   return isDesktop;
-}
-
-/**
- * Two things the Explain click would otherwise pay for inside the one task that commits the card (CDP trace, PR #476):
- * the first toLocaleDateString of a page loads the browser's ICU date data (9-15 ms), and the card's own mount asks for
- * JetBrains Mono (SourceTrace.tsx), whose arrival relays the card out (about 3.6 ms). This pays both while the page is
- * idle instead; the card still prints its date and its text in its first commit.
- */
-function warmExplainClick(): () => void {
-  const warm = () => {
-    void new Date(0).toLocaleDateString();
-    // The face SourceTrace.tsx asks for (its MONO_FONT, which that file does not export). A failed load only leaves the fallback face.
-    window.document.fonts?.load('400 12px "JetBrains Mono"')?.catch(() => undefined);
-  };
-  if (typeof window.requestIdleCallback === 'function') {
-    const handle = window.requestIdleCallback(warm, { timeout: 2000 });
-    return () => window.cancelIdleCallback(handle);
-  }
-  const handle = window.setTimeout(warm, 300);
-  return () => window.clearTimeout(handle);
 }
 
 function downloadFile(href: string, filename: string) {
@@ -294,7 +275,15 @@ export function ResultsPage() {
   );
   const generateInterpretation = useGenerateGroundedInterpretation();
   const generatePanelInterp = useGeneratePanelInterpretation();
-  useEffect(warmExplainClick, []);
+  // Two things the Explain click would otherwise pay for inside the one task that commits the card (CDP trace, PR #476):
+  // the first toLocaleDateString of a page loads the browser's ICU date data (9-15 ms), and the card's own mount asks for
+  // JetBrains Mono (SourceTrace.tsx), whose arrival relays the card out (about 3.6 ms). This pays both while the page is
+  // idle instead; the card still prints its date and its text in its first commit.
+  useIdlePrewarm(() => {
+    void new Date(0).toLocaleDateString();
+    // The face SourceTrace.tsx asks for (its MONO_FONT, which that file does not export). A failed load only leaves the fallback face.
+    window.document.fonts?.load('400 12px "JetBrains Mono"')?.catch(() => undefined);
+  });
 
   const latestValue = trendData?.data_points?.[trendData.data_points.length - 1];
   // The trend route sends is_abnormal false for a point that has no range, so "Normal Range" is claimed only when the

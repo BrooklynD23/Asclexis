@@ -15,6 +15,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { StatusChip } from '@/components/ui/StatusChip';
 import { notify } from '@/components/ui/toast';
 import { cn } from '@/utils/cn';
+import { useTimeout } from '@/hooks/useTimeout';
 import { useObservations, useVerifyObservation, useUnverifyObservation } from '@/services/observations';
 import {
   useDocuments,
@@ -398,6 +399,13 @@ export function VerificationWorkbench() {
   const loadedSourceRef = useRef<{ id: string; docId: string | null; page: number | null } | null>(null);
   // The Edit button that opened the dialog. Dialog has no trigger here, so focus goes back to it by hand.
   const editOpenerRef = useRef<HTMLElement | null>(null);
+  // closeEdit clears editOpenerRef at once, so the pending focus return keeps its own copy.
+  const focusReturnRef = useRef<HTMLElement | null>(null);
+  const { schedule: scheduleFocusReturn } = useTimeout(() => {
+    const opener = focusReturnRef.current;
+    focusReturnRef.current = null;
+    if (opener?.isConnected) opener.focus();
+  }, 0);
 
   // Fetch observations that need verification
   // A cited observation is normally already *verified* — that is exactly why the
@@ -605,9 +613,8 @@ export function VerificationWorkbench() {
     editOpenerRef.current = null;
     // After the focus trap lets go. A row that left the list with its verify has no opener to return to.
     if (opener) {
-      window.setTimeout(() => {
-        if (opener.isConnected) opener.focus();
-      }, 0);
+      focusReturnRef.current = opener;
+      scheduleFocusReturn();
     }
   };
 
