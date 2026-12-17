@@ -8,7 +8,7 @@ build-item.js is a Workflow script (top-level `return`/`await`, `agent`), so it 
   agents were called (label, model, effort, prompt) and what the script returned. Nothing here calls a real model.
 
 What this cannot see: whether a Haiku/Opus agent obeys its prompt (for example that the patch id it returns is
-really `git patch-id --stable` of the diff). It pins what the prompt says and what the script does with the answer.
+really `git patch-id --verbatim` of the diff). It pins what the prompt says and what the script does with the answer.
 """
 
 from __future__ import annotations
@@ -128,8 +128,8 @@ def _default_responses(**over):
     return list(table.values())
 
 
-def _run(tmp_path: Path, args: dict, **over):
-    cfg = {"src": str(SCRIPT), "args": args, "responses": _default_responses(**over)}
+def _run(tmp_path: Path, args: dict, src: Path = SCRIPT, **over):
+    cfg = {"src": str(src), "args": args, "responses": _default_responses(**over)}
     (tmp_path / "cfg.json").write_text(json.dumps(cfg), encoding="utf-8")
     (tmp_path / "run.js").write_text(RUNNER, encoding="utf-8")
     out = subprocess.run(["node", str(tmp_path / "run.js"), str(tmp_path / "cfg.json")],
@@ -215,6 +215,32 @@ def test_hc_biv2_004_without_a_pack_explore_and_the_opus_task_0_are_unchanged(tm
     assert "L1 (Opus)" in t0["prompt"]
 
 
+def _base_script(tmp_path: Path) -> Path:
+    """The build-item.js this branch forked from (merge-base with origin/main), or skip when git cannot give it."""
+    def git(*a):
+        return subprocess.run(["git", "-C", str(REPO_ROOT), *a], capture_output=True, text=True, timeout=30)
+    base = git("merge-base", "origin/main", "HEAD")
+    if base.returncode != 0 or not base.stdout.strip():
+        pytest.skip("no origin/main merge-base in this checkout")
+    shown = git("show", f"{base.stdout.strip()}:.claude/workflows/build-item.js")
+    if shown.returncode != 0:
+        pytest.skip("build-item.js not readable at the merge-base")
+    out = tmp_path / "base-build-item.js"
+    out.write_text(shown.stdout, encoding="utf-8")
+    return out
+
+
+@needs_node
+@pytest.mark.parametrize("args", [{"id": "E-1"}, {"id": "E-1", "fast": True}, {"id": "E-1", "resume_pr": 5}],
+                         ids=["plain", "fast", "resume_pr"])
+def test_hc_biv2_004b_the_non_pack_task_0_prompt_is_byte_identical_to_the_base_script(tmp_path, args) -> None:
+    base = _base_script(tmp_path)
+    mine = _call(_run(tmp_path, args), "task0+claim")
+    theirs = _call(_run(tmp_path, args, src=base), "task0+claim")
+    assert (mine["model"], mine["effort"]) == (theirs["model"], theirs["effort"])
+    assert mine["prompt"] == theirs["prompt"], "v2 must not change the Task 0 text of a row that has no pack"
+
+
 @needs_node
 def test_hc_biv2_005_a_pack_that_must_not_be_built_is_refused_before_any_claim(tmp_path) -> None:
     for bad in (
@@ -244,6 +270,15 @@ SAFETY_PACKS = {
     "security_sensitive": _pack(security_sensitive=True),
     "architectural": _pack(architectural=True),
     "safety file": _pack(files=["src/backend/modules/redaction.py", "src/backend/tests/test_r.py"]),
+    # fastLane's own KIND_RE treats these kinds as safety even when the files look harmless and the flags say false.
+    "kind SAFETY": _pack(kind="SAFETY (dose guard)", files=["src/backend/modules/dose_guard.py", "src/backend/tests/test_dose_guard.py"]),
+    "kind privacy": _pack(kind="privacy"),
+    "kind audit": _pack(kind="Audit trail"),
+    "kind HARNESS": _pack(kind="HARNESS"),
+    "kind RSI": _pack(kind="RSI"),
+    "kind ask-first": _pack(kind="ask-first"),
+    "runtime mentions Codex": _pack(runtime="any (Codex ok)"),
+    "owner gate": _pack(gates="Owner 2026-12-09 AGENT-ARCH-Q3 \"Yes\" (verbatim)"),
 }
 
 
@@ -255,6 +290,11 @@ def test_hc_biv2_007_pack_needs_opus_for_ask_first_and_safety_rows_only() -> Non
     for empty in ("", "none", "None", "-", "\u2014", None):
         p = _pack(ask_first=empty)
         assert _node(f"packNeedsOpus({json.dumps(p)})", "fastLane", "packNeedsOpus") is False, empty
+    for gate in ("", "none", "None", "-", "\u2014", "merge-only", "Merge-only (Opus review, CI green)", None):
+        p = _pack(gates=gate)
+        assert _node(f"packNeedsOpus({json.dumps(p)})", "fastLane", "packNeedsOpus") is False, gate
+    for odd in (None, "x", 5, []):
+        assert _node(f"packNeedsOpus({json.dumps(odd)})", "fastLane", "packNeedsOpus") is True, odd
 
 
 @needs_node
@@ -359,13 +399,28 @@ def test_hc_biv2_015_resume_goes_straight_to_the_builder_with_the_ruling_in_the_
     check = _call(run, "resume-check")
     assert check["model"] == "opus"
     cp = check["prompt"]
-    assert GOOD_RESUME["head_sha"] in cp and "git rev-parse HEAD" in cp
+    assert GOOD_RESUME["head_sha"] in cp and "rev-parse HEAD" in cp
     assert "[claim:claude" in cp and "resume_verified" in cp
     assert "never remove, reset or clean" in cp
     assert labels.index(check["label"]) < labels.index(_call(run, "implement")["label"])
     impl = _call(run, "implement")["prompt"]
     assert GOOD_RESUME["ruling"] in impl and "REMAINING-TASKS" in impl
     assert impl.count("L0 ruling: resume at the builder.") >= 1
+
+
+@needs_node
+def test_hc_biv2_035_every_git_c_on_the_resume_worktree_is_quoted_so_a_space_in_the_path_is_not_a_false_stop(tmp_path) -> None:
+    wt = "/root/wt/hc-e-1-my copy"
+    run = _run(tmp_path, {"id": "E-1", "resume_pr": 5, "resume": {**GOOD_RESUME, "worktree": wt}},
+               resume=_resp(r"^resume-check ", {
+                   "go": True, "stop_reasons": [], "worktree": wt, "branch": BR, "pr_number": 5, "resume_verified": True,
+                   "on_branch": True, "clean": True, "head_sha": HEAD, "brief": "REMAINING-TASKS", "row": _pack(),
+               }))
+    cp = _call(run, "resume-check")["prompt"]
+    assert f'git -C "{wt}" branch --show-current' in cp
+    assert f'git -C "{wt}" status --porcelain' in cp
+    assert f'git -C "{wt}" rev-parse HEAD' in cp
+    assert not re.search(r"git -C (?!\"|<repo_root>)", cp), "every git -C path in the resume check must be quoted"
 
 
 @needs_node
@@ -520,15 +575,62 @@ def test_hc_biv2_026_a_revise_verdict_is_never_reused_so_the_reviewer_sees_the_f
 
 
 @needs_node
-def test_hc_biv2_027_the_test_runner_returns_the_patch_id_from_git_patch_id_stable(tmp_path) -> None:
+def test_hc_biv2_027_the_test_runner_returns_the_patch_id_from_git_patch_id_verbatim(tmp_path) -> None:
     run = _run(tmp_path, {"id": "E-1", "pack": _pack()})
     prompt = _call(run, "test E-1")["prompt"]
-    assert "git diff origin/main...HEAD | git patch-id --stable" in prompt
+    assert "git diff origin/main...HEAD | git patch-id --verbatim" in prompt
+    # --stable strips whitespace, so two Python diffs that differ only in indentation share an id: never use it.
+    assert "--stable" not in prompt and "--unstable" not in prompt
     assert "patch_id" in prompt
     schema = re.search(r"^const TEST_SCHEMA = \{.*?^\}", SRC, re.S | re.M).group(0)
     assert re.search(r"patch_id: \{ type: 'string'", schema)
+    assert "--verbatim" in schema and "--stable" not in schema
     required = re.search(r"required: \[([^\]]*)\]", schema).group(1)
     assert "patch_id" not in required, "a runner that cannot compute it must still return; blank fails closed"
+    assert "--stable" not in _fn("cleanPatchId") + re.search(r"^// A patch id as.*$", SRC, re.M).group(0)
+
+
+@needs_node
+def test_hc_biv2_027b_git_patch_id_verbatim_tells_apart_diffs_that_differ_only_in_indentation(tmp_path) -> None:
+    """The reason for --verbatim, shown on a real scratch repo (not a stub)."""
+    if shutil.which("git") is None:
+        pytest.skip("git not on PATH")
+    def git(*a, **kw):
+        return subprocess.run(["git", "-C", str(tmp_path), "-c", "user.email=t@t", "-c", "user.name=t", *a],
+                              capture_output=True, text=True, check=True, timeout=30, **kw)
+    def patch_id(mode):
+        diff = git("diff", "base...HEAD").stdout
+        out = subprocess.run(["git", "patch-id", mode], input=diff, capture_output=True, text=True, check=True, timeout=30)
+        return out.stdout.split()[0]
+    git("init", "-q", "-b", "main")
+    (tmp_path / "f.py").write_text("if x:\n    a()\nb()\n", encoding="utf-8")
+    git("add", "f.py"); git("commit", "-qm", "base"); git("tag", "base")
+    git("checkout", "-q", "-b", "one")
+    (tmp_path / "f.py").write_text("if x:\n    a()\n    c()\nb()\n", encoding="utf-8")
+    git("commit", "-qam", "inside")
+    inside = {m: patch_id(m) for m in ("--stable", "--verbatim")}
+    git("checkout", "-q", "main"); git("checkout", "-q", "-b", "two")
+    (tmp_path / "f.py").write_text("if x:\n    a()\nc()\nb()\n", encoding="utf-8")
+    git("commit", "-qam", "after")
+    after = {m: patch_id(m) for m in ("--stable", "--verbatim")}
+    assert inside["--verbatim"] != after["--verbatim"]
+    assert re.fullmatch(r"[0-9a-f]{40,64}", inside["--verbatim"])
+    assert _node(f"cleanPatchId('{inside['--verbatim']}')", "cleanPatchId") == inside["--verbatim"]
+
+
+@needs_node
+def test_hc_biv2_036_a_reused_lens_verdict_is_recorded_for_the_pr_body(tmp_path) -> None:
+    run = _run(
+        tmp_path, {"id": "E-1", "pack": SEC_PACK},
+        test=_tests_with(PID_A, PID_A),
+        review_code=_resp(r"^review .* code-reviewer$", REVISE, PASS),
+        review_sec=_resp(r"^review .* security-reviewer$", PASS),
+    )
+    body = _call(run, "verify+PR")["prompt"]
+    assert "security-reviewer" in body and PID_A in body and "round 2" in body and "reused" in body.lower()
+    assert "Review lens verdicts reused" in body
+    plain = _call(_run(tmp_path, {"id": "E-1", "pack": _pack()}), "verify+PR")["prompt"]
+    assert "Review lens verdicts reused" not in plain, "no reuse, no line"
 
 
 @needs_node

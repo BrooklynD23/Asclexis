@@ -136,10 +136,13 @@ function packError(pack) {
   return ''
 }
 
-// True when the pack is ask-first or safety, so Task 0 stays on Opus. Anything unclear fails closed to Opus.
+// True when the pack is ask-first, safety or gated, so Task 0 stays on Opus. Anything unclear fails closed to Opus.
+// The kind pattern is fastLane's KIND_RE (a safety-ish kind keeps Opus even when the files look harmless); a Codex runtime and any owner gate (anything but none / merge-only) keep Opus too, because Task 0 check 3 must never infer an approval.
 function packNeedsOpus(pack) {
   if (!pack || typeof pack !== 'object') return true
   if (!/^(—|-|none)?$/i.test(String(pack.ask_first == null ? '' : pack.ask_first).trim())) return true
+  if (!/^(—|-|none|merge-only\b.*)?$/i.test(String(pack.gates == null ? '' : pack.gates).trim())) return true
+  if (/OWNER|HARNESS|RSI|safety|privacy|audit|security|ask-first/i.test(String(pack.kind || '')) || /codex/i.test(String(pack.runtime || ''))) return true
   return pack.security_sensitive !== false || pack.architectural !== false || fastLane(pack).safety
 }
 
@@ -167,7 +170,7 @@ function resumeMismatch(chk, resume, resumePr) {
   return ''
 }
 
-// A patch id as `git patch-id --stable` prints it (lower-case hex), or '' for anything else, so a blank or odd value never matches.
+// A patch id as `git patch-id --verbatim` prints it (lower-case hex), or '' for anything else, so a blank or odd value never matches.
 function cleanPatchId(x) {
   const s = typeof x === 'string' ? x.trim() : ''
   return /^[0-9a-f]{40,64}$/.test(s) ? s : ''
@@ -241,7 +244,7 @@ const TEST_SCHEMA = {
   properties: {
     all_passed: { type: 'boolean' },
     collected_line: { type: 'string' },
-    patch_id: { type: 'string', description: 'first field of `git diff origin/main...HEAD | git patch-id --stable`; empty when it could not be computed' },
+    patch_id: { type: 'string', description: 'first field of `git diff origin/main...HEAD | git patch-id --verbatim` (whitespace-sensitive: the other modes give two diffs that differ only in indentation the same id); empty when it could not be computed' },
     runs: { type: 'array', items: { type: 'object', properties: {
       command: { type: 'string' }, exit_code: { type: 'integer' }, output_tail: { type: 'string' },
     }, required: ['command', 'exit_code', 'output_tail'] } },
@@ -330,7 +333,7 @@ ${L0_NOTE ? `L0 note (binding; verify the evidence it points to): ${L0_NOTE}\n` 
 ${ROW_READ}
    Return it as \`row\` (found, repo_root, kind, runtime, depends_on, gates, ask_first, est_h, files, spec_paths, acceptance_commands, contracts, architectural, security_sensitive). BEFORE you retitle or change anything, refuse: if no row has id ${ID}, or its runtime is a literal "(model machine)" (or mentions "model machine" without starting with "claude"), or its kind starts with OWNER, or its runtime does not start with "claude" or "any": go=false, say which in stop_reasons, change nothing.
 `}1. ${resumeIdentity()}
-2. Worktree and HEAD. The caller's worktree is ${RESUME.worktree} and the head it expects is ${RESUME.head_sha}. Only report facts here: a mismatch is not go=false, the script decides. Return worktree = ${RESUME.worktree} exactly as given, branch = the PR head branch (\`gh pr view ${RESUME_PR} --json headRefName\`), on_branch = true only if \`git -C ${RESUME.worktree} branch --show-current\` prints that branch, clean = true only if \`git -C ${RESUME.worktree} status --porcelain\` prints nothing, head_sha = the full output of \`git rev-parse HEAD\` run inside ${RESUME.worktree}. If the path is missing or is not a worktree: on_branch=false, clean=false, head_sha="". In that worktree never remove, reset or clean anything, and never checkout, pull, merge or rebase.
+2. Worktree and HEAD. The caller's worktree is ${RESUME.worktree} and the head it expects is ${RESUME.head_sha}. Only report facts here: a mismatch is not go=false, the script decides. Return worktree = ${RESUME.worktree} exactly as given, branch = the PR head branch (\`gh pr view ${RESUME_PR} --json headRefName\`), on_branch = true only if \`git -C "${RESUME.worktree}" branch --show-current\` prints that branch, clean = true only if \`git -C "${RESUME.worktree}" status --porcelain\` prints nothing, head_sha = the full output of \`git -C "${RESUME.worktree}" rev-parse HEAD\`. If the path is missing or is not a worktree: on_branch=false, clean=false, head_sha="". In that worktree never remove, reset or clean anything, and never checkout, pull, merge or rebase.
 3. brief = a short L2 implementer brief for the work that is left: read the stop comment ("blocked: tell L0" / "escalation: owner") and every comment after it, and \`git log origin/main..HEAD\` for what is already built; list the plan tasks still to do (minus tasks already committed), the exact file list, ask-first files with the signed gate naming each allowed edit (or "none — do not edit"), contracts to honour, the RED-first rule and the commit plan. Do not paste the L0 ruling; the script appends it.
 Return go, stop_reasons, worktree, branch, pr_number, resume_verified, on_branch, clean, head_sha, brief, gates_quoted, skipped_tasks${PACK ? '' : ', row'}.
 ${STYLE_TASK0}`
@@ -519,7 +522,7 @@ Run from ${plan.worktree}, every pytest through the ABSOLUTE pyslot path shown i
 3. ${fullSuiteStep(full, s)}
 4. These plan acceptance commands, skipping any that build, install or edit (npm build, pip install, writes) AND any that belong to these tasks, which were deliberately not built this run (gated): ${(plan.skipped_tasks || []).join(', ') || 'none'}. List each skipped command with the reason SKIPPED-GATED; it does not count against all_passed: ${spec.acceptance_commands.join(' ;; ') || 'none listed'}.
 5. python3 scripts/docs_lint.py (cwd worktree root).
-${mods ? '6. Mods changed: from the worktree root run `claude plugin validate .claude/mods/asclexis-rsi` and `claude plugin test .claude/mods/asclexis-rsi`.\n' : ''}Patch id (ORCH-BUILD-ITEM-V2; the review stage skips a lens it already judged for the same patch): from the worktree root run \`git diff origin/main...HEAD | git patch-id --stable\` and return the first field of its output (40 hex characters) as patch_id. If it prints nothing or fails, return patch_id as an empty string; never guess or reuse an earlier one.
+${mods ? '6. Mods changed: from the worktree root run `claude plugin validate .claude/mods/asclexis-rsi` and `claude plugin test .claude/mods/asclexis-rsi`.\n' : ''}Patch id (ORCH-BUILD-ITEM-V2; the review stage skips a lens it already judged for the same patch): from the worktree root run \`git diff origin/main...HEAD | git patch-id --verbatim\` (exactly this mode and no other: the others ignore whitespace, so a Python indentation change would look identical) and return the first field of its output (40 hex characters) as patch_id. If it prints nothing or fails, return patch_id as an empty string; never guess or reuse an earlier one.
 Scope (scripts/change_scope.py, run by the scope runner for this round): exit ${scope ? scope.exit_code : 'none'}; ${s ? JSON.stringify(s) : 'unparseable, so every suite runs'}.
 Run every plan \`git diff [opts] origin/main -- <paths>\` check (including --stat and piped forms) as \`{ git diff [opts] origin/main...HEAD -- <paths>; git diff [opts] HEAD -- <paths>; }\`, any pipe after the braces, and keep that check's own pass rule: the two-dot form also shows changes merged to main after the branch point (#215 false PROTECTED-FILE stop, handoff 2026-10-20 §4).
 ${frontend
@@ -569,7 +572,9 @@ ${STYLE}`
 phase('Review')
 let passed = false
 let lastFindings = []
-const lensVerdicts = {} // lens agentType -> { patch_id, review } from the latest run of that lens
+const reuseLine = () => (reuseNotes.length ? `\nReview lens verdicts reused (ORCH-BUILD-ITEM-V2, same patch id, no new review comment): put a "Review lens verdicts reused" line in the PR body listing: ${reuseNotes.join('; ')}.` : '')
+const lensVerdicts = {} // lens agentType -> { patch_id, review, round } from the latest run of that lens
+const reuseNotes = [] // one line per reused PASS, for the PR body (a reviewer that did not run leaves no comment)
 for (let round = 1; round <= MAX_ROUNDS; round++) {
   const lenses = [{ lens: 'spec + quality + recurring failures', agentType: 'code-reviewer' }]
   if (spec.security_sensitive) lenses.push({ lens: 'security: PHI leaks, redaction, auth, audit logging', agentType: 'security-reviewer' })
@@ -578,13 +583,14 @@ for (let round = 1; round <= MAX_ROUNDS; round++) {
   const reused = lenses.map((l) => reusableVerdict(lensVerdicts[l.agentType], patchId))
   const todo = lenses.filter((l, i) => !reused[i])
   if (todo.length < lenses.length) log(`${ID}: round ${round} reuses ${lenses.length - todo.length} lens verdict(s) for patch ${patchId}`)
+  lenses.forEach((l, i) => { if (reused[i]) reuseNotes.push(`${l.agentType}: PASS from round ${lensVerdicts[l.agentType].round} reused in round ${round}, patch id ${patchId}`) })
   const ran = (await parallel(todo.map((l) => () => agent(reviewPrompt(round, l.lens), {
     label: `review ${ID} r${round} ${l.agentType}`, phase: 'Review', model: 'opus', effort: 'high', agentType: 'general-purpose', schema: REVIEW_SCHEMA, // code-reviewer / security-reviewer types are not installed in every session (D-4 #138 stop, 2026-10-17); the lens text carries the role
   })))).filter(Boolean)
   if (ran.length !== todo.length) {
     return await block(`review round ${round}: a reviewer returned nothing; re-run review, do not treat as PASS`)
   }
-  todo.forEach((l, i) => { lensVerdicts[l.agentType] = { patch_id: patchId, review: ran[i] } })
+  todo.forEach((l, i) => { lensVerdicts[l.agentType] = { patch_id: patchId, review: ran[i], round } })
   const reviews = [...reused.filter(Boolean), ...ran]
   lastFindings = reviews.flatMap((r) => r.findings)
   if (reviews.every((r) => r.verdict === 'PASS')) { passed = true; break }
@@ -605,7 +611,7 @@ if (!passed) {
     `Escalate build-program item ${ID} per ${RUNBOOK} §8: ${where}.
 1. gh pr edit ${plan.pr_number} --title "[escalated:claude] ${ID} <keep the current slug>" (keep it draft). If gh pr edit (and the gh api fallback, if you try it) is refused by the permission system, do not retry another way: write the line "retitle: L0 → <the exact title you would have set>" in your result, and L0 retitles from the main session.
 2. gh pr comment ${plan.pr_number} with heading "escalation: owner", listing these open findings verbatim:
-${lastFindings.join('\n')}
+${lastFindings.join('\n')}${reuseLine()}
 Change nothing else.
 ${STYLE}`,
     { label: `escalate ${ID}`, phase: 'Review', model: 'opus', effort: 'low' },
@@ -620,7 +626,7 @@ return await agent(
 1. Merge origin/main into the worktree only if the PR has a real code conflict or code dependency (contracts.md §d step 4). Never edit the count slots or the docs/reviews/README.md table. Regenerate docs/INDEX.md and docs/_link_graph.json before the final push (python3 scripts/generate_docs_index.py && python3 scripts/docs_lint.py --link-graph; SLOT-RULE-2a) and resolve any index conflict by regenerating; on any other conflict stop and report.
 2. The Haiku runner's final test output is below; judge it (a report is a lead, not a finding: re-run any single command whose output looks wrong, under the flock). Re-run the scope command yourself and paste it with its output: \`${scopeCmd()}\`. If it prints backend=true, fails, or does not print exactly the four lines docs_only, backend, frontend, mods, the Haiku evidence must hold the focused run (the diff's test files plus the acceptance commands, pytest pass summary) marked FULL-SUITE-CI, and the CI Backend Tests gate below must pass after the push; if the focused run is missing, return FAILED, keep draft and retitle it "[blocked:claude] ${ID} <keep the current slug>" (${RUNBOOK} §8). Run the §6 steps that are not test runs (greps, scope checks, docs lint) yourself and keep every command with its output; run plan \`git diff origin/main -- <paths>\` scope checks three-dot plus \`git diff HEAD\`, as the test runner does.\nHaiku test output:\n${testEvidence()}\nImplementer report:\n${impl && impl.report}\n   Paste the measured collected line and its delta into the PR body; list each test the report marks NOT RUN under a "Not run" heading in the PR body, each with its reason; never write the count slots (SLOT-RULE-2). If anything fails, stop: keep draft, comment the output on the PR, retitle it "[blocked:claude] ${ID} <keep the current slug>" (${RUNBOOK} §8), and return FAILED.
 3. ${spec.architectural ? `Architectural item: run the Codex adversarial review (§10.2 codex-companion adversarial-review) from the worktree, or the substitute an owner row names when Codex is unavailable (CODEX-UNAVAIL: a separate Opus adversarial reviewer given the same §10.2 adversarial-review prompt, not one written on the spot; spawn it with the Agent tool and disclose it in the PR body). A BLOCKER means: keep draft, comment it, retitle it "[blocked:claude] ${ID} <keep the current slug>", return BLOCKED.` : 'Not architectural: no Codex review.'}
-4. Push. Write the PR body with every §6 table section (gates quoted: ${(plan.gates_quoted || []).join(' | ') || 'none'}; skipped tasks: ${(plan.skipped_tasks || []).join(', ') || 'none'}; start count: ${plan.start_count || 'see Task 0'}; implementer claude sonnet; reviewer claude opus, final verdict PASS). Put a line \`Evidence head: <sha>\` on its own line, where <sha> is the output of \`git rev-parse HEAD\` in the worktree at the final push, so the pasted test counts can be checked against CI for that head (AGENTIC-EVAL-EVIDENCE); if you push again, re-stamp it. Use gh pr edit ${plan.pr_number} --body-file.
+4. Push. Write the PR body with every §6 table section (gates quoted: ${(plan.gates_quoted || []).join(' | ') || 'none'}; skipped tasks: ${(plan.skipped_tasks || []).join(', ') || 'none'}; start count: ${plan.start_count || 'see Task 0'}; implementer claude sonnet; reviewer claude opus, final verdict PASS). Put a line \`Evidence head: <sha>\` on its own line, where <sha> is the output of \`git rev-parse HEAD\` in the worktree at the final push, so the pasted test counts can be checked against CI for that head (AGENTIC-EVAL-EVIDENCE); if you push again, re-stamp it. Use gh pr edit ${plan.pr_number} --body-file.${reuseLine()}
 4a. Correction trailer (AGENTIC-EVAL-SCORECARD, owner 2026-11-12): any fix commit YOU make after the implementer reported must end its message with one line \`Asclexis-Correction: <class>\` (one short token, e.g. path-assumption, stale-generated-index, duplicate-inflight-request), above the Co-Authored-By line. Commits the implementer made never carry it.
 4b. ${ciBackendRule(plan.pr_number)}
 5. Retitle to "<type>(<scope>): <summary> (${ID})" to release the slot. If gh pr edit (and the gh api fallback, if you try it) is refused by the permission system, do not retry another way: write the line "retitle: L0 → <the exact title you would have set>" in your result, and L0 retitles from the main session. Say the same for any other retitle above that is refused. Run gh pr ready ${plan.pr_number} only if the CI Backend Tests gate (4b) passed or did not apply, no merge-only gate is unanswered and the item is not a parked draft (contracts.md §b rule 2). Re-read the row's owner gates against owner-decisions yourself first; an empty gates list from Task 0 is not evidence that none apply.
