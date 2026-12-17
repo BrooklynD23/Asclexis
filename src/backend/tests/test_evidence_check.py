@@ -1,4 +1,4 @@
-"""HC-EVH-001..013: PR-body evidence claims versus CI (AGENTIC-EVAL-EVIDENCE, recording only; AGU-PR-TPL).
+"""HC-EVH-001..014: PR-body evidence claims versus CI (AGENTIC-EVAL-EVIDENCE, recording only; AGU-PR-TPL).
 
 scripts/evidence_check.py is pure (text in, dicts out); it is loaded by path. The scorecard wiring is driven by
 fake gh runners replaying synthetic JSON. Bodies and logs under tests/fixtures/evidence_check/ are synthetic.
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -312,3 +313,52 @@ def test_hc_evh_011_placeholder_answers_are_no_claim():
             got = ev.check_bundle_claim(_body(answer, answer), uploaded)
             assert got == {"status": "no-claim", "findings": []}, (answer, uploaded, got)
         assert ev.parse_bundle_section(_body(answer, answer)) == {"artifacts": [], "paths": []}, answer
+
+
+TEMPLATE = REPO_ROOT / ".github" / "pull_request_template.md"
+TEMPLATE_HEADINGS = [
+    "Row id",
+    "What changed",
+    "Test-first evidence",
+    "Real summary lines and collected-count delta",
+    "New checks: planted violation and baseline",
+    "Baseline delta",
+    "Evidence bundle",
+    "Ask-first files touched",
+    "Checks skipped and why",
+]
+
+
+def test_hc_evh_012_pr_template_has_every_section_and_unfilled_is_no_claim():
+    text = TEMPLATE.read_text(encoding="utf-8")
+    headings = [ln[3:].strip() for ln in text.splitlines() if ln.startswith("## ")]
+    assert headings == TEMPLATE_HEADINGS                                 # all sections, in this order
+    # the template as shipped claims nothing, whatever CI uploaded
+    assert ev.parse_bundle_section(text) == {"artifacts": [], "paths": []}
+    for uploaded in (None, [], [{"id": 1, "name": "x"}]):
+        assert ev.check_bundle_claim(text, uploaded) == {"status": "no-claim", "findings": []}
+    # the optional stamp line is there and unfilled does not stamp; a filled one does
+    assert "Evidence head:" in text and ev.stamped_head(text) is None
+    assert ev.stamped_head(text.replace("Evidence head: <", "Evidence head: abc1234def <")) == "abc1234def"
+
+
+def test_hc_evh_013_pr_template_field_names_are_what_the_parser_reads():
+    text = TEMPLATE.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    art = [i for i, ln in enumerate(lines) if ln.lstrip("-* ").startswith("CI artifact:")]
+    pth = [i for i, ln in enumerate(lines) if ln.lstrip("-* ").startswith("Committed path:")]
+    assert len(art) == 1 and len(pth) == 1
+    lines[art[0]] = f"- CI artifact: {RUN_URL}42"
+    lines[pth[0]] = "- Committed path: docs/evidence/AGU-X/"
+    filled = "\n".join(lines)
+    assert ev.parse_bundle_section(filled) == {"artifacts": [42], "paths": ["docs/evidence/AGU-X/"]}
+    assert ev.check_bundle_claim(filled, [{"id": 41, "name": "x"}])["status"] == "missing-artifact"
+    assert ev.check_bundle_claim(filled, [{"id": 42, "name": "x"}])["status"] == "match"
+
+
+def test_hc_evh_014_pr_template_names_no_md_path():
+    # change_scope trap: a tracked file under .github/ that names a docs path as a literal substring makes every
+    # PR touching that path non-skippable. The template names the evidence folder only.
+    text = TEMPLATE.read_text(encoding="utf-8")
+    assert not re.search(r"\.md\b", text, re.I), re.findall(r"\S*\.md\b", text, re.I)
+    assert "docs/evidence/<ROW-ID>/" in text
