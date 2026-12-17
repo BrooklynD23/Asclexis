@@ -52,10 +52,15 @@ export const FLOW_SPECS = [
 // Every refused variable has its own reason, which the refusal prints (plan rule 3: say why a thing is banned).
 const WHY_WHERE =
   'it could aim the backend or the specs at real data or at someone else\'s servers; this command sets the backend data folder to a fresh temp folder and starts its own local servers';
-const WHY_PROTECTION = 'it could switch off a protection the bundle is meant to show, so a bundle could pass with it off';
+const WHY_PROTECTION =
+  'it could switch off or weaken a protection (or a limit a spec asserts) that the bundle is meant to show, so a bundle could pass with it off';
 const REFUSED_GROUPS = [
   [['APP_MODE', 'SQLITE_DATABASE_PATH', 'DATABASE_TYPE', 'HC_E2E_REAL_PDF', 'HC_E2E_PROFILE_NAME', 'HC_E2E_PROVIDED_SERVERS', 'HC_E2E_BASE_URL'], WHY_WHERE],
   [['VITE_API_URL'], 'e2e/support/auth.ts sends every spec API call (profile create, reset, backup, restore) to it, so the specs would talk to that server'],
+  [
+    ['VITE_DEV_API_ORIGIN'],
+    'vite.config.ts makes it the dev proxy target ahead of VITE_API_URL, so the browser\'s login, profile and upload calls would go to that server, on a port the port check never probes',
+  ],
   [['PLAYWRIGHT_ASSISTANT_CATEGORY_PROOF'], 'it drops the backend webServer and the global setup, so the run would not start the backend this command prepares'],
   [['EXTERNAL_API_PROVIDER', 'EXTERNAL_API_KEY', 'EXTERNAL_API_REDACTION_BREAK_GLASS'], 'the run is local-first: no external runner may sit behind the backend'],
   [['HC_EVB_TEST_GATE_ROOT'], 'it is the test hook that redirects the patient-data gates; it is never inherited into a real run'],
@@ -73,6 +78,14 @@ const REFUSED_GROUPS = [
       'TRUSTED_PROXY_ENABLED',
       'TRUSTED_PROXY_CIDRS',
       'VERIFICATION_ENABLED',
+      'FORWARDED_ALLOW_IPS',
+      'MIN_FAITHFULNESS_SCORE',
+      'MIN_ENTAILMENT_CONFIDENCE',
+      'FAIL_ON_CONTRADICTION',
+      'MIN_SUPPORTING_SOURCES',
+      'AUTO_LOCK_TIMEOUT_MINUTES',
+      'RECOVERY_RATE_LIMIT_MAX_ATTEMPTS',
+      'RECOVERY_RATE_LIMIT_WINDOW_SECONDS',
     ],
     WHY_PROTECTION,
   ],
@@ -285,8 +298,10 @@ export async function runFlow({
   for (const key of Object.keys(env)) {
     if (env[key] === undefined) continue;
     const upper = key.toUpperCase();
-    if (REFUSED_ENV.includes(upper)) inherited.push([upper, REFUSED_ENV_WHY[upper]]);
-    else if (REFUSED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))) inherited.push([key, REFUSED_ENV_WHY.UVICORN_]);
+    const prefix = REFUSED_ENV_PREFIXES.find((p) => upper.startsWith(p));
+    // printed as spelled, so the user can `unset` it; its own reason, never another variable's
+    if (REFUSED_ENV.includes(upper)) inherited.push([key, REFUSED_ENV_WHY[upper]]);
+    else if (prefix) inherited.push([key, REFUSED_ENV_WHY[prefix]]);
   }
   if (inherited.length) {
     return refuse(
