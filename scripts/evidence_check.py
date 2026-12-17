@@ -241,44 +241,66 @@ def evidence_cell(summary, stale, head_source):
 # --- Evidence bundle section (AGU-PR-TPL): a body that claims a CI artifact the CI run did not upload ---
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 BUNDLE_HEADING_RE = re.compile(r"^#{1,6}\s+Evidence bundle\s*$", re.I)
-BUNDLE_ARTIFACT_RE = re.compile(r"^\s*(?:[-*]\s*)?CI artifact:(.*)$", re.I)
-BUNDLE_PATH_RE = re.compile(r"^\s*(?:[-*]\s*)?Committed path:(.*)$", re.I)
+BUNDLE_ARTIFACT_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|__)?CI artifact(?:\*\*|__)?:(?:\*\*|__)?(.*)$", re.I)
+BUNDLE_PATH_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|__)?Committed path(?:\*\*|__)?:(?:\*\*|__)?(.*)$", re.I)
 ARTIFACT_URL_RE = re.compile(r"https?://github\.com/[^\s/)]+/[^\s/)]+/actions/runs/\d+/artifacts/(\d+)")
+API_ARTIFACT_URL_RE = re.compile(r"https?://api\.github\.com/repos/[^\s/)]+/[^\s/)]+/actions/artifacts/(\d+)(?:/[^\s)>]*)?")
 MD_LINK_RE = re.compile(r"\[[^\]]*\]\((\S*?)\)")
-TEMPLATE_RE = re.compile(r"<[^<>]+>")
-NONE_ANSWERS = {"", "none", "n/a", "na", "-"}
+TEMPLATE_RE = re.compile(r"<(?!https?://)[^<>]+>")  # <https://...> is an autolink, not template text
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
+HEADING_RE = re.compile(r"^ {0,3}#{1,6}\s")
+NONE_ANSWERS = {"", "none", "no", "n/a", "na", "-"}
+NAME_RE = re.compile(r"^(?=.*\w)[\w.-]+$")
+COMMENT_SPLIT_RE = re.compile(r"\s*[\u2014\u2013]\s*|\s+-{1,2}\s+")  # a dash comment: "name - uploaded by CI"
 
 
 def _bundle_values(text, field_re):
-    """Field values inside the Evidence bundle section; placeholder answers are dropped."""
-    out, inside = [], False
+    """Field values inside the Evidence bundle section; template text is dropped. Fenced lines are not read."""
+    out, inside, fence = [], False, None
     for line in COMMENT_RE.sub("", strip_ansi(text)).splitlines():
-        if line.lstrip().startswith("#"):
+        f = FENCE_RE.match(line)
+        if f:
+            fence = None if fence == f.group(1) else (fence or f.group(1))
+            continue
+        if fence:
+            continue
+        if HEADING_RE.match(line):
             inside = bool(BUNDLE_HEADING_RE.match(line.strip()))
             continue
         m = field_re.match(line) if inside else None
-        if not m:
-            continue
-        value = m.group(1).strip()
-        if TEMPLATE_RE.search(value) or value.strip("` ").lower() in NONE_ANSWERS:
-            continue
-        out.append(value)
+        if m and not TEMPLATE_RE.search(m.group(1)):
+            out.append(m.group(1).strip())
     return out
+
+
+def _words(value):
+    """Tokens of a field value with markup, a trailing (...) note and a dash comment removed.
+
+    A value whose first token is a none-answer ("none (docs-only)", "**none**", "No bundle") has no tokens.
+    """
+    value = re.sub(r"\*\*|(?<!\w)__|__(?!\w)", "", value)
+    value = MD_LINK_RE.sub(r" \1 ", value)
+    value = COMMENT_SPLIT_RE.split(re.sub(r"\([^)]*\)", " ", value))[0]
+    words = [w for w in (x.strip("`.;:") for x in re.split(r"[\s,]+", value)) if w]
+    return [] if not words or words[0].lower() in NONE_ANSWERS else words
 
 
 def parse_bundle_section(body):
     """{"artifacts": [...], "paths": [...]} from the PR body's "Evidence bundle" section.
 
     Fields (one per line, in the section only): `CI artifact:` and `Committed path:`. An artifact is an int (the id
-    in an `.../actions/runs/<run>/artifacts/<id>` link) or a str (a name). A placeholder answer is no claim.
+    in an `.../actions/runs/<run>/artifacts/<id>` or `api.github.com/.../actions/artifacts/<id>` link) or a str (a
+    plain name). A none-answer or template text is no claim; other words (notes, odd URLs) are never claimed.
     """
     artifacts, paths = [], []
     for value in _bundle_values(body, BUNDLE_ARTIFACT_RE):
-        artifacts += [int(i) for i in ARTIFACT_URL_RE.findall(value)]
-        rest = ARTIFACT_URL_RE.sub(" ", MD_LINK_RE.sub(r" \1 ", value))
-        artifacts += [t for t in (x.strip("`.;") for x in re.split(r"[\s,]+", rest)) if t and t.lower() not in NONE_ANSWERS]
+        words = _words(value)
+        text = " ".join(words)
+        artifacts += [int(i) for i in ARTIFACT_URL_RE.findall(text) + API_ARTIFACT_URL_RE.findall(text)]
+        rest = API_ARTIFACT_URL_RE.sub(" ", ARTIFACT_URL_RE.sub(" ", text))
+        artifacts += [t for t in (x.strip("`.;<>") for x in rest.split()) if NAME_RE.match(t) and t.lower() not in NONE_ANSWERS]
     for value in _bundle_values(body, BUNDLE_PATH_RE):
-        paths += [t for t in (x.strip("`") for x in re.split(r"[\s,]+", value)) if t]
+        paths += _words(value)
     return {"artifacts": artifacts, "paths": paths}
 
 

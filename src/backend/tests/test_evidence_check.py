@@ -1,4 +1,4 @@
-"""HC-EVH-001..014: PR-body evidence claims versus CI (AGENTIC-EVAL-EVIDENCE, recording only; AGU-PR-TPL).
+"""HC-EVH-001..017: PR-body evidence claims versus CI (AGENTIC-EVAL-EVIDENCE, recording only; AGU-PR-TPL).
 
 scripts/evidence_check.py is pure (text in, dicts out); it is loaded by path. The scorecard wiring is driven by
 fake gh runners replaying synthetic JSON. Bodies and logs under tests/fixtures/evidence_check/ are synthetic.
@@ -297,6 +297,12 @@ def test_hc_evh_010_baseline_match_no_claim_and_no_ci_data():
     for body in (_body("verify-bundle"), _body(f"{RUN_URL}5"), _body(f"verify-bundle, {RUN_URL}6")):
         got = ev.check_bundle_claim(body, uploaded)
         assert got["status"] == "match" and got["findings"] == [], got
+    # a name followed by a comment is still that name, not one claimed artifact per word
+    for note in ("verify-bundle (uploaded by Frontend Tests)", "**verify-bundle** - uploaded by CI",
+                 "`verify-bundle` \u2014 from the backend job"):
+        got = ev.check_bundle_claim(_body(note), uploaded)
+        assert got == {"status": "match", "findings": []}, (note, got)
+    assert ev.parse_bundle_section(_body("verify-bundle (uploaded by Frontend Tests)"))["artifacts"] == ["verify-bundle"]
     assert ev.check_bundle_claim("no section at all", uploaded) == {"status": "no-claim", "findings": []}
     assert ev.check_bundle_claim("no section at all", None)["status"] == "no-claim"
     # no CI data is never a mismatch, but it still says what to do
@@ -313,6 +319,60 @@ def test_hc_evh_011_placeholder_answers_are_no_claim():
             got = ev.check_bundle_claim(_body(answer, answer), uploaded)
             assert got == {"status": "no-claim", "findings": []}, (answer, uploaded, got)
         assert ev.parse_bundle_section(_body(answer, answer)) == {"artifacts": [], "paths": []}, answer
+    # an honest "no bundle" with a note or markup is still no claim (never a missing artifact)
+    for answer in ("none (docs-only row)", "n/a (backend only)", "none \u2014 no frontend change", "**none**", "No bundle",
+                   "`none`", "__none__", "N/A - backend only", "none, see the PR body", "n/a: backend only"):
+        for uploaded in ([], [{"id": 1, "name": "x"}], None):
+            got = ev.check_bundle_claim(_body(answer, answer), uploaded)
+            assert got == {"status": "no-claim", "findings": []}, (answer, uploaded, got)
+        assert ev.parse_bundle_section(_body(answer, answer)) == {"artifacts": [], "paths": []}, answer
+
+
+def test_hc_evh_015_markdown_around_a_real_claim_is_still_a_claim():
+    uploaded = [{"id": 1, "name": "other"}]
+    for line in ("- **CI artifact:** ghost", "- **CI artifact**: ghost", "* __CI artifact:__ ghost", "**CI artifact:** ghost"):
+        body = "## Evidence bundle\n" + line + "\n"
+        assert ev.parse_bundle_section(body)["artifacts"] == ["ghost"], line
+        assert ev.check_bundle_claim(body, uploaded)["status"] == "missing-artifact", line
+    # an autolink is a link, not template text
+    auto = _body(f"<{RUN_URL}5>")
+    assert ev.parse_bundle_section(auto)["artifacts"] == [5]
+    assert ev.check_bundle_claim(auto, uploaded)["status"] == "missing-artifact"
+    assert ev.check_bundle_claim(auto, [{"id": 5, "name": "x"}])["status"] == "match"
+    # but <...> template text is still a placeholder
+    assert ev.parse_bundle_section(_body("<artifact name or link>")) == {"artifacts": [], "paths": []}
+
+
+def test_hc_evh_016_only_real_headings_end_the_section_and_fences_are_skipped():
+    # '#123' is not a heading: it does not end the section
+    body = "## Evidence bundle\nSee #123 for context\n- CI artifact: ghost\n"
+    assert ev.parse_bundle_section(body)["artifacts"] == ["ghost"]
+    # a fenced comment line starting with '#' does not end the section either
+    body = "## Evidence bundle\n```\n# a comment\n```\n- CI artifact: ghost\n"
+    assert ev.parse_bundle_section(body)["artifacts"] == ["ghost"]
+    # a fenced example of the section is not the real section
+    fenced = "## What changed\n```\n## Evidence bundle\n- CI artifact: ghost\n```\n"
+    assert ev.parse_bundle_section(fenced) == {"artifacts": [], "paths": []}
+    assert ev.check_bundle_claim(fenced, [])["status"] == "no-claim"
+    # a field line inside a fence in the real section is not a claim; one after the fence is
+    body = "## Evidence bundle\n~~~\n- CI artifact: example\n~~~\n- CI artifact: real\n"
+    assert ev.parse_bundle_section(body)["artifacts"] == ["real"]
+    # a real heading still ends the section
+    assert ev.parse_bundle_section("## Evidence bundle\n## Next\n- CI artifact: x\n")["artifacts"] == []
+
+
+def test_hc_evh_017_api_artifact_url_gives_the_id_and_free_text_is_never_a_name():
+    api = "https://api.github.com/repos/o/r/actions/artifacts/"
+    uploaded = [{"id": 5, "name": "verify-bundle"}]
+    for url in (f"{api}5", f"{api}5/zip", f"[bundle]({api}5/zip)", f"<{api}5>"):
+        got = ev.parse_bundle_section(_body(url))
+        assert got["artifacts"] == [5], (url, got)
+        assert ev.check_bundle_claim(_body(url), uploaded) == {"status": "match", "findings": []}, url
+    got = ev.check_bundle_claim(_body(f"{api}9/zip"), uploaded)
+    assert got["status"] == "missing-artifact" and "id 9" in got["findings"][0] and "/zip" not in got["findings"][0]
+    # only an artifact URL or a plain name can be claimed: other shapes are dropped, never reported as missing
+    assert ev.parse_bundle_section(_body("https://example.com/x/y"))["artifacts"] == []
+    assert ev.parse_bundle_section(_body("verify-bundle, https://example.com/x/y"))["artifacts"] == ["verify-bundle"]
 
 
 TEMPLATE = REPO_ROOT / ".github" / "pull_request_template.md"
