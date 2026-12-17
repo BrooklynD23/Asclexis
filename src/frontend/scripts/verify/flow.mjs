@@ -11,7 +11,8 @@
 // Refuses before Playwright runs (exit 2, nothing written) when:
 //   (a) the patient-data gate fails on this repository;
 //   (b) an inherited variable could point the backend or the specs at real data or at someone else's servers, turn
-//       on an external runner, or redirect a gate (REFUSED_ENV, checked case-insensitively because pydantic reads
+//       on an external runner, redirect a gate, echo SQL parameters into backend.log, or switch off audit, headers,
+//       encryption, redaction or token revocation (REFUSED_ENV, checked case-insensitively because pydantic reads
 //       settings names case-insensitively);
 //   (c) port 8000 or 3000 does not clearly refuse a connection (it accepts, times out or errors otherwise):
 //       playwright.config.ts would REUSE a server there, which could be a developer's real-data backend.
@@ -60,6 +61,16 @@ export const REFUSED_ENV = [
   'EXTERNAL_API_KEY',
   'EXTERNAL_API_REDACTION_BREAK_GLASS',
   'HC_EVB_TEST_GATE_ROOT', // the test hook that redirects the patient-data gates; never inherited into a real run
+  'SQL_ECHO', // core/config.py (S-1): echo prints every bound parameter (names, hashes, lab values) into backend.log
+  // Settings that switch off a protection the run is meant to show. A bundle must not pass with them off.
+  'AUDIT_LOG_ENABLED',
+  'SECURITY_HEADERS_ENABLED',
+  'DATABASE_ENCRYPTION_ENABLED',
+  'DATABASE_ENCRYPTION_REQUIRED',
+  'REDACTION_ENABLED',
+  'REDACTION_POLICY_LEVEL',
+  'JWT_REVOCATION_ENABLED',
+  'ALLOW_LEGACY_PLAINTEXT_DOCUMENTS',
 ];
 const SYNTHETIC_PROFILES = ['Playwright E2E Profile'];
 const SYNTHETIC_PDF = join(FRONTEND, 'e2e/fixtures/synthetic-lab.pdf');
