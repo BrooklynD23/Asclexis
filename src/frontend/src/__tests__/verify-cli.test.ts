@@ -31,7 +31,7 @@ type RunPlaywright = (call: PlaywrightCall) => Promise<{ status: number; output:
 interface FlowModule {
   parseArgs: (argv: string[]) => Parsed;
   sanitizeName: (file: string, title: string) => string;
-  isPortInUse: (port: number, host?: string) => Promise<boolean>;
+  isPortInUse: (port: number, host?: string, timeoutMs?: number, connectFn?: (opts: { port: number; host: string }) => unknown) => Promise<boolean>;
   runFlow: (opts: {
     argv: string[];
     env?: Record<string, string | undefined>;
@@ -326,9 +326,32 @@ describe('refusals before the run', () => {
 describe('port check and hooks', () => {
   it('HC-EVF-028: only a refused connection counts as a free port; any other error is "in use"', async () => {
     const flow = await load();
-    // a lookup error (the ".invalid" name never resolves) is not ECONNREFUSED. The timeout branch has no
-    // deterministic test: a sandbox answers TEST-NET addresses with a refusal, and a firewall drop cannot be staged.
+    // a lookup error (the ".invalid" name never resolves) is not ECONNREFUSED
     expect(await flow.isPortInUse(3000, 'host.invalid')).toBe(true);
+  });
+
+  it('HC-EVF-028b: a connection that times out counts as "in use" (injected stand-in socket, no real wait)', async () => {
+    const flow = await load();
+    // A firewall drop cannot be staged and a sandbox answers TEST-NET addresses with a refusal, so the connect
+    // function is injected: a socket that never connects and never errors. Its timeout callback is fired by hand.
+    const sock = {
+      ms: -1,
+      onTimeout: () => {},
+      destroyed: false,
+      setTimeout(ms: number, cb: () => void) {
+        this.ms = ms;
+        this.onTimeout = cb;
+      },
+      once() {},
+      destroy() {
+        this.destroyed = true;
+      },
+    };
+    const pending = flow.isPortInUse(3000, '127.0.0.1', 1000, () => sock);
+    expect(sock.ms, 'the helper must arm a real, positive timeout').toBeGreaterThan(0);
+    sock.onTimeout();
+    expect(await pending).toBe(true);
+    expect(sock.destroyed).toBe(true);
   });
 
   it('HC-EVF-029: the gate-root test hook is ignored outside a vitest worker, and a runFlow env that carries it is refused', async () => {
