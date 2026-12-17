@@ -12,8 +12,10 @@
 //   (a) the patient-data gate fails on this repository;
 //   (b) an inherited variable could point the backend or the specs at real data or at someone else's servers, turn
 //       on an external runner, redirect a gate, echo SQL parameters into backend.log, or switch off audit, headers,
-//       encryption, redaction or token revocation (REFUSED_ENV, checked case-insensitively because pydantic reads
-//       settings names case-insensitively);
+//       encryption, redaction, token revocation or verification (REFUSED_ENV, checked case-insensitively because
+//       pydantic reads settings names case-insensitively), or any UVICORN_* variable (REFUSED_ENV_PREFIXES: uvicorn
+//       reads them as options, and UVICORN_ENV_FILE loads a settings file from anywhere). Each refusal prints the
+//       reason for that variable;
 //   (c) port 8000 or 3000 does not clearly refuse a connection (it accepts, times out or errors otherwise):
 //       playwright.config.ts would REUSE a server there, which could be a developer's real-data backend.
 //
@@ -47,31 +49,47 @@ export const FLOW_SPECS = [
   'e2e/session-lock-now.spec.ts',
   'e2e/recovery-code.spec.ts',
 ];
-export const REFUSED_ENV = [
-  'APP_MODE',
-  'SQLITE_DATABASE_PATH',
-  'DATABASE_TYPE',
-  'HC_E2E_REAL_PDF',
-  'HC_E2E_PROFILE_NAME',
-  'HC_E2E_PROVIDED_SERVERS',
-  'HC_E2E_BASE_URL',
-  'VITE_API_URL', // e2e/support/auth.ts sends every spec API call (profile create, reset, backup, restore) to it
-  'PLAYWRIGHT_ASSISTANT_CATEGORY_PROOF', // drops the backend webServer and the global setup
-  'EXTERNAL_API_PROVIDER', // the run is local-first: no external runner behind the backend
-  'EXTERNAL_API_KEY',
-  'EXTERNAL_API_REDACTION_BREAK_GLASS',
-  'HC_EVB_TEST_GATE_ROOT', // the test hook that redirects the patient-data gates; never inherited into a real run
-  'SQL_ECHO', // core/config.py (S-1): echo prints every bound parameter (names, hashes, lab values) into backend.log
-  // Settings that switch off a protection the run is meant to show. A bundle must not pass with them off.
-  'AUDIT_LOG_ENABLED',
-  'SECURITY_HEADERS_ENABLED',
-  'DATABASE_ENCRYPTION_ENABLED',
-  'DATABASE_ENCRYPTION_REQUIRED',
-  'REDACTION_ENABLED',
-  'REDACTION_POLICY_LEVEL',
-  'JWT_REVOCATION_ENABLED',
-  'ALLOW_LEGACY_PLAINTEXT_DOCUMENTS',
+// Every refused variable has its own reason, which the refusal prints (plan rule 3: say why a thing is banned).
+const WHY_WHERE =
+  'it could aim the backend or the specs at real data or at someone else\'s servers; this command sets the backend data folder to a fresh temp folder and starts its own local servers';
+const WHY_PROTECTION = 'it could switch off a protection the bundle is meant to show, so a bundle could pass with it off';
+const REFUSED_GROUPS = [
+  [['APP_MODE', 'SQLITE_DATABASE_PATH', 'DATABASE_TYPE', 'HC_E2E_REAL_PDF', 'HC_E2E_PROFILE_NAME', 'HC_E2E_PROVIDED_SERVERS', 'HC_E2E_BASE_URL'], WHY_WHERE],
+  [['VITE_API_URL'], 'e2e/support/auth.ts sends every spec API call (profile create, reset, backup, restore) to it, so the specs would talk to that server'],
+  [['PLAYWRIGHT_ASSISTANT_CATEGORY_PROOF'], 'it drops the backend webServer and the global setup, so the run would not start the backend this command prepares'],
+  [['EXTERNAL_API_PROVIDER', 'EXTERNAL_API_KEY', 'EXTERNAL_API_REDACTION_BREAK_GLASS'], 'the run is local-first: no external runner may sit behind the backend'],
+  [['HC_EVB_TEST_GATE_ROOT'], 'it is the test hook that redirects the patient-data gates; it is never inherited into a real run'],
+  [['SQL_ECHO'], 'echo prints every bound parameter of every SQL statement (names, hashes, lab values) into the backend output, which becomes the committed backend.log'],
+  [
+    [
+      'AUDIT_LOG_ENABLED',
+      'SECURITY_HEADERS_ENABLED',
+      'DATABASE_ENCRYPTION_ENABLED',
+      'DATABASE_ENCRYPTION_REQUIRED',
+      'REDACTION_ENABLED',
+      'REDACTION_POLICY_LEVEL',
+      'JWT_REVOCATION_ENABLED',
+      'ALLOW_LEGACY_PLAINTEXT_DOCUMENTS',
+      'TRUSTED_PROXY_ENABLED',
+      'TRUSTED_PROXY_CIDRS',
+      'VERIFICATION_ENABLED',
+    ],
+    WHY_PROTECTION,
+  ],
 ];
+// Known pass-through, on purpose: API_RATE_LIMIT_ENABLED and AUTH_RATE_LIMIT_ENABLED. e2e/support/start-backend.mjs
+// sets both to 'false' for the e2e backend itself (parallel specs trip the limiter) and no flow spec asserts a 429, so
+// refusing an inherited value would only suggest a protection the run never has.
+export const REFUSED_ENV = REFUSED_GROUPS.flatMap(([names]) => names);
+// uvicorn's CLI reads every UVICORN_<OPTION> variable as that option (auto_envvar_prefix="UVICORN"), and
+// start-backend.mjs hands process.env to it. UVICORN_ENV_FILE is --env-file: a settings file from anywhere that sets
+// every backend variable this command does not pin, which gets round the names above. The whole family is refused.
+export const REFUSED_ENV_PREFIXES = ['UVICORN_'];
+export const REFUSED_ENV_WHY = {
+  ...Object.fromEntries(REFUSED_GROUPS.flatMap(([names, why]) => names.map((name) => [name, why]))),
+  UVICORN_:
+    'uvicorn reads every UVICORN_* variable as a command line option, and UVICORN_ENV_FILE loads a settings file from outside the repository that would get round the other refusals',
+};
 const SYNTHETIC_PROFILES = ['Playwright E2E Profile'];
 const SYNTHETIC_PDF = join(FRONTEND, 'e2e/fixtures/synthetic-lab.pdf');
 const USAGE = 'usage: npm run verify:flow -- --row <ID> [--out <dir> | --commit]   (a relative --out is relative to the folder you ran npm in)';
@@ -263,11 +281,16 @@ export async function runFlow({
     );
   }
   // (b) inherited variables that could aim the run at real data or at someone else's servers
-  const inherited = REFUSED_ENV.filter((name) => Object.keys(env).some((key) => key.toUpperCase() === name && env[key] !== undefined));
+  const inherited = [];
+  for (const key of Object.keys(env)) {
+    if (env[key] === undefined) continue;
+    const upper = key.toUpperCase();
+    if (REFUSED_ENV.includes(upper)) inherited.push([upper, REFUSED_ENV_WHY[upper]]);
+    else if (REFUSED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))) inherited.push([key, REFUSED_ENV_WHY.UVICORN_]);
+  }
   if (inherited.length) {
     return refuse(
-      `refused, ${inherited.join(', ')} is set in the environment. This command sets the backend data folder to a ` +
-        'fresh temp folder itself and starts its own local servers; unset the variable and run again.'
+      `refused, set in the environment:\n${inherited.map(([name, why]) => `  ${name}: ${why}`).join('\n')}\nUnset them and run again.`
     );
   }
   // (c) a server already listening would be reused by playwright.config.ts (reuseExistingServer)
