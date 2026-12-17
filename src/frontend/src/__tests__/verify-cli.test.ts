@@ -43,6 +43,8 @@ interface FlowModule {
   DEFAULT_PORTS: number[];
   FLOW_SPECS: string[];
   REFUSED_ENV: string[];
+  REFUSED_ENV_WHY: Record<string, string>;
+  REFUSED_ENV_PREFIXES: string[];
   EVIDENCE_DIR: string;
 }
 
@@ -295,6 +297,10 @@ describe('refusals before the run', () => {
         'REDACTION_POLICY_LEVEL',
         'JWT_REVOCATION_ENABLED',
         'ALLOW_LEGACY_PLAINTEXT_DOCUMENTS',
+        // core/config.py: a proxy header trusted by mistake, and verification switched off
+        'TRUSTED_PROXY_ENABLED',
+        'TRUSTED_PROXY_CIDRS',
+        'VERIFICATION_ENABLED',
       ])
     );
     for (const name of flow.REFUSED_ENV) {
@@ -304,11 +310,53 @@ describe('refusals before the run', () => {
         const { code, err } = await run(['--row', 'X1', '--out', freshOut()], s, { env: { ...flowEnv(), [spelled]: 'x' } });
         expect(code, spelled).toBe(2);
         expect(err, spelled).toContain(name);
+        expect(err, spelled).toContain(flow.REFUSED_ENV_WHY[name]); // every name has its own reason, never none
         expect(s.calls, spelled).toHaveLength(0);
         expect(existsSync(freshOut()), spelled).toBe(false);
         expect(evfTemps(), spelled).toEqual(before);
       }
     }
+  });
+
+  it('HC-EVF-010b: (b) any inherited UVICORN_* variable is refused, whatever its letter case (UVICORN_ENV_FILE loads a settings file from anywhere)', async () => {
+    const flow = await load();
+    expect(flow.REFUSED_ENV_PREFIXES).toEqual(['UVICORN_']);
+    // uvicorn's CLI reads UVICORN_<OPTION> as that option, so UVICORN_ENV_FILE is --env-file: the file sets every backend
+    // setting the other refusals cover, and any this command does not pin, from outside the repository
+    for (const spelled of ['UVICORN_ENV_FILE', 'uvicorn_app_dir', 'Uvicorn_Log_Config', 'UVICORN_PORT']) {
+      const s = stub();
+      const before = evfTemps();
+      const { code, err } = await run(['--row', 'X1', '--out', freshOut()], s, { env: { ...flowEnv(), [spelled]: '/somewhere/else' } });
+      expect(code, spelled).toBe(2);
+      expect(err, spelled).toContain(spelled);
+      expect(err, spelled).toContain(flow.REFUSED_ENV_WHY.UVICORN_);
+      expect(s.calls, spelled).toHaveLength(0);
+      expect(existsSync(freshOut()), spelled).toBe(false);
+      expect(evfTemps(), spelled).toEqual(before);
+    }
+    // not a UVICORN_ name: an unrelated variable is not refused
+    const s = stub();
+    const { code } = await run(['--row', 'X1', '--out', freshOut()], s, { env: { ...flowEnv(), NOT_UVICORN_ENV_FILE: 'x' } });
+    expect(code).toBe(0);
+  });
+
+  it('HC-EVF-010c: (b) a refusal states the reason for that variable, not one reason for all of them', async () => {
+    const flow = await load();
+    const why = (name: string) => flow.REFUSED_ENV_WHY[name];
+    // SQL_ECHO is refused for backend.log, not for the data folder or the servers
+    expect(why('SQL_ECHO')).toMatch(/bound parameter/);
+    expect(why('SQL_ECHO')).toMatch(/backend\.log/);
+    expect(why('AUDIT_LOG_ENABLED')).toMatch(/protection/);
+    expect(why('SQL_ECHO')).not.toBe(why('APP_MODE'));
+    expect(why('AUDIT_LOG_ENABLED')).not.toBe(why('APP_MODE'));
+    expect(why('SQL_ECHO')).not.toBe(why('AUDIT_LOG_ENABLED'));
+    for (const name of flow.REFUSED_ENV) expect(why(name), name).toMatch(/\S{4,}/);
+    const s = stub();
+    const { code, err } = await run(['--row', 'X1', '--out', freshOut()], s, { env: { ...flowEnv(), SQL_ECHO: 'true' } });
+    expect(code).toBe(2);
+    expect(err).toContain(`SQL_ECHO: ${why('SQL_ECHO')}`);
+    expect(err).not.toContain('its own local servers'); // the old one-size reason, wrong for this variable
+    expect(err).not.toContain(why('APP_MODE'));
   });
 
   it('HC-EVF-011: (c) a port that accepts a connection is refused; the helper sees a bound port and a free one', async () => {
