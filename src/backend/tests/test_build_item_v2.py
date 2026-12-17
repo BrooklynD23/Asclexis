@@ -526,7 +526,7 @@ def test_hc_biv2_027_the_test_runner_returns_the_patch_id_from_git_patch_id_stab
     assert "git diff origin/main...HEAD | git patch-id --stable" in prompt
     assert "patch_id" in prompt
     schema = re.search(r"^const TEST_SCHEMA = \{.*?^\}", SRC, re.S | re.M).group(0)
-    assert "patch_id: { type: 'string' }" in schema
+    assert re.search(r"patch_id: \{ type: 'string'", schema)
     required = re.search(r"required: \[([^\]]*)\]", schema).group(1)
     assert "patch_id" not in required, "a runner that cannot compute it must still return; blank fails closed"
 
@@ -589,7 +589,7 @@ def test_hc_biv2_033_when_to_use_documents_pack_and_resume() -> None:
     m = re.search(r"whenToUse: '((?:\\.|[^'\\])*)'", SRC)
     assert m
     text = m.group(1)
-    assert "pack" in text and "resume:" in text and "head_sha" in text and "ruling" in text
+    assert "pack" in text and "resume?:" in text and "head_sha" in text and "ruling" in text
     assert "patch id" in text.lower()
     for kept in ("resume_pr", "fast"):
         assert kept in text

@@ -1,7 +1,7 @@
 export const meta = {
   name: 'build-item',
   description: 'Run one build-program queue item: explore, Task 0 + claim, implement test-first (sonnet), haiku test run, review (max 3), verify + PR',
-  whenToUse: 'L0 runs one queue item from docs/plans/2026-10-15-build-program/queue.md; args {id: "E-1", resume_pr?: 157, resume?: {worktree, head_sha, ruling}, fast?: true, pack?: {...}}. resume_pr resumes the item\'s own [blocked:claude] / [escalated:claude] draft instead of claiming anew. fast skips Explore (Task 0 reads the row; owner SPEEDUP-1-3 #3). pack is a ticket pack shaped like the Explore result (found, repo_root, kind, runtime, files, spec_paths, acceptance_commands, architectural, security_sensitive; optional ask_first, contracts, gates, est_h, notes): it replaces Explore and the row-reading half of Task 0, the refusals and the no-slot check run on it before any claim, and Task 0 runs on Haiku (xhigh) unless the pack is ask-first or safety (ask_first set, security_sensitive, architectural, or a file on the safety list), which keeps the Opus Task 0 (ORCH-BUILD-ITEM-V2). resume (needs resume_pr) continues after an L0 ruling: worktree is the item\'s hc-<id> worktree, head_sha is the 7 to 40 hex HEAD L0 expects, ruling is L0\'s text (up to 2000 characters, put in the builder brief); Explore and the full Task 0 do not rerun, one short Opus check confirms the PR identity, the PR branch, a clean worktree and HEAD, and any mismatch stops through block() without resetting anything. Start each item as its own top-level Workflow; queue rule 1 caps slot holders at 12.',
+  whenToUse: 'L0 runs one queue item from docs/plans/2026-10-15-build-program/queue.md; args {id: "E-1", resume_pr?: 157, resume?: {worktree, head_sha, ruling}, fast?: true, pack?: {...}}. resume_pr resumes the item\'s own [blocked:claude] / [escalated:claude] draft instead of claiming anew. fast skips Explore (Task 0 reads the row; owner SPEEDUP-1-3 #3). pack is a ticket pack shaped like the Explore result (found, repo_root, kind, runtime, files, spec_paths, acceptance_commands, architectural, security_sensitive; optional ask_first, contracts, gates, est_h, notes): it replaces Explore and the row-reading half of Task 0, the refusals and the no-slot check run on it before any claim, and Task 0 runs on Haiku (xhigh) unless the pack is ask-first or safety (ask_first set, security_sensitive, architectural, or a file on the safety list), which keeps the Opus Task 0 (ORCH-BUILD-ITEM-V2). resume (needs resume_pr) continues after an L0 ruling: worktree is the item\'s hc-<id> worktree, head_sha is the 7 to 40 hex HEAD L0 expects, ruling is L0\'s text (up to 2000 characters, put in the builder brief); Explore and the full Task 0 do not rerun, one short Opus check confirms the PR identity, the PR branch, a clean worktree and HEAD, and any mismatch stops through block() without resetting anything. Review lenses run in parallel; the Haiku test runner returns the git patch id of the diff, and a lens that already passed the same patch id is skipped and its verdict reused (a blank patch id never skips a lens). Start each item as its own top-level Workflow; queue rule 1 caps slot holders at 12.',
   phases: [
     { title: 'Explore', detail: 'haiku (xhigh) reads the queue row, lane doc, plan', model: 'haiku', effort: 'xhigh' },
     { title: 'Plan check', detail: 'opus runs Task 0 and claims the item on GitHub', model: 'opus' },
@@ -167,6 +167,21 @@ function resumeMismatch(chk, resume, resumePr) {
   return ''
 }
 
+// A patch id as `git patch-id --stable` prints it (lower-case hex), or '' for anything else, so a blank or odd value never matches.
+function cleanPatchId(x) {
+  const s = typeof x === 'string' ? x.trim() : ''
+  return /^[0-9a-f]{40,64}$/.test(s) ? s : ''
+}
+
+// The earlier review of a lens ({patch_id, review}) when it can be reused for patchId: same non-blank patch id and a PASS. Else null (fail closed).
+// A REVISE is never reused: the implementer may have answered the finding without changing the patch, and the reviewer must see that answer.
+function reusableVerdict(prior, patchId) {
+  const now = cleanPatchId(patchId)
+  if (!now || !prior || cleanPatchId(prior.patch_id) !== now) return null
+  const r = prior.review
+  return r && r.verdict === 'PASS' ? r : null
+}
+
 const EXPLORE_SCHEMA = {
   type: 'object',
   properties: {
@@ -226,6 +241,7 @@ const TEST_SCHEMA = {
   properties: {
     all_passed: { type: 'boolean' },
     collected_line: { type: 'string' },
+    patch_id: { type: 'string', description: 'first field of `git diff origin/main...HEAD | git patch-id --stable`; empty when it could not be computed' },
     runs: { type: 'array', items: { type: 'object', properties: {
       command: { type: 'string' }, exit_code: { type: 'integer' }, output_tail: { type: 'string' },
     }, required: ['command', 'exit_code', 'output_tail'] } },
@@ -503,7 +519,8 @@ Run from ${plan.worktree}, every pytest through the ABSOLUTE pyslot path shown i
 3. ${fullSuiteStep(full, s)}
 4. These plan acceptance commands, skipping any that build, install or edit (npm build, pip install, writes) AND any that belong to these tasks, which were deliberately not built this run (gated): ${(plan.skipped_tasks || []).join(', ') || 'none'}. List each skipped command with the reason SKIPPED-GATED; it does not count against all_passed: ${spec.acceptance_commands.join(' ;; ') || 'none listed'}.
 5. python3 scripts/docs_lint.py (cwd worktree root).
-${mods ? '6. Mods changed: from the worktree root run `claude plugin validate .claude/mods/asclexis-rsi` and `claude plugin test .claude/mods/asclexis-rsi`.\n' : ''}Scope (scripts/change_scope.py, run by the scope runner for this round): exit ${scope ? scope.exit_code : 'none'}; ${s ? JSON.stringify(s) : 'unparseable, so every suite runs'}.
+${mods ? '6. Mods changed: from the worktree root run `claude plugin validate .claude/mods/asclexis-rsi` and `claude plugin test .claude/mods/asclexis-rsi`.\n' : ''}Patch id (ORCH-BUILD-ITEM-V2; the review stage skips a lens it already judged for the same patch): from the worktree root run \`git diff origin/main...HEAD | git patch-id --stable\` and return the first field of its output (40 hex characters) as patch_id. If it prints nothing or fails, return patch_id as an empty string; never guess or reuse an earlier one.
+Scope (scripts/change_scope.py, run by the scope runner for this round): exit ${scope ? scope.exit_code : 'none'}; ${s ? JSON.stringify(s) : 'unparseable, so every suite runs'}.
 Run every plan \`git diff [opts] origin/main -- <paths>\` check (including --stat and piped forms) as \`{ git diff [opts] origin/main...HEAD -- <paths>; git diff [opts] HEAD -- <paths>; }\`, any pipe after the braces, and keep that check's own pass rule: the two-dot form also shows changes merged to main after the branch point (#215 false PROTECTED-FILE stop, handoff 2026-10-20 §4).
 ${frontend
     ? 'Frontend vitest stalls under WSL on /mnt/c: there, record it as skipped with that reason, never retry. On any other path, run \`timeout 600 npx vitest run <the vitest files listed in step 1>\` from src/frontend, then \`timeout 600 npx tsc --noEmit\` from src/frontend, each under a 600 s cap. If a command hits the cap (exit 124), record it as SKIPPED-STALL with the elapsed time, never retry.'
@@ -552,15 +569,23 @@ ${STYLE}`
 phase('Review')
 let passed = false
 let lastFindings = []
+const lensVerdicts = {} // lens agentType -> { patch_id, review } from the latest run of that lens
 for (let round = 1; round <= MAX_ROUNDS; round++) {
   const lenses = [{ lens: 'spec + quality + recurring failures', agentType: 'code-reviewer' }]
   if (spec.security_sensitive) lenses.push({ lens: 'security: PHI leaks, redaction, auth, audit logging', agentType: 'security-reviewer' })
-  const reviews = (await parallel(lenses.map((l) => () => agent(reviewPrompt(round, l.lens), {
+  // ORCH-BUILD-ITEM-V2: a lens that already PASSED this patch id (from the test runner, same head) is skipped and its verdict reused.
+  const patchId = cleanPatchId(tests && tests.patch_id)
+  const reused = lenses.map((l) => reusableVerdict(lensVerdicts[l.agentType], patchId))
+  const todo = lenses.filter((l, i) => !reused[i])
+  if (todo.length < lenses.length) log(`${ID}: round ${round} reuses ${lenses.length - todo.length} lens verdict(s) for patch ${patchId}`)
+  const ran = (await parallel(todo.map((l) => () => agent(reviewPrompt(round, l.lens), {
     label: `review ${ID} r${round} ${l.agentType}`, phase: 'Review', model: 'opus', effort: 'high', agentType: 'general-purpose', schema: REVIEW_SCHEMA, // code-reviewer / security-reviewer types are not installed in every session (D-4 #138 stop, 2026-10-17); the lens text carries the role
   })))).filter(Boolean)
-  if (reviews.length !== lenses.length) {
+  if (ran.length !== todo.length) {
     return await block(`review round ${round}: a reviewer returned nothing; re-run review, do not treat as PASS`)
   }
+  todo.forEach((l, i) => { lensVerdicts[l.agentType] = { patch_id: patchId, review: ran[i] } })
+  const reviews = [...reused.filter(Boolean), ...ran]
   lastFindings = reviews.flatMap((r) => r.findings)
   if (reviews.every((r) => r.verdict === 'PASS')) { passed = true; break }
   log(`${ID}: round ${round} REVISE, ${lastFindings.length} findings`)
