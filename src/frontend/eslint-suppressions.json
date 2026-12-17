@@ -21,20 +21,10 @@
   },
   "src/pages/DocumentInbox.tsx": {
     "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "src/pages/ExplainAssistant.tsx": {
-    "no-restricted-syntax": {
       "count": 1
     }
   },
   "src/pages/ProfileSetup.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/pages/ResultsPage.tsx": {
     "no-restricted-syntax": {
       "count": 1
     }
