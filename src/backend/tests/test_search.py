@@ -6,6 +6,7 @@ import asyncio
 import importlib
 import sys
 import uuid
+from contextlib import contextmanager
 from datetime import date, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -18,10 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core.auth import Session
+from core.auth import get_profile_db_session
 from core.profile_database import ProfileDatabaseBase
-from core.time import utcnow
 from models import Chunk, Document, DocumentCategory, DocumentEntity, Observation
+from tests.support.routes import route_client
 
 PROFILE_ID = "search-profile"
 DOC_ID = str(uuid.uuid4())
@@ -335,6 +336,22 @@ async def test_HC_SRCH_010_fts5_failure_selects_like_fallback(profile_db, monkey
     like_spy.assert_awaited_once()
 
 
+@contextmanager
+def _search_client(profile_db, master_db=None):
+    """`route_client` for the search router with `profile_db` as the profile vault."""
+    import api.search as search_api
+
+    with route_client(
+        search_api.router, "/search", profile_id=PROFILE_ID, master_db=master_db
+    ) as client:
+
+        async def _override_profile_db():
+            return profile_db
+
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        yield client
+
+
 @pytest.mark.asyncio
 async def test_HC_SRCH_011_route_returns_results_and_writes_minimal_audit(
     profile_db, monkeypatch
@@ -347,28 +364,27 @@ async def test_HC_SRCH_011_route_returns_results_and_writes_minimal_audit(
     master_db = AsyncMock()
     audit_mock = AsyncMock(return_value=object())
     monkeypatch.setattr(search_api, "create_audit_log", audit_mock)
-    session = Session(
-        profile_id=PROFILE_ID,
-        profile_name="Search Profile",
-        expires_at=utcnow(),
-    )
 
-    response = await search_api.get_search_results(
-        session=session,
-        q="migraine",
-        provider=None,
-        date_from=None,
-        date_to=None,
-        category="visit_notes",
-        highlight_type="needs_verification",
-        limit=20,
-        profile_db=profile_db,
-        master_db=master_db,
-    )
+    with _search_client(profile_db, master_db) as client:
+        resp = client.get(
+            "/search/",
+            params={
+                "q": "migraine",
+                "category": "visit_notes",
+                "highlight_type": "needs_verification",
+                "limit": 20,
+            },
+        )
 
-    assert response.count == 1
-    assert response.results[0].type == "entity"
-    assert response.results[0].verified_status == "unverified"
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["count"] == 1
+    (hit,) = body["results"]
+    assert hit["type"] == "entity"
+    assert hit["verified_status"] == "unverified"
+    assert hit["doc_id"] == DOC_ID
+    assert hit["category"] == "visit_notes"
+    assert "migraine" in hit["title"].lower() + hit["snippet"].lower()
     audit_mock.assert_awaited_once()
     audit_kwargs = audit_mock.await_args.kwargs
     assert audit_kwargs["event_type"] == "search.view"
@@ -377,59 +393,62 @@ async def test_HC_SRCH_011_route_returns_results_and_writes_minimal_audit(
     master_db.commit.assert_awaited_once()
 
 
-def test_HC_SRCH_012_route_declares_query_and_limit_bounds():
+def test_HC_SRCH_012_route_declares_query_and_limit_bounds(monkeypatch):
+    """The q/limit bounds hold over HTTP: out-of-range is a 422 before search or audit runs,
+    and the edge values (200-char q, limit 1 and 100) are accepted and reach the search."""
     try:
-        from api.search import get_search_results
+        import api.search as search_api
     except ModuleNotFoundError:
         pytest.fail("api.search route is not implemented")
 
-    import inspect
+    search_mock = AsyncMock(return_value=[])
+    audit_mock = AsyncMock(return_value=object())
+    monkeypatch.setattr(search_api, "search_records", search_mock)
+    monkeypatch.setattr(search_api, "create_audit_log", audit_mock)
 
-    signature = inspect.signature(get_search_results)
-    query_default = signature.parameters["q"].default
-    limit_default = signature.parameters["limit"].default
-    constraints = {
-        type(item).__name__: item for item in query_default.metadata + limit_default.metadata
-    }
-    assert constraints["MinLen"].min_length == 1
-    assert constraints["MaxLen"].max_length == 200
-    assert constraints["Ge"].ge == 1
-    assert constraints["Le"].le <= 100
+    with _search_client(AsyncMock()) as client:
+        rejected = {
+            "empty q": ({"q": ""}, "q"),
+            "q over 200 chars": ({"q": "a" * 201}, "q"),
+            "limit 0": ({"q": "report", "limit": 0}, "limit"),
+            "limit 101": ({"q": "report", "limit": 101}, "limit"),
+        }
+        for label, (params, field) in rejected.items():
+            resp = client.get("/search/", params=params)
+            assert resp.status_code == 422, label
+            assert resp.json()["detail"][0]["loc"] == ["query", field], label
+        search_mock.assert_not_awaited()
+        audit_mock.assert_not_awaited()
+
+        for params in (
+            {"q": "a" * 200, "limit": 100},
+            {"q": "a", "limit": 1},
+        ):
+            resp = client.get("/search/", params=params)
+            assert resp.status_code == 200
+            assert resp.json() == {"results": [], "count": 0}
+            assert search_mock.await_args.args[2] == params["q"]
+            assert search_mock.await_args.kwargs["limit"] == params["limit"]
+        assert search_mock.await_count == 2
+        assert audit_mock.await_count == 2
 
 
 @pytest.mark.asyncio
 async def test_HC_SRCH_013_category_filter_rejects_free_text_before_audit(
     profile_db, monkeypatch
 ):
-    from fastapi import HTTPException
-
     import api.search as search_api
 
     audit_mock = AsyncMock(return_value=object())
     search_mock = AsyncMock(return_value=[])
     monkeypatch.setattr(search_api, "create_audit_log", audit_mock)
     monkeypatch.setattr(search_api, "search_records", search_mock)
-    session = Session(
-        profile_id=PROFILE_ID,
-        profile_name="Search Profile",
-        expires_at=utcnow(),
-    )
 
-    with pytest.raises(HTTPException) as exc:
-        await search_api.get_search_results(
-            session=session,
-            q="report",
-            provider=None,
-            date_from=None,
-            date_to=None,
-            category="private patient note",
-            highlight_type=None,
-            limit=20,
-            profile_db=profile_db,
-            master_db=AsyncMock(),
-        )
+    with _search_client(profile_db) as client:
+        resp = client.get("/search/", params={"q": "report", "category": "private patient note"})
 
-    assert exc.value.status_code == 422
+    assert resp.status_code == 422
+    assert resp.json()["detail"].startswith("Unknown category. Valid values:")
     search_mock.assert_not_awaited()
     audit_mock.assert_not_awaited()
 
@@ -452,8 +471,6 @@ async def test_HC_SRCH_014_unreviewed_provider_does_not_feed_provider_filter(pro
 async def test_HC_SRCH_015_route_rejects_blank_after_trim_before_audit(
     profile_db, monkeypatch
 ):
-    from fastapi import HTTPException
-
     import api.search as search_api
 
     search_mock = AsyncMock(return_value=[])
@@ -461,25 +478,11 @@ async def test_HC_SRCH_015_route_rejects_blank_after_trim_before_audit(
     monkeypatch.setattr(search_api, "search_records", search_mock)
     monkeypatch.setattr(search_api, "create_audit_log", audit_mock)
 
-    with pytest.raises(HTTPException) as exc:
-        await search_api.get_search_results(
-            session=Session(
-                profile_id=PROFILE_ID,
-                profile_name="Search Profile",
-                expires_at=utcnow(),
-            ),
-            q="   ",
-            provider=None,
-            date_from=None,
-            date_to=None,
-            category=None,
-            highlight_type=None,
-            limit=20,
-            profile_db=profile_db,
-            master_db=AsyncMock(),
-        )
+    with _search_client(profile_db) as client:
+        resp = client.get("/search/", params={"q": "   "})
 
-    assert exc.value.status_code == 400
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "Search text cannot be blank"
     search_mock.assert_not_awaited()
     audit_mock.assert_not_awaited()
 

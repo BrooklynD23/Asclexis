@@ -164,9 +164,12 @@ test.describe('Document Import Smoke Tests', () => {
       await route.continue();
     });
 
-    // Refresh to pick up the mock
+    // Refresh to pick up the mock. Wait for the list GET the mock above fulfils, instead of a fixed sleep.
+    const listResponse = page.waitForResponse(
+      (r) => r.request().method() === 'GET' && /\/documents\/?$/.test(new URL(r.url()).pathname)
+    );
     await page.goto('/inbox');
-    await page.waitForTimeout(2000);
+    expect((await listResponse).status()).toBe(200);
 
     // The "OCR Required" badge should be visible
     await expect(
