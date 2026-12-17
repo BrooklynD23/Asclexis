@@ -10,15 +10,7 @@ select = [
     "W",   # pycodestyle warnings
 ]
 
-# Ignore rules that can break SQLAlchemy code
-ignore = [
-    "E712",  # Comparison to True/False - SQLAlchemy requires this
-]
-
 [tool.ruff.lint.per-file-ignores]
-# Extra safety for files with SQLAlchemy boolean comparisons
-"api/*.py" = ["E712"]
-"models/*.py" = ["E712"]
 # E-3a: ask-first file, owner approval needed to fix (Q-RUFF-SET)
 "core/profile_database.py" = ["F401", "I001"]
 # E-3a: ask-first file, owner approval needed to fix (Q-RUFF-SET)
