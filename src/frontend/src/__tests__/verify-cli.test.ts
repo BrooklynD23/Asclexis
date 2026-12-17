@@ -263,7 +263,7 @@ describe('refusals before the run', () => {
     expect(evfTemps()).toEqual(before);
   });
 
-  it('HC-EVF-010: (b) each inherited data-path variable is refused, whatever its letter case', async () => {
+  it('HC-EVF-010: (b) each refused inherited variable is refused, whatever its letter case', async () => {
     const flow = await load();
     expect(flow.REFUSED_ENV).toEqual(
       expect.arrayContaining([
@@ -284,6 +284,17 @@ describe('refusals before the run', () => {
         'EXTERNAL_API_REDACTION_BREAK_GLASS',
         // the test hook that redirects the patient-data gates; never inherited into a real run
         'HC_EVB_TEST_GATE_ROOT',
+        // core/config.py (S-1): echo prints every bound SQL parameter, which would land in backend.log
+        'SQL_ECHO',
+        // switched off, they would let a bundle show the specs passing with the protections absent
+        'AUDIT_LOG_ENABLED',
+        'SECURITY_HEADERS_ENABLED',
+        'DATABASE_ENCRYPTION_ENABLED',
+        'DATABASE_ENCRYPTION_REQUIRED',
+        'REDACTION_ENABLED',
+        'REDACTION_POLICY_LEVEL',
+        'JWT_REVOCATION_ENABLED',
+        'ALLOW_LEGACY_PLAINTEXT_DOCUMENTS',
       ])
     );
     for (const name of flow.REFUSED_ENV) {
@@ -324,10 +335,22 @@ describe('refusals before the run', () => {
 });
 
 describe('port check and hooks', () => {
-  it('HC-EVF-028: only a refused connection counts as a free port; any other error is "in use"', async () => {
+  it('HC-EVF-028: only a refused connection counts as a free port; any other error is "in use" (injected stand-in socket)', async () => {
     const flow = await load();
-    // a lookup error (the ".invalid" name never resolves) is not ECONNREFUSED
-    expect(await flow.isPortInUse(3000, 'host.invalid')).toBe(true);
+    // No DNS and no real socket: a stand-in whose 'error' handler is fired by hand with a chosen code.
+    const failing = (code: string) => {
+      const handlers: Record<string, (arg?: unknown) => void> = {};
+      return {
+        setTimeout() {},
+        once(event: string, cb: (arg?: unknown) => void) {
+          handlers[event] = cb;
+          if (event === 'error') queueMicrotask(() => cb({ code }));
+        },
+        destroy() {},
+      };
+    };
+    expect(await flow.isPortInUse(3000, '127.0.0.1', 1000, () => failing('EPERM'))).toBe(true);
+    expect(await flow.isPortInUse(3000, '127.0.0.1', 1000, () => failing('ECONNREFUSED'))).toBe(false);
   });
 
   it('HC-EVF-028b: a connection that times out counts as "in use" (injected stand-in socket, no real wait)', async () => {
