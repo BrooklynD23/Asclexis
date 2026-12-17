@@ -21,6 +21,7 @@ import api.pinboards as pinboards_api
 from core.auth import get_profile_db_session
 from core.profile_database import ProfileDatabaseBase
 from core.time import utcnow
+from tests.support.master_db import audit_rows, make_master_db, route_denials_to
 from tests.support.routes import route_client
 
 
@@ -205,7 +206,7 @@ def test_hc_pin_002_add_list_remove_and_duplicate_conflict(monkeypatch):
     assert audit.await_count == 3
 
 
-def test_hc_pin_002b_pinning_another_profiles_document_is_refused(monkeypatch):
+def test_hc_pin_002b_pinning_another_profiles_document_is_refused(monkeypatch, tmp_path):
     """The vault mock would serve the other profile's document and accept the pin; only
     the owner check stands between the request and a stored item."""
     board = _pinboard()
@@ -218,6 +219,8 @@ def test_hc_pin_002b_pinning_another_profiles_document_is_refused(monkeypatch):
     ]
     audit = AsyncMock()
     monkeypatch.setattr("api.pinboards.log_pinboard_event", audit)
+    denials = make_master_db(tmp_path)
+    route_denials_to(monkeypatch, denials)
 
     with _pin_client(profile_db, profile_id="test-profile") as client:
         response = client.post(
@@ -230,6 +233,11 @@ def test_hc_pin_002b_pinning_another_profiles_document_is_refused(monkeypatch):
     profile_db.add.assert_not_called()
     profile_db.commit.assert_not_awaited()
     audit.assert_not_awaited()
+    # The refusal is audited once (its own session), and nothing else is.
+    assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id)
+            for r in audit_rows(denials)] == [
+        ("denial.cross_profile", "test-profile", "document", None)
+    ]
 
 
 def test_hc_pin_003_rejects_unknown_item_type_before_persistence(monkeypatch):

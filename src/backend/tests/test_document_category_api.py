@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from api.documents import router as documents_router
 from core.auth import get_profile_db_session
 from models.document_category import DocumentCategory, DocumentEntity
+from tests.support.master_db import audit_rows, make_master_db, route_denials_to
 from tests.support.routes import no_logout_cutoff, route_client
 
 
@@ -129,17 +130,24 @@ class TestGetDocumentCategory:
         assert r.json()["detail"] == "No category found for this document"
 
 
-    def test_403_when_wrong_profile(self) -> None:
+    def test_403_when_wrong_profile(self, tmp_path, monkeypatch) -> None:
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id, profile_id="other-profile")
 
         mock_db = AsyncMock()
         mock_db.execute = AsyncMock(return_value=_ScalarResult(one=doc))
+        denials = make_master_db(tmp_path)
+        route_denials_to(monkeypatch, denials)
 
         with _documents_client(mock_db) as client:
             r = client.get(f"/documents/{doc_id}/category")
         assert r.status_code == 403
         assert r.json()["detail"] == "Access denied to this document"
+        # Exactly one denial row, and no other row.
+        assert [(row.event_type, row.profile_id, row.entity_type, row.entity_id)
+                for row in audit_rows(denials)] == [
+            ("denial.cross_profile", "test-profile", "document", None)
+        ]
 
 
 class TestGetDocumentEntities:
@@ -220,14 +228,21 @@ class TestGetDocumentEntities:
         assert r.status_code == 404
         assert r.json()["detail"] == "Document not found"
 
-    def test_403_when_wrong_profile(self) -> None:
+    def test_403_when_wrong_profile(self, tmp_path, monkeypatch) -> None:
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id, profile_id="other-profile")
 
         mock_db = AsyncMock()
         mock_db.execute = AsyncMock(return_value=_ScalarResult(one=doc))
+        denials = make_master_db(tmp_path)
+        route_denials_to(monkeypatch, denials)
 
         with _documents_client(mock_db) as client:
             r = client.get(f"/documents/{doc_id}/entities")
         assert r.status_code == 403
         assert r.json()["detail"] == "Access denied to this document"
+        # Exactly one denial row, and no other row.
+        assert [(row.event_type, row.profile_id, row.entity_type, row.entity_id)
+                for row in audit_rows(denials)] == [
+            ("denial.cross_profile", "test-profile", "document", None)
+        ]

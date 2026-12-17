@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from api.medications import router as medications_router
 from core.auth import get_profile_db_session
 from models import DoseTaken, Medication, UserModelSettings
-from tests.support.master_db import audit_rows, make_master_db, use_master
+from tests.support.master_db import audit_rows, make_master_db, route_denials_to, use_master
 from tests.support.routes import route_client
 
 
@@ -129,7 +129,8 @@ def test_log_dose_returns_badges_in_response(master):
     assert audit.details_json is None
 
 
-def test_log_dose_for_another_profiles_medication_is_refused_with_no_write(master):
+def test_log_dose_for_another_profiles_medication_is_refused_with_no_write(master, monkeypatch):
+    route_denials_to(monkeypatch, master)
     # The medication belongs to profile A; the authenticated session is profile B.
     _owner, medication_id, profile_db = _aspirin_setup()
 
@@ -138,7 +139,11 @@ def test_log_dose_for_another_profiles_medication_is_refused_with_no_write(maste
     assert response.status_code == 403, response.text
     assert response.json()["detail"] == "Access denied to this medication"
     assert profile_db._added == []
-    assert audit_rows(master) == []
+    # Exactly one denial row, and no dose-log row.
+    rows = audit_rows(master)
+    assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id) for r in rows] == [
+        ("denial.cross_profile", "profile-b", "medication", None)
+    ]
 
 
 def test_log_dose_rejects_non_uuid_medication_id_with_400(master):

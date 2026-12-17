@@ -110,7 +110,7 @@ async def _validate_item_target(
         document = result.scalar_one_or_none()
         if not document:
             raise HTTPException(status_code=404, detail="Document not found")
-        verify_document_access(document, session)
+        await verify_document_access(document, session)
         return
     if payload.item_type == "observation":
         result = await profile_db.execute(

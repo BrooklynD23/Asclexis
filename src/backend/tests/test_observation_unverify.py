@@ -22,7 +22,13 @@ import api.observations as obs_api
 from core.auth import get_profile_db_session
 from core.profile_database import ProfileDatabaseBase
 from models import Document, Observation
-from tests.support.master_db import audit_rows, make_master_db, seed_profile, use_master
+from tests.support.master_db import (
+    audit_rows,
+    make_master_db,
+    route_denials_to,
+    seed_profile,
+    use_master,
+)
 from tests.support.routes import route_client
 
 PROFILE = "profile-a"
@@ -156,7 +162,10 @@ async def test_hc_unv_003_second_verify_remarks_row_and_document(profile_db, mas
 
 
 @pytest.mark.asyncio
-async def test_hc_unv_004_bad_id_missing_and_foreign_rows_refused_without_audit(profile_db, master):
+async def test_hc_unv_004_bad_id_missing_and_foreign_rows_refused_without_audit(
+    profile_db, master, monkeypatch
+):
+    route_denials_to(monkeypatch, master)
     _, mine = await _seed(profile_db)
     _, foreign = await _seed(profile_db, owner=OTHER)
 
@@ -167,7 +176,11 @@ async def test_hc_unv_004_bad_id_missing_and_foreign_rows_refused_without_audit(
     other = _call(profile_db, master, "POST", f"/observations/{foreign}/unverify")
     assert other.status_code == 403
 
-    # Nothing moved and nothing was audited.
+    # Nothing moved, and the only audit row is the foreign refusal's one denial row:
+    # no observation.unverify row.
     assert (await _obs(profile_db, foreign)).user_verified is True
     assert (await _obs(profile_db, mine)).user_verified is True
-    assert audit_rows(master) == []
+    rows = audit_rows(master)
+    assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id) for r in rows] == [
+        ("denial.cross_profile", PROFILE, "observation", None)
+    ]

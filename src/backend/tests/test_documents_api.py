@@ -26,6 +26,7 @@ from core.auth import get_profile_db_session
 from core.time import utcnow
 from models import CarePlanTask, Document
 from modules.ingest import ImportResult
+from tests.support.master_db import audit_rows, make_master_db, route_denials_to
 from tests.support.minimal_pdf import text_then_image_pdf
 from tests.support.routes import route_client
 
@@ -497,14 +498,19 @@ def test_hc_documents_105_routes_answer_401_without_a_token(method, path):
 @pytest.mark.parametrize(
     ("method", "path"), [route for route in _DOCUMENT_ROUTES if "{id}" in route[1]]
 )
-def test_hc_documents_106_other_profiles_document_answers_403(method, path, monkeypatch):
+def test_hc_documents_106_other_profiles_document_answers_403(
+    method, path, monkeypatch, tmp_path
+):
     """
     HC-DOCUMENTS-106 (AGU-W1-VISIT-DOCS)
 
     A document that belongs to another profile answers 403 over HTTP on view,
-    reprocess and delete, with no audit row and no vault write. Positive control:
-    the owner's GET of the same document is 200.
+    reprocess and delete, with no vault write, no route audit row and exactly one
+    denial.cross_profile row (written through its own session, here a test master).
+    Positive control: the owner's GET of the same document is 200.
     """
+    denials = make_master_db(tmp_path)
+    route_denials_to(monkeypatch, denials)
     document = _owned_document("profile-a")
     cleanup = AsyncMock()
     monkeypatch.setattr(documents_api, "_prune_document_pin_targets", cleanup)
@@ -522,6 +528,10 @@ def test_hc_documents_106_other_profiles_document_answers_403(method, path, monk
     cleanup.assert_not_awaited()
     profile_db.delete.assert_not_awaited()
     profile_db.commit.assert_not_awaited()
+    assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id)
+            for r in audit_rows(denials)] == [
+        ("denial.cross_profile", "profile-b", "document", None)
+    ]
 
     with _documents_client(profile_db, "profile-a", master_db=_FakeMasterDb()) as client:
         owner = client.get(f"/documents/{document.id}")
