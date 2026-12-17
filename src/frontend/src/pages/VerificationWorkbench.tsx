@@ -403,6 +403,7 @@ export function VerificationWorkbench() {
   const focusReturnRef = useRef<HTMLElement | null>(null);
   const { schedule: scheduleFocusReturn } = useTimeout(() => {
     const opener = focusReturnRef.current;
+    focusReturnRef.current = null;
     if (opener?.isConnected) opener.focus();
   }, 0);
 

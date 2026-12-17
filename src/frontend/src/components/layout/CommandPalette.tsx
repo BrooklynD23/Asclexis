@@ -111,7 +111,11 @@ export default function CommandPalette() {
   // change commits after it), so its button reads as connected and then goes. A pick returns to the trigger instead.
   const picked = useRef(false);
   const focusTargetRef = useRef<HTMLElement | undefined>(undefined);
-  const { schedule: scheduleFocus } = useTimeout(() => focusTargetRef.current?.focus(), 0);
+  const { schedule: scheduleFocus } = useTimeout(() => {
+    const target = focusTargetRef.current;
+    focusTargetRef.current = undefined;
+    target?.focus();
+  }, 0);
   useLayoutEffect(() => {
     if (open && !wasOpen.current) {
       const focused = document.activeElement;
