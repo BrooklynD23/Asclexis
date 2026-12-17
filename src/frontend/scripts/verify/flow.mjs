@@ -11,8 +11,9 @@
 // Refuses before Playwright runs (exit 2, nothing written) when:
 //   (a) the patient-data gate fails on this repository;
 //   (b) an inherited variable could point the backend or the specs at real data or at someone else's servers, turn
-//       on an external runner, redirect a gate, echo SQL parameters into backend.log, or switch off audit, headers,
-//       encryption, redaction, token revocation or verification (REFUSED_ENV, checked case-insensitively because
+//       on an external runner, redirect a gate, echo SQL parameters into backend.log, or switch off or weaken a
+//       protection or a limit a spec asserts (audit, headers, encryption, redaction, token revocation, proxy trust,
+//       verification and its thresholds, the lock and recovery limits) (REFUSED_ENV, checked case-insensitively because
 //       pydantic reads settings names case-insensitively), or any UVICORN_* variable (REFUSED_ENV_PREFIXES: uvicorn
 //       reads them as options, and UVICORN_ENV_FILE loads a settings file from anywhere). Each refusal prints the
 //       reason for that variable;
@@ -341,6 +342,9 @@ export async function runFlow({
       SQLITE_DATABASE_PATH: join(scratch, 'data', 'asclexis.db'),
       CORS_ORIGINS: '["http://127.0.0.1:3000","http://localhost:3000"]',
       HC_E2E_REAL_PDF: SYNTHETIC_PDF,
+      // vite.config.ts loadEnv also reads .env.local and .env.development(.local), which phi-gate.mjs does not see; a
+      // variable in process.env wins over those files, so pin the proxy target to the backend this command starts
+      VITE_DEV_API_ORIGIN: 'http://127.0.0.1:8000',
       PLAYWRIGHT_JSON_OUTPUT_FILE: resultsFile,
       NO_COLOR: '1',
       FORCE_COLOR: '0',
