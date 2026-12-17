@@ -64,10 +64,7 @@ async def verify_observation_access(observation: Observation, session: Session) 
         HTTPException: 403 if access is denied
     """
     if observation.profile_id != session.profile_id:
-        logger.warning(
-            f"Observation access denied: session profile {session.profile_id} "
-            f"attempted to access observation {observation.id} belonging to {observation.profile_id}"
-        )
+        logger.warning("Observation access denied for session profile %s", session.profile_id)
         await audit_denial(session.profile_id, "observation")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
