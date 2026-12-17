@@ -389,6 +389,60 @@ describe('HC-UIREV-001: a value outside its range carries an icon and words, not
   });
 });
 
+describe('HC-ROS-002 and HC-ROS-003 (RANGE-ORDER-SINGLE): Verify reads an inverted stored range (low above high) as no range', () => {
+  // Blind spot: jsdom has no CSS engine, so the tint is the class, not the colour (e2e reads that). The rows are
+  // mocked API rows: they show how this page reads a stored 99/70 pair, not how such a pair got stored (PR 558).
+  const inverted = { ...glucose, id: 'obs-inv', analyte_raw: 'Inverted glucose', ref_low: 99, ref_high: 70 };
+  const valueNodeOf = (row: HTMLElement) =>
+    Array.from(row.querySelectorAll('span[data-t0]')).find((node) => node.className.includes('font-mono')) as HTMLElement;
+  const cellsOf = (row: HTMLElement) => Array.from(row.querySelectorAll('[data-t0]')).map((node) => node.textContent);
+
+  it.each([
+    [80, 'below 99'],
+    [120, 'above 70'],
+    [50, 'below both'],
+  ])('HC-ROS-002: 99/70 with no flag and value %s (%s) shows no range chip and no attention or caution tint', async (value) => {
+    state.observations = [{ ...inverted, value }];
+    renderWorkbench();
+    await screen.findByText('Inverted glucose');
+    const row = rowOf('obs-inv');
+    expect(valueNodeOf(row)).toHaveTextContent(String(value));
+    expect(row.querySelector('[data-state$="-range"]')).toBeNull();
+    expect(valueNodeOf(row).classList.contains('text-status-attention')).toBe(false);
+    expect(valueNodeOf(row).classList.contains('text-status-caution')).toBe(false);
+    expect(valueNodeOf(row).classList.contains('text-ink')).toBe(true);
+  });
+
+  // Blind spot: a pin that already passes. It fails only if the fix makes an inverted pair swallow the printed flag.
+  it('HC-ROS-002: H on 99/70 still reads above the range (the flag wins)', async () => {
+    state.observations = [{ ...inverted, value: 80, flag: 'H', is_abnormal: true }];
+    renderWorkbench();
+    await screen.findByText('Inverted glucose');
+    expect(rowOf('obs-inv').querySelector('[data-state="above-range"]')).toHaveTextContent("Above the report's range");
+  });
+
+  // Blind spot: the text of one cell. Whether the patient finds "-" clear enough is the owner's call (R4 in the plan).
+  it('HC-ROS-003: with no printed text the range cell shows "- mg/dL" and never "99-70"', async () => {
+    state.observations = [{ ...inverted, value: 80 }];
+    renderWorkbench();
+    await screen.findByText('Inverted glucose');
+    const cells = cellsOf(rowOf('obs-inv'));
+    expect(cells).toContain('- mg/dL');
+    expect(rowOf('obs-inv').textContent).not.toContain('99-70');
+  });
+
+  // Blind spot: the printed text is the report's own words, not the stored pair, so it is kept (the owner answer
+  // covers the pair only). The chip assertion is what fails today: the raw pair still gives a verdict.
+  it('HC-ROS-003: with ref_range_text "99-70" the cell shows "99-70 mg/dL" (the printed text) and no range chip', async () => {
+    state.observations = [{ ...inverted, value: 80, ref_range_text: '99-70' }];
+    renderWorkbench();
+    await screen.findByText('Inverted glucose');
+    const cells = cellsOf(rowOf('obs-inv'));
+    expect(cells).toContain('99-70 mg/dL');
+    expect(rowOf('obs-inv').querySelector('[data-state$="-range"]')).toBeNull();
+  });
+});
+
 describe('HC-UIREV-001 and HC-UIREV-002 across Verify (L0 ruling on review round 3, finding 1)', () => {
   const valueNodeOf = (row: HTMLElement) =>
     Array.from(row.querySelectorAll('span[data-t0]')).find((node) => node.className.includes('font-mono')) as HTMLElement;

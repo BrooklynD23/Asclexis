@@ -17,6 +17,8 @@ current plans, current status, or open work.
 - `agile-sprints/` — completed sprint records, formerly `docs/agile/sprints/`.
 - `agile/` — point-in-time agile snapshots (standups, retros, reconciliation
   notes, exploration summaries), formerly `docs/agile/`.
+- `evidence-manifest.md` — path, size and sha256 of the RSI raw logs removed from
+  the repo (kept off-repo by the owner).
 
 ## Policy
 

@@ -14,14 +14,13 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from api.observations import get_analyte_trend
-from core.auth import Session
+from api.observations import router as observations_router
+from core.auth import get_profile_db_session
 from modules.normalize import (
     UNIT_CONVERSIONS,
     NormalizeModule,
@@ -29,6 +28,7 @@ from modules.normalize import (
     convert_to_canonical,
     normalize_unit,
 )
+from tests.support.routes import route_client
 
 # --- Pure conversion table (HC-NORM-2xx) ---------------------------------
 
@@ -133,12 +133,18 @@ class _FakeProfileDb:
         return _Result(self._rows)
 
 
-def _session(profile_id: str) -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="T",
-        expires_at=datetime(2099, 1, 1, tzinfo=timezone.utc),
-    )
+def _get_trend(rows, analyte: str, profile_id: str) -> dict:
+    """GET /observations/trends/{analyte} over HTTP (AGU-W1-IMPORT), so auth and the
+    profile-DB dependency run for real. `rows` is served as the profile vault's result."""
+    with route_client(observations_router, "/observations", profile_id=profile_id) as client:
+
+        async def _override_profile_db():
+            return _FakeProfileDb(rows)
+
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        r = client.get(f"/observations/trends/{analyte}")
+    assert r.status_code == 200, r.text
+    return r.json()
 
 
 def _obs(*, analyte, value, unit, collected_at, ref_low=None, ref_high=None):
@@ -163,8 +169,7 @@ def _obs(*, analyte, value, unit, collected_at, ref_low=None, ref_high=None):
     )
 
 
-@pytest.mark.asyncio
-async def test_HC_NORM_210_mixed_unit_glucose_is_normalized():
+def test_HC_NORM_210_mixed_unit_glucose_is_normalized():
     """Glucose reported in mg/dL then mmol/L charts as one canonical-unit line,
     and the trend summary is not the spurious ~-94% drop."""
     pid = str(uuid.uuid4())
@@ -174,25 +179,19 @@ async def test_HC_NORM_210_mixed_unit_glucose_is_normalized():
         _obs(analyte="glucose", value=94.0, unit="mg/dL", collected_at=d1),
         _obs(analyte="glucose", value=5.22, unit="mmol/L", collected_at=d2),
     ]
-    out = await get_analyte_trend(
-        analyte="glucose",
-        session=_session(pid),
-        profile_db=_FakeProfileDb(rows),
-        master_db=AsyncMock(),
-    )
-    assert out.unit == "mg/dL"
-    assert len(out.data_points) == 2
+    out = _get_trend(rows, "glucose", pid)
+    assert out["unit"] == "mg/dL"
+    assert len(out["data_points"]) == 2
     # Both points now in mg/dL: ~94 and ~94 → essentially stable.
-    assert all(p.unit == "mg/dL" for p in out.data_points)
-    assert out.data_points[1].value == pytest.approx(94.0, abs=0.5)
+    assert all(p["unit"] == "mg/dL" for p in out["data_points"])
+    assert out["data_points"][1]["value"] == pytest.approx(94.0, abs=0.5)
     # The second point carries its original reported value for provenance.
-    assert out.data_points[1].original_unit == "mmol/L"
-    assert out.data_points[1].original_value == 5.22
-    assert "decreased by 9" not in out.summary  # no spurious ~-94% drop
+    assert out["data_points"][1]["original_unit"] == "mmol/L"
+    assert out["data_points"][1]["original_value"] == 5.22
+    assert "decreased by 9" not in out["summary"]  # no spurious ~-94% drop
 
 
-@pytest.mark.asyncio
-async def test_HC_NORM_211_single_unit_series_unchanged():
+def test_HC_NORM_211_single_unit_series_unchanged():
     """A consistent-unit series is untouched (no conversion, no original fields)."""
     pid = str(uuid.uuid4())
     d1 = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -201,35 +200,23 @@ async def test_HC_NORM_211_single_unit_series_unchanged():
         _obs(analyte="glucose", value=90.0, unit="mg/dL", collected_at=d1),
         _obs(analyte="glucose", value=100.0, unit="mg/dL", collected_at=d2),
     ]
-    out = await get_analyte_trend(
-        analyte="glucose",
-        session=_session(pid),
-        profile_db=_FakeProfileDb(rows),
-        master_db=AsyncMock(),
-    )
-    assert out.unit == "mg/dL"
-    assert [p.value for p in out.data_points] == [90.0, 100.0]
-    assert all(p.original_value is None for p in out.data_points)
+    out = _get_trend(rows, "glucose", pid)
+    assert out["unit"] == "mg/dL"
+    assert [p["value"] for p in out["data_points"]] == [90.0, 100.0]
+    assert all(p["original_value"] is None for p in out["data_points"])
 
 
-@pytest.mark.asyncio
-async def test_HC_NORM_212_untabled_analyte_legacy_behavior():
+def test_HC_NORM_212_untabled_analyte_legacy_behavior():
     """An analyte with no conversion table entry keeps legacy pass-through."""
     pid = str(uuid.uuid4())
     d1 = datetime(2024, 1, 1, tzinfo=timezone.utc)
     rows = [_obs(analyte="esr", value=20.0, unit="mm/hr", collected_at=d1)]
-    out = await get_analyte_trend(
-        analyte="esr",
-        session=_session(pid),
-        profile_db=_FakeProfileDb(rows),
-        master_db=AsyncMock(),
-    )
-    assert out.unit == "mm/hr"
-    assert out.data_points[0].value == 20.0
+    out = _get_trend(rows, "esr", pid)
+    assert out["unit"] == "mm/hr"
+    assert out["data_points"][0]["value"] == 20.0
 
 
-@pytest.mark.asyncio
-async def test_HC_NORM_213_unconvertible_point_excluded_not_corrupting():
+def test_HC_NORM_213_unconvertible_point_excluded_not_corrupting():
     """An unrecognized glucose unit is excluded without corrupting the normalized trend."""
     pid = str(uuid.uuid4())
     d1 = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -240,22 +227,16 @@ async def test_HC_NORM_213_unconvertible_point_excluded_not_corrupting():
         _obs(analyte="glucose", value=5.22, unit="mmol/L", collected_at=d2),
         _obs(analyte="glucose", value=90.0, unit="mg%", collected_at=d3),
     ]
-    out = await get_analyte_trend(
-        analyte="glucose",
-        session=_session(pid),
-        profile_db=_FakeProfileDb(rows),
-        master_db=AsyncMock(),
-    )
-    assert out.excluded_count == 1
-    assert len(out.data_points) == 2
-    assert all(p.unit == "mg/dL" for p in out.data_points)
-    assert [p.value for p in out.data_points] == pytest.approx([94.0, 94.0], abs=0.5)
-    assert "hidden" in out.summary
-    assert "decreased by 9" not in out.summary
+    out = _get_trend(rows, "glucose", pid)
+    assert out["excluded_count"] == 1
+    assert len(out["data_points"]) == 2
+    assert all(p["unit"] == "mg/dL" for p in out["data_points"])
+    assert [p["value"] for p in out["data_points"]] == pytest.approx([94.0, 94.0], abs=0.5)
+    assert "hidden" in out["summary"]
+    assert "decreased by 9" not in out["summary"]
 
 
-@pytest.mark.asyncio
-async def test_HC_NORM_214_mixed_units_untabled_analyte_suppresses_delta():
+def test_HC_NORM_214_mixed_units_untabled_analyte_suppresses_delta():
     """An untabled analyte with multiple raw unit spellings keeps raw points but suppresses delta."""
     pid = str(uuid.uuid4())
     d1 = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -264,21 +245,15 @@ async def test_HC_NORM_214_mixed_units_untabled_analyte_suppresses_delta():
         _obs(analyte="esr", value=10.0, unit="mm/hr", collected_at=d1),
         _obs(analyte="esr", value=12.0, unit="mm/h", collected_at=d2),
     ]
-    out = await get_analyte_trend(
-        analyte="esr",
-        session=_session(pid),
-        profile_db=_FakeProfileDb(rows),
-        master_db=AsyncMock(),
-    )
-    assert out.excluded_count == 0
-    assert [p.value for p in out.data_points] == [10.0, 12.0]
-    assert [p.unit for p in out.data_points] == ["mm/hr", "mm/h"]
-    assert "change across units is not computed" in out.summary
-    assert "%" not in out.summary
+    out = _get_trend(rows, "esr", pid)
+    assert out["excluded_count"] == 0
+    assert [p["value"] for p in out["data_points"]] == [10.0, 12.0]
+    assert [p["unit"] for p in out["data_points"]] == ["mm/hr", "mm/h"]
+    assert "change across units is not computed" in out["summary"]
+    assert "%" not in out["summary"]
 
 
-@pytest.mark.asyncio
-async def test_HC_NORM_215_all_points_unconvertible_falls_back_to_legacy_no_delta():
+def test_HC_NORM_215_all_points_unconvertible_falls_back_to_legacy_no_delta():
     """If every point fails conversion, the trend stays raw and does not compute a delta."""
     pid = str(uuid.uuid4())
     d1 = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -287,21 +262,15 @@ async def test_HC_NORM_215_all_points_unconvertible_falls_back_to_legacy_no_delt
         _obs(analyte="glucose", value=90.0, unit="mg%", collected_at=d1),
         _obs(analyte="glucose", value=94.0, unit="mg%", collected_at=d2),
     ]
-    out = await get_analyte_trend(
-        analyte="glucose",
-        session=_session(pid),
-        profile_db=_FakeProfileDb(rows),
-        master_db=AsyncMock(),
-    )
-    assert out.excluded_count == 0
-    assert [p.value for p in out.data_points] == [90.0, 94.0]
-    assert [p.unit for p in out.data_points] == ["mg%", "mg%"]
-    assert "unit is not recognized for this analyte" in out.summary
-    assert "decreased by" not in out.summary
+    out = _get_trend(rows, "glucose", pid)
+    assert out["excluded_count"] == 0
+    assert [p["value"] for p in out["data_points"]] == [90.0, 94.0]
+    assert [p["unit"] for p in out["data_points"]] == ["mg%", "mg%"]
+    assert "unit is not recognized for this analyte" in out["summary"]
+    assert "decreased by" not in out["summary"]
 
 
-@pytest.mark.asyncio
-async def test_HC_NORM_216_ref_band_single_source():
+def test_HC_NORM_216_ref_band_single_source():
     """Reference ranges must come from one observation only, never mixed across rows."""
     pid = str(uuid.uuid4())
     d1 = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -324,11 +293,6 @@ async def test_HC_NORM_216_ref_band_single_source():
             ref_high=None,
         ),
     ]
-    out = await get_analyte_trend(
-        analyte="glucose",
-        session=_session(pid),
-        profile_db=_FakeProfileDb(rows),
-        master_db=AsyncMock(),
-    )
-    assert (out.ref_low, out.ref_high) == (70.0, 99.0)
-    assert (out.ref_low, out.ref_high) != (65.0, 99.0)
+    out = _get_trend(rows, "glucose", pid)
+    assert (out["ref_low"], out["ref_high"]) == (70.0, 99.0)
+    assert (out["ref_low"], out["ref_high"]) != (65.0, 99.0)

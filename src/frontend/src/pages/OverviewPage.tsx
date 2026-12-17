@@ -16,6 +16,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { Card, CardContent } from '@/components/ui/Card';
+import { orderedRange } from '@/components/results/RangeTick';
 import { ShowcaseReveal } from '@/components/ui/ShowcaseReveal';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { StatusChip, type StatusChipState } from '@/components/ui/StatusChip';
@@ -60,11 +61,13 @@ const NORMAL_FLAGS = new Set(['NORMAL', 'N', 'WNL', 'NO', 'FALSE', '0']);
  * (VALUE-RANGE-COMPARE): a chip is drawn only where the report's flag and the numbers agree. A flag this page does
  * not know (A, ABNORMAL, CRIT, *) is not decided, and neither is a flag that disagrees with the numbers (a normal
  * word on a value outside the range, H on a value inside it, L on a value above it): those get no range chip. With
- * no range to compare, only an H or L flag makes a claim, and no range is never read as "in range".
+ * no range to compare, only an H or L flag makes a claim, and no range is never read as "in range". One difference:
+ * an inverted pair (low above high) is read as no range here, which the backend does not do (RANGE-ORDER-SINGLE).
  */
 function rangeStateOf(observation: Observation): StatusChipState | null {
   const flag = (observation.flag ?? '').replace(/[()\s]/g, '').toUpperCase();
-  const { value, ref_low: low, ref_high: high } = observation;
+  const { value } = observation;
+  const { low, high } = orderedRange(observation.ref_low, observation.ref_high);
   const hasRange = typeof value === 'number' && (low !== null || high !== null);
   let place: 'above' | 'below' | 'inside' | null = null;
   if (typeof value === 'number' && hasRange) {

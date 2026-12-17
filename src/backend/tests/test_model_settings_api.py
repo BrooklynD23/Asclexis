@@ -9,13 +9,12 @@ import logging
 import sys
 import types
 import uuid
-from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -24,23 +23,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import api.model_settings as model_settings_api
 from api.model_settings import (
-    ExternalApiSettingsRequest,
-    OcrSettingsUpdate,
-    TimezoneUpdate,
-    VoiceSettingsUpdate,
     _clear_live_progress,
     _diagnostics_list_response,
     _download_model_task,
     _get_live_progress,
     _make_progress_key,
     _set_live_progress,
-    get_external_api_settings,
-    save_external_api_settings,
-    set_timezone,
-    update_ocr_settings,
-    update_voice_settings,
 )
-from core.auth import Session, get_profile_db_session, get_profile_encryption_manager
+from core.auth import get_profile_db_session, get_profile_encryption_manager
 from core.profile_database import ProfileDatabaseBase
 from core.security import EncryptionManager
 from models import UserModelSettings
@@ -73,60 +63,74 @@ class _FakeProfileDb:
         self._existing_settings = obj
 
 
-def _session(profile_id: str) -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="Test",
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-    )
+@contextmanager
+def _settings_client(profile_id: str, profile_db):
+    """The settings router over HTTP: auth and the master DB come from route_client, the
+    vault and the encryption manager are overridden here."""
+    with route_client(
+        model_settings_api.router, "/settings/model", profile_id=profile_id
+    ) as client:
+        async def _pdb():
+            return profile_db
+
+        async def _enc():
+            return EncryptionManager()
+
+        client.app.dependency_overrides[get_profile_db_session] = _pdb
+        client.app.dependency_overrides[get_profile_encryption_manager] = _enc
+        yield client
 
 
-@pytest.mark.asyncio
-async def test_put_external_api_requires_consent():
+def test_put_external_api_requires_consent():
     profile_id = str(uuid.uuid4())
+    profile_db = _FakeProfileDb()
 
-    with pytest.raises(HTTPException) as exc_info:
-        await save_external_api_settings(
-            request=ExternalApiSettingsRequest(
-                use_external_api=True,
-                provider="openai",
-                api_key="sk-test",
-                consent_acknowledged=False,
-            ),
-            session=_session(profile_id),
-            profile_db=_FakeProfileDb(),
-            encryption_manager=EncryptionManager(),
+    with _settings_client(profile_id, profile_db) as client:
+        response = client.put(
+            "/settings/model/external-api",
+            json={
+                "use_external_api": True,
+                "provider": "openai",
+                "api_key": "sk-test",
+                "consent_acknowledged": False,
+            },
         )
 
-    assert exc_info.value.status_code == 400
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == (
+        "consent_acknowledged must be true to enable external API"
+    )
+    assert profile_db._added == []
+    assert profile_db._committed is False
 
 
-@pytest.mark.asyncio
-async def test_put_external_api_persists():
+def test_put_external_api_persists():
     profile_id = str(uuid.uuid4())
     profile_db = _FakeProfileDb(existing_settings=None)
 
-    response = await save_external_api_settings(
-        request=ExternalApiSettingsRequest(
-            use_external_api=True,
-            provider="openai",
-            api_key="sk-test-key-123",
-            model="gpt-4o-mini",
-            consent_acknowledged=True,
-        ),
-        session=_session(profile_id),
-        profile_db=profile_db,
-        encryption_manager=EncryptionManager(),
-        master_db=MagicMock(commit=AsyncMock()),
-    )
+    with _settings_client(profile_id, profile_db) as client:
+        response = client.put(
+            "/settings/model/external-api",
+            json={
+                "use_external_api": True,
+                "provider": "openai",
+                "api_key": "sk-test-key-123",
+                "model": "gpt-4o-mini",
+                "consent_acknowledged": True,
+            },
+        )
 
-    assert response.use_external_api is True
-    assert response.provider == "openai"
-    assert response.model == ""
-    assert response.api_key_configured is True
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["use_external_api"] is True
+    assert body["provider"] == "openai"
+    assert body["model"] == ""
+    assert body["api_key_configured"] is True
+    assert "sk-test-key-123" not in response.text
     stored = profile_db._existing_settings.external_api_key_encrypted
     assert stored != "sk-test-key-123"
     assert stored.startswith("gAAAAA")
+    assert profile_db._existing_settings.profile_id == profile_id
     assert profile_db._committed is True
 
 
@@ -253,8 +257,7 @@ def test_live_progress_store_lifecycle():
     assert _get_live_progress(key) is None
 
 
-@pytest.mark.asyncio
-async def test_get_external_api_masks_key():
+def test_get_external_api_masks_key():
     profile_id = str(uuid.uuid4())
 
     mock_settings = MagicMock()
@@ -262,67 +265,65 @@ async def test_get_external_api_masks_key():
     mock_settings.external_api_provider = "anthropic"
     mock_settings.external_api_key_encrypted = "encrypted-key-data"
 
-    response = await get_external_api_settings(
-        session=_session(profile_id),
-        profile_db=_FakeProfileDb(existing_settings=mock_settings),
-        master_db=MagicMock(commit=AsyncMock()),
-    )
+    with _settings_client(
+        profile_id, _FakeProfileDb(existing_settings=mock_settings)
+    ) as client:
+        response = client.get("/settings/model/external-api")
 
-    assert response.api_key_configured is True
-    assert "encrypted-key-data" not in str(response)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["use_external_api"] is True
+    assert body["provider"] == "anthropic"
+    assert body["api_key_configured"] is True
+    assert "encrypted-key-data" not in response.text
 
 
-@pytest.mark.asyncio
-async def test_put_timezone_upserts_when_missing():
+def test_put_timezone_upserts_when_missing():
     profile_id = str(uuid.uuid4())
     profile_db = _FakeProfileDb(existing_settings=None)
 
-    response = await set_timezone(
-        data=TimezoneUpdate(timezone="America/New_York"),
-        session=_session(profile_id),
-        profile_db=profile_db,
-        master_db=MagicMock(commit=AsyncMock()),
-    )
+    with _settings_client(profile_id, profile_db) as client:
+        response = client.put(
+            "/settings/model/timezone", json={"timezone": "America/New_York"}
+        )
 
-    assert response.timezone == "America/New_York"
+    assert response.status_code == 200, response.text
+    assert response.json()["timezone"] == "America/New_York"
     assert profile_db._existing_settings is not None
     assert profile_db._existing_settings.timezone == "America/New_York"
     assert profile_db._committed is True
 
 
-@pytest.mark.asyncio
-async def test_patch_voice_upserts_when_missing():
+def test_patch_voice_upserts_when_missing():
     profile_id = str(uuid.uuid4())
     profile_db = _FakeProfileDb(existing_settings=None)
 
-    response = await update_voice_settings(
-        data=VoiceSettingsUpdate(voice_logging_enabled=True, voice_modal_seen=True),
-        session=_session(profile_id),
-        profile_db=profile_db,
-        master_db=MagicMock(commit=AsyncMock()),
-    )
+    with _settings_client(profile_id, profile_db) as client:
+        response = client.patch(
+            "/settings/model/voice",
+            json={"voice_logging_enabled": True, "voice_modal_seen": True},
+        )
 
-    assert response.voice_logging_enabled is True
-    assert response.voice_modal_seen is True
+    assert response.status_code == 200, response.text
+    assert response.json()["voice_logging_enabled"] is True
+    assert response.json()["voice_modal_seen"] is True
     assert profile_db._existing_settings is not None
     assert profile_db._existing_settings.voice_logging_enabled is True
     assert profile_db._existing_settings.voice_modal_seen is True
     assert profile_db._committed is True
 
 
-@pytest.mark.asyncio
-async def test_patch_ocr_persists_preference():
+def test_patch_ocr_persists_preference():
     profile_id = str(uuid.uuid4())
     profile_db = _FakeProfileDb(existing_settings=None)
 
-    response = await update_ocr_settings(
-        data=OcrSettingsUpdate(ocr_preference_enabled=False),
-        session=_session(profile_id),
-        profile_db=profile_db,
-        master_db=MagicMock(commit=AsyncMock()),
-    )
+    with _settings_client(profile_id, profile_db) as client:
+        response = client.patch(
+            "/settings/model/ocr", json={"ocr_preference_enabled": False}
+        )
 
-    assert response.ocr_preference_enabled is False
+    assert response.status_code == 200, response.text
+    assert response.json()["ocr_preference_enabled"] is False
     assert profile_db._existing_settings is not None
     assert profile_db._existing_settings.ocr_preference_enabled is False
     assert profile_db._committed is True

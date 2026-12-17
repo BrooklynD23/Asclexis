@@ -26,8 +26,7 @@ def test_s5_2_cache_key_distinguishes_versions():
     assert a != b  # new verified data (version bump) is a different key
 
 
-@pytest.mark.asyncio
-async def test_s5_1_cutover_keeps_legacy_fallback():
+def test_s5_1_cutover_keeps_legacy_fallback():
     """S5-1: the agent is the default path, but the legacy ``rag.query`` path
     stays reachable on (a) an explicit ``agent_enabled=False`` settings row
     and (b) ANY exception raised while serving via the agent — the one
@@ -39,8 +38,9 @@ async def test_s5_1_cutover_keeps_legacy_fallback():
     from unittest.mock import AsyncMock, MagicMock, patch
 
     import api.assistant as A
-    from api.assistant import ChatRequest
+    from core.auth import get_profile_db_session
     from modules.rag import ResponseSegment, ValidatedResponse, VerificationMetadata
+    from tests.support.routes import route_client
     from tests.test_chat_sessions import _make_session
 
     @dataclass
@@ -57,10 +57,8 @@ async def test_s5_1_cutover_keeps_legacy_fallback():
             verification=VerificationMetadata(),
         )
 
-    async def _run_chat_with(*, user_model_settings, serve_via_agent_side_effect):
+    def _run_chat_with(*, user_model_settings, serve_via_agent_side_effect):
         chat_session = _make_session(profile_id="prof-1")
-        auth = MagicMock()
-        auth.profile_id = "prof-1"
         profile_db = AsyncMock()
         master_db = AsyncMock()
 
@@ -76,19 +74,25 @@ async def test_s5_1_cutover_keeps_legacy_fallback():
              patch.object(A, "_get_user_model_settings", AsyncMock(return_value=user_model_settings)), \
              patch.object(A, "_serve_via_agent", AsyncMock(side_effect=serve_via_agent_side_effect)), \
              patch.object(A, "_append_turns", AsyncMock(return_value="assist-turn-id")) as mock_append:
-            result = await A.chat(
-                ChatRequest(question="How is my glucose?"),
-                auth,
-                profile_db=profile_db,
-                db=master_db,
-            )
+            with route_client(
+                A.router, "/assistant", profile_id="prof-1", master_db=master_db
+            ) as client:
 
-        assert result.session_id == chat_session.id
-        assert result.turn_id == "assist-turn-id"
-        assert result.full_response  # legacy path produced a real answer
+                async def _override_profile_db():
+                    return profile_db
+
+                client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+                resp = client.post("/assistant/chat", json={"question": "How is my glucose?"})
+
+        assert resp.status_code == 200, resp.text
+        result = resp.json()
+        assert result["session_id"] == chat_session.id
+        assert result["turn_id"] == "assist-turn-id"
+        assert result["full_response"]  # legacy path produced a real answer
+        assert "Legacy answer" in result["full_response"]
         mock_append.assert_awaited_once()
         kwargs = mock_append.await_args.kwargs
-        assert kwargs["assistant_content"] == result.full_response
+        assert kwargs["assistant_content"] == result["full_response"]
         profile_db.commit.assert_awaited()
         rag.query.assert_awaited_once()
         return result
@@ -98,14 +102,14 @@ async def test_s5_1_cutover_keeps_legacy_fallback():
     def _agent_should_not_run(*args, **kwargs):
         raise AssertionError("agent path must not run when agent_enabled=False")
 
-    await _run_chat_with(
+    _run_chat_with(
         user_model_settings=_FakeUserModelSettings(agent_enabled=False),
         serve_via_agent_side_effect=_agent_should_not_run,
     )
 
     # (b) flag ON, but the agent raises -> falls back to the legacy path
     # (the one-release safety net for ANY agent exception).
-    await _run_chat_with(
+    _run_chat_with(
         user_model_settings=_FakeUserModelSettings(agent_enabled=True),
         serve_via_agent_side_effect=RuntimeError("agent blew up"),
     )

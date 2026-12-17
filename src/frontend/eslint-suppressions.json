@@ -1,70 +1,55 @@
 {
-  "e2e/document-import.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "e2e/medication-detail.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "e2e/recovery-code.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "e2e/settings-smoke.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "e2e/ui-ask.spec.ts": {
+  "src/components/layout/CommandPalette.tsx": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "e2e/ui-documents.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 4
-    }
-  },
-  "e2e/ui-gates.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "e2e/ui-records.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "e2e/ui-results.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "e2e/ui-review.spec.ts": {
+  "src/components/medication-coach/BadgeToast.tsx": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "e2e/ui-security.spec.ts": {
+  "src/components/medication-coach/DoseLoggingModal.tsx": {
     "no-restricted-syntax": {
-      "count": 5
+      "count": 1
     }
   },
-  "e2e/ui-settings.spec.ts": {
+  "src/components/profile/RecoveryCodeCard.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/pages/AboutPage.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/pages/DocumentInbox.tsx": {
     "no-restricted-syntax": {
       "count": 2
     }
   },
-  "e2e/ui-shell.spec.ts": {
+  "src/pages/ExplainAssistant.tsx": {
     "no-restricted-syntax": {
-      "count": 4
+      "count": 1
     }
   },
-  "e2e/ui-toast.spec.ts": {
+  "src/pages/ExportPage.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/pages/ProfileSetup.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/pages/ResultsPage.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/pages/VerificationWorkbench.tsx": {
     "no-restricted-syntax": {
       "count": 1
     }
