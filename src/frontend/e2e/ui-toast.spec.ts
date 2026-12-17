@@ -54,17 +54,20 @@ async function dismissAll(page: Page) {
 async function waitForSettledToasts(page: Page, count: number) {
   await expect(page.locator(TOAST)).toHaveCount(count);
   await expect(page.locator(`${TOAST}[data-mounted="true"]`)).toHaveCount(count);
-  // sonner measures heights after mount; let the layout stop moving.
+  // sonner measures heights after mount; let the layout stop moving. One read per attempt, attempts 150 ms apart:
+  // settled is two equal reads in a row, so a single read never passes (the first attempt has nothing to compare to).
+  let previous: string | undefined;
   await expect
     .poll(
       async () => {
-        const read = () =>
-          page.locator(TOAST).evaluateAll((els) => els.map((el) => JSON.stringify(el.getBoundingClientRect())).join('|'));
-        const a = await read();
-        await page.waitForTimeout(150);
-        return a === (await read());
+        const current = await page
+          .locator(TOAST)
+          .evaluateAll((els) => els.map((el) => JSON.stringify(el.getBoundingClientRect())).join('|'));
+        const settled = current === previous;
+        previous = current;
+        return settled;
       },
-      { timeout: 5000 }
+      { timeout: 5000, intervals: [150] }
     )
     .toBe(true);
 }

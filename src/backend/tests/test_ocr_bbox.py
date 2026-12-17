@@ -206,28 +206,43 @@ class TestPageImageEndpoint:
         # (which lands only after a successful render) never runs.
         assert master_db.commit.await_count == 0
 
-    def test_validate_uuid_rejects_traversal(self):
-        """UUID validation should reject path traversal attempts."""
-        from fastapi import HTTPException
+    @pytest.mark.parametrize(
+        "bad_id", ["not-a-uuid", "%2e%2e", "..%5C..%5Cwindows"], ids=["text", "dotdot", "backslash"]
+    )
+    def test_validate_uuid_rejects_traversal(self, bad_id):
+        """A non-UUID or traversal-shaped document id is rejected over HTTP before any DB read."""
+        from api.documents import router as documents_router
+        from core.auth import get_profile_db_session
+        from tests.support.routes import route_client
 
-        from api.documents import validate_uuid
+        profile_db = AsyncMock()
+        master_db = AsyncMock()
+        with route_client(documents_router, "/documents", master_db=master_db) as client:
 
-        with pytest.raises(HTTPException) as exc_info:
-            validate_uuid("../../etc/passwd", "document_id")
-        assert exc_info.value.status_code == 400
+            async def _override_profile_db():
+                return profile_db
 
-    @pytest.mark.asyncio
-    async def test_page_image_uses_in_process_cache(self):
+            client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+
+            resp = client.get(f"/documents/{bad_id}/pages/1/image")
+
+        assert resp.status_code == 400
+        assert resp.json()["detail"] == "Invalid document_id format"
+        assert profile_db.execute.await_count == 0
+        assert master_db.commit.await_count == 0
+
+    def test_page_image_uses_in_process_cache(self):
         """F-005: Repeated requests should not re-render the same page image."""
         import api.documents as documents_api
-        from api.documents import get_page_image
+        from api.documents import router as documents_router
+        from core.auth import get_profile_db_session
+        from tests.support.routes import route_client
 
         # Clear any prior cache state from other tests
         with documents_api._page_image_cache_lock:
             documents_api._page_image_cache.clear()
 
         document_id = "11111111-1111-4111-8111-111111111111"
-        session = MagicMock(profile_id="profile-1")
 
         mock_doc = MagicMock()
         mock_doc.id = document_id
@@ -267,26 +282,37 @@ class TestPageImageEndpoint:
             patch.dict("sys.modules", {"pdfplumber": fake_pdfplumber}),
             patch("api.documents.get_decrypted_document", return_value=BytesIO(b"%PDF-FAKE")),
         ):
-            r1 = await get_page_image(document_id, 1, session, profile_db, master_db)
-            r2 = await get_page_image(document_id, 1, session, profile_db, master_db)
+            with route_client(
+                documents_router, "/documents", profile_id="profile-1", master_db=master_db
+            ) as client:
 
-        assert r1.media_type == "image/png"
-        assert r1.body == png_bytes
-        assert r2.body == png_bytes
+                async def _override_profile_db():
+                    return profile_db
+
+                client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+
+                r1 = client.get(f"/documents/{document_id}/pages/1/image")
+                r2 = client.get(f"/documents/{document_id}/pages/1/image")
+
+        for r in (r1, r2):
+            assert r.status_code == 200
+            assert r.headers["content-type"] == "image/png"
+            assert r.headers["cache-control"].startswith("private, max-age=")
+            assert r.content == png_bytes
         assert fake_pdfplumber.open.call_count == 1
         assert master_db.commit.await_count == 2
 
-    @pytest.mark.asyncio
-    async def test_page_image_out_of_range_does_not_audit(self):
+    def test_page_image_out_of_range_does_not_audit(self):
         """Out-of-range pages should return 404 without writing an audit row."""
         import api.documents as documents_api
-        from api.documents import get_page_image
+        from api.documents import router as documents_router
+        from core.auth import get_profile_db_session
+        from tests.support.routes import route_client
 
         with documents_api._page_image_cache_lock:
             documents_api._page_image_cache.clear()
 
         document_id = "11111111-1111-4111-8111-111111111111"
-        session = MagicMock(profile_id="profile-1")
 
         mock_doc = MagicMock()
         mock_doc.id = document_id
@@ -324,8 +350,17 @@ class TestPageImageEndpoint:
             patch.dict("sys.modules", {"pdfplumber": fake_pdfplumber}),
             patch("api.documents.get_decrypted_document", return_value=BytesIO(b"%PDF-FAKE")),
         ):
-            with pytest.raises(Exception) as exc_info:
-                await get_page_image(document_id, 2, session, profile_db, master_db)
+            with route_client(
+                documents_router, "/documents", profile_id="profile-1", master_db=master_db
+            ) as client:
 
-        assert getattr(exc_info.value, "status_code", None) == 404
+                async def _override_profile_db():
+                    return profile_db
+
+                client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+
+                resp = client.get(f"/documents/{document_id}/pages/2/image")
+
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "Page 2 not found (document has 1 pages)"
         assert master_db.commit.await_count == 0
