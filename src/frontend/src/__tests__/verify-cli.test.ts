@@ -506,6 +506,9 @@ describe('the run Playwright is given', () => {
     expect(s.dataParentExistedDuringRun).toEqual([true]); // server mode does not create vaults; the CLI must
     expect(env.HC_E2E_REAL_PDF).toBe(join(FRONTEND, 'e2e/fixtures/synthetic-lab.pdf'));
     expect(existsSync(env.HC_E2E_REAL_PDF)).toBe(true);
+    // vite.config.ts loadEnv also reads .env.local / .env.development(.local), which the patient-data gate does not see;
+    // a variable in process.env wins over those files, so the dev proxy target is pinned, not only refused when inherited
+    expect(env.VITE_DEV_API_ORIGIN).toBe('http://127.0.0.1:8000');
     expect(JSON.parse(env.CORS_ORIGINS)).toEqual(expect.arrayContaining(['http://127.0.0.1:3000', 'http://localhost:3000']));
     expect(env.NO_COLOR).toBe('1');
     expect(env.FORCE_COLOR).toBe('0');
