@@ -348,3 +348,68 @@ def test_hc_agl_028_noqa_and_per_file_ignore_do_not_hide_e722(tmp_path):
     result = _run(ignored, _empty_baseline(tmp_path))
     assert result.returncode == 1, result.stdout + result.stderr
     assert "E722" in result.stdout
+
+
+E712_LINE = "    return query.filter(model.flag == True)"
+E712_BODY = "def f(query, model):\n{line}\n"
+
+
+def _e712_tree(tmp_path: Path, suffix: str = "") -> Path:
+    body = E712_BODY.format(line=E712_LINE + suffix)
+    return _tree(tmp_path, {"modules/planted.py": body})
+
+
+def _assert_e712_fails_with_agent_text(result) -> None:
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "modules/planted.py:2:" in result.stdout
+    assert "E712" in result.stdout
+    assert "column.is_(True)" in result.stdout
+    assert 'Do not add "# noqa: E712"' in result.stdout
+
+
+def test_hc_agl_029_planted_e712_fails_with_agent_text(tmp_path):
+    result = _run(_e712_tree(tmp_path), _empty_baseline(tmp_path))
+    _assert_e712_fails_with_agent_text(result)
+    assert "modules/planted.py:2:25 E712" in result.stdout
+
+
+def test_hc_agl_030_bare_noqa_e712_does_not_hide_the_site(tmp_path):
+    result = _run(_e712_tree(tmp_path, "  # noqa: E712"), _empty_baseline(tmp_path))
+    _assert_e712_fails_with_agent_text(result)
+
+
+def test_hc_agl_031_reasoned_noqa_e712_does_not_hide_the_site(tmp_path):
+    result = _run(_e712_tree(tmp_path, "  # noqa: E712 - some reason"), _empty_baseline(tmp_path))
+    _assert_e712_fails_with_agent_text(result)
+
+
+def test_hc_agl_032_pyproject_ignores_do_not_hide_e712(tmp_path):
+    per_file = _e712_tree(tmp_path / "per_file")
+    text = (per_file / "pyproject.toml").read_text(encoding="utf-8")
+    header = "[tool.ruff.lint.per-file-ignores]\n"
+    assert header in text
+    text = text.replace(header, header + '"modules/planted.py" = ["E712"]\n')
+    (per_file / "pyproject.toml").write_text(text, encoding="utf-8")
+    _assert_e712_fails_with_agent_text(_run(per_file, _empty_baseline(tmp_path)))
+    global_ignore = _e712_tree(tmp_path / "global")
+    path = global_ignore / "pyproject.toml"
+    text = path.read_text(encoding="utf-8")
+    header = "[tool.ruff.lint]\n"
+    assert header in text
+    path.write_text(text.replace(header, header + 'extend-ignore = ["E712"]\n', 1), encoding="utf-8")
+    _assert_e712_fails_with_agent_text(_run(global_ignore, _empty_baseline(tmp_path)))
+
+
+def test_hc_agl_033_baselined_e712_passes_and_a_second_copy_fails(tmp_path):
+    root = _e712_tree(tmp_path)
+    baseline = _write_baseline(root, tmp_path)
+    assert '"code": "E712"' in baseline.read_text(encoding="utf-8")
+    assert _run(root, baseline).returncode == 0
+    body = E712_BODY.format(line=E712_LINE) + "\n\n" + E712_BODY.format(line=E712_LINE).replace(
+        "def f(", "def f2("
+    )
+    (root / "modules" / "planted.py").write_text(body, encoding="utf-8")
+    result = _run(root, baseline)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "modules/planted.py:6:" in result.stdout
+    assert "E712" in result.stdout
