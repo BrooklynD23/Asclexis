@@ -8,6 +8,13 @@ const WAIT_FOR_TIMEOUT_MESSAGE =
   'Fix: wait on the thing you need: await expect(locator).toBeVisible(), page.waitForResponse(url) or expect.poll(fn). ' +
   'Timing-gate settle windows belong in e2e/support/gates.ts. Do not add an eslint-disable or a suppression.';
 
+// GATEWINDOW-GUARD: gateWindow takes only a literal window name and is only called directly; both selectors share this message.
+const GATE_WINDOW_MESSAGE =
+  'gateWindow with something other than a window name written as a string literal, or gateWindow used other than by a direct call. ' +
+  "Why banned: a gate window's length must come from GATE_WINDOWS_MS in e2e/support/gates.ts; a cast (as never, <never>, as unknown as), a variable, an alias or a cast of gateWindow itself hands it a value the type check would refuse. " +
+  "Fix: call gateWindow(page, '<name>') with a key of GATE_WINDOWS_MS (a new window is a new line in that table, in a reviewed diff of gates.ts); to wait for the page, wait on the thing itself (a locator, a response, expect.poll). " +
+  'Do not add an eslint-disable or a suppression.';
+
 // UI-MICRO: named transition properties and the 12 px type floor; raw <button className> belongs to components/ui/ only.
 const BANNED_CLASS_REGEX = '/transition-all|text-\\[(9|10)px\\]/';
 const BANNED_CLASS_MESSAGE =
@@ -95,6 +102,15 @@ export default tseslint.config(
           selector:
             "CallExpression[callee.type='MemberExpression'][callee.property.name='waitForTimeout'], CallExpression[callee.type='MemberExpression'][callee.property.value='waitForTimeout']",
           message: WAIT_FOR_TIMEOUT_MESSAGE,
+        },
+        {
+          selector:
+            "CallExpression[callee.type='Identifier'][callee.name='gateWindow']:not([arguments.length=2][arguments.1.type='Literal'][arguments.1.value=/^[A-Za-z][A-Za-z0-9]*$/])",
+          message: GATE_WINDOW_MESSAGE,
+        },
+        {
+          selector: "Identifier[name='gateWindow']:not(CallExpression > Identifier.callee, ImportSpecifier[local.name='gateWindow'] > Identifier)",
+          message: GATE_WINDOW_MESSAGE,
         },
       ],
     },
