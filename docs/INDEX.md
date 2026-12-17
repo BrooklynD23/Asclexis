@@ -950,6 +950,12 @@ Moved verbatim from the repository README on 2026-10-25 so the README can stay a
 
 Links to: `AGENT.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `README.md`, `config/.env.example`, `src/frontend/e2e/BROWSER_MCP_PLAYBOOK.md`, `src/frontend/e2e/ui-full-verification.spec.ts`
 
+## `docs/evidence/README.md`
+
+**Evidence bundles**
+
+Small, committed proof that a verify run happened and what it saw. Owner decision AGENTIC-UP-Q8 ("Also commit them"): the CI artifacts of a verify run are linked from the PR template, and a trimmed…
+
 ## `docs/features/00_features_index.md`
 
 **HealthCentral Features Index (Current)**
