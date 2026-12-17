@@ -209,37 +209,40 @@
     --dur-show: 480ms;
   }
 
-  /* Dark tokens (plan §2.2). Only used once UI-DARK-FLIP sets data-theme. */
-  :root[data-theme='dark'] {
-    color-scheme: dark;
-    --paper: #141412;
-    --surface-1: #1c1c19;
-    --surface-2: #262521;
-    --surface-3: #302f2a;
-    --ink-1: #eeece6;
-    --ink-2: #c2beb5;
-    --ink-3: #a29e95;
-    --line: #2f2e2a;
-    --line-strong: #77736b;
-    --accent: #6fc6b3;
-    --accent-hover: #86d1c0;
-    --accent-ink: #8ad3c2;
-    --accent-subtle: #1d332e;
-    --on-accent: #0b1d19;
-    --on-status: #0b1d19;
-    --caution: #e7b867;
-    --caution-subtle: #2e2615;
-    --outside: #f09c88;
-    --outside-subtle: #33201b;
-    --verified: #8fcb9f;
-    --verified-subtle: #1c2b21;
-    --info: #9dbee3;
-    --info-subtle: #1c2633;
-    --band: #1f3530;
-    --pencil: #a29e95;
-    --tint: #ffffff;
-    --scrim: #000000;
-    --thumb: #c2beb5;
+  /* Dark tokens (plan §2.2), on screen only. Print always resolves to the light tokens above: a recovery code printed
+     from a dark page would be light ink on white paper. */
+  @media screen {
+    :root[data-theme='dark'] {
+      color-scheme: dark;
+      --paper: #141412;
+      --surface-1: #1c1c19;
+      --surface-2: #262521;
+      --surface-3: #302f2a;
+      --ink-1: #eeece6;
+      --ink-2: #c2beb5;
+      --ink-3: #a29e95;
+      --line: #2f2e2a;
+      --line-strong: #77736b;
+      --accent: #6fc6b3;
+      --accent-hover: #86d1c0;
+      --accent-ink: #8ad3c2;
+      --accent-subtle: #1d332e;
+      --on-accent: #0b1d19;
+      --on-status: #0b1d19;
+      --caution: #e7b867;
+      --caution-subtle: #2e2615;
+      --outside: #f09c88;
+      --outside-subtle: #33201b;
+      --verified: #8fcb9f;
+      --verified-subtle: #1c2b21;
+      --info: #9dbee3;
+      --info-subtle: #1c2633;
+      --band: #1f3530;
+      --pencil: #a29e95;
+      --tint: #ffffff;
+      --scrim: #000000;
+      --thumb: #c2beb5;
+    }
   }
 
   html {

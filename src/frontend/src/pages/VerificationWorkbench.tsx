@@ -27,6 +27,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { apiGet, ApiError } from '@/services/api';
 import { PageImageOverlay } from '@/components/PageImageOverlay';
 import { ObservationSourceTrace } from '@/components/results/SourceTrace';
+import { orderedRange } from '@/components/results/RangeTick';
 import { EntityDetailView, InkMarker } from '@/components/documents/EntityDetailView';
 import { ExtractionConfidenceBadge } from '@/components/documents/ExtractionConfidenceBadge';
 import type { Observation, DocumentPage, BoundingBox, Document } from '@/services/types';
@@ -63,7 +64,8 @@ function rangeStateOf(observation: Observation): 'above-range' | 'below-range' |
   const flag = (observation.flag ?? '').replace(/[()\s]/g, '').toUpperCase();
   if (HIGH_FLAGS.has(flag)) return 'above-range';
   if (LOW_FLAGS.has(flag)) return 'below-range';
-  const { value, ref_low: low, ref_high: high } = observation;
+  const { value } = observation;
+  const { low, high } = orderedRange(observation.ref_low, observation.ref_high);
   if (typeof value === 'number') {
     if (high !== null && value > high) return 'above-range';
     if (low !== null && value < low) return 'below-range';
@@ -192,12 +194,13 @@ function VerifyButton({ observation, onVerify }: { observation: Observation; onV
 
 function formatRefRange(observation: Observation): string {
   if (observation.ref_range_text) return observation.ref_range_text;
-  if (observation.ref_low !== null && observation.ref_high !== null) {
-    return `${observation.ref_low}-${observation.ref_high}`;
+  const { low, high } = orderedRange(observation.ref_low, observation.ref_high);
+  if (low !== null && high !== null) {
+    return `${low}-${high}`;
   }
   // One limit only: say which side, so "Above the report's range" never sits beside "- mg/dL".
-  if (observation.ref_high !== null) return `≤ ${observation.ref_high}`;
-  if (observation.ref_low !== null) return `≥ ${observation.ref_low}`;
+  if (high !== null) return `≤ ${high}`;
+  if (low !== null) return `≥ ${low}`;
   return '-';
 }
 

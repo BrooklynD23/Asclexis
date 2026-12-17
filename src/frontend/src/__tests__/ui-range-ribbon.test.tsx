@@ -830,3 +830,28 @@ describe('RangeTick', () => {
     });
   }
 });
+
+describe('RangeTick inverted range (HC-ROS-006, RANGE-ORDER-SINGLE)', () => {
+  // Blind spot: no page reaches RangeTick with an inverted pair today, because ReferenceRangeComparison (its only
+  // product consumer) returns first (HC-ROS-005). This guards the glyph's own read, so a later caller cannot draw
+  // a band between two bounds that are in the wrong order.
+  it('HC-ROS-006: an inverted pair (99/70) draws no band and no edges, one marker at the centre, and no NaN', async () => {
+    const { RangeTick } = await loadTick();
+    const { container } = render(<RangeTick value={80} refLow={99} refHigh={70} />);
+    expect(container.querySelector('svg')).not.toBeNull();
+    expect(container.querySelector('[data-band]')).toBeNull();
+    expect(container.querySelector('[data-band-edge]')).toBeNull();
+    const markers = container.querySelectorAll('[data-marker]');
+    expect(markers).toHaveLength(1);
+    expect(Number(markers[0].getAttribute('cx'))).toBeCloseTo(32, 1);
+    expect(container.innerHTML).not.toMatch(/NaN|Infinity/);
+  });
+
+  // Blind spot: a pin on equal bounds only. A pair that merely looks inverted at another scale is not tried here.
+  it('HC-ROS-006: control: equal bounds (5/5) keep both edges', async () => {
+    const { RangeTick } = await loadTick();
+    const { container } = render(<RangeTick value={5} refLow={5} refHigh={5} />);
+    expect(container.querySelector('[data-band-edge="low"]')).not.toBeNull();
+    expect(container.querySelector('[data-band-edge="high"]')).not.toBeNull();
+  });
+});

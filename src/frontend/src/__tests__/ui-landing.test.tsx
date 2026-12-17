@@ -428,6 +428,53 @@ describe('HC-UILAND-002 (range words): a chip is shown only where the report\'s 
   });
 });
 
+describe('HC-ROS-001 (RANGE-ORDER-SINGLE): an inverted stored range (low above high) is read as no range', () => {
+  // Blind spot: these rows come through the mocked API, so they prove how this page reads a stored 99/70 pair, not
+  // that the app can still store one (new rows are swapped on the way in, PR 558; only older rows are inverted).
+  // The latest-results card is the only reader here; the Verify page and the source sheet have their own ids.
+  async function rowFor(over: Partial<Observation>) {
+    server.documents = [makeDoc()];
+    server.observations = [makeObservation({ user_verified: true, ...over })];
+    await renderOverview();
+    return screen.findByTestId('overview-latest-glucose');
+  }
+
+  it('HC-ROS-001: 99/70 with no flag shows no "In range" chip and no "the report\'s range" chip, above, inside or below', async () => {
+    // 80, 120 and 50 are the three places the raw pair used to give a verdict for (below 99, above 70, both).
+    for (const value of [80, 120, 50]) {
+      cleanup();
+      const row = await rowFor({ value, ref_low: 99, ref_high: 70, ref_range_text: null });
+      expect(within(row).queryByText('In range')).toBeNull();
+      expect(within(row).queryByText(/the report's range/)).toBeNull();
+      // The row itself is present, so a missing chip is not a missing row.
+      expect(within(row).getByText(`${value} mg/dL`)).toBeInTheDocument();
+    }
+  });
+
+  it('HC-ROS-001: 99/70 with H or L takes the no-range path: the flag alone gives the chip', async () => {
+    // Values chosen so the raw pair disagrees with the flag (80 is below 99, 120 is above 70): today H and L show nothing.
+    expect(
+      within(await rowFor({ value: 80, flag: 'H', ref_low: 99, ref_high: 70 })).getByText("Above the report's range")
+    ).toBeInTheDocument();
+    cleanup();
+    expect(
+      within(await rowFor({ value: 120, flag: 'L', ref_low: 99, ref_high: 70 })).getByText("Below the report's range")
+    ).toBeInTheDocument();
+  });
+
+  // Blind spot: a pin on what already works. It fails only if the fix treats equal or ordered bounds as inverted.
+  it('HC-ROS-001: controls, 80/80 and 70/99 at value 80, still read "In range"', async () => {
+    for (const [low, high] of [
+      [80, 80],
+      [70, 99],
+    ]) {
+      cleanup();
+      const row = await rowFor({ value: 80, ref_low: low, ref_high: high });
+      expect(within(row).getByText('In range')).toBeInTheDocument();
+    }
+  });
+});
+
 describe('HC-UILAND-002 (first run -> import): the first-run Overview leaves no empty observation lists in the cache', () => {
   it('HC-UILAND-002: with no documents no observation list is requested or cached; after the import the count is the API\'s and nothing else is ever shown', async () => {
     const { client } = await renderOverview();

@@ -11,7 +11,7 @@
  */
 
 import { test, expect } from '@playwright/test';
-import { openAuthenticatedPage, seedAuthenticatedSession } from './support/auth';
+import { E2E_API_URL, ensureE2EProfile, openAuthenticatedPage, seedAuthenticatedSession } from './support/auth';
 
 const mockChatResponse = {
   segments: [
@@ -173,36 +173,43 @@ test.describe('RAG Assistant Feature', () => {
 });
 
 test.describe('Assistant API Endpoints', () => {
-  test('E2E-RAG-004a: Glossary endpoint returns 200', async ({ request: _request }) => {
-    // This test directly hits the API to verify the endpoint works
-    // Note: Requires backend to be running
+  test('E2E-RAG-004a: Glossary endpoint returns 200', async ({ request }) => {
+    // Hits the real backend with the e2e profile's token.
+    const { access_token } = await ensureE2EProfile(request);
+    const headers = { Authorization: `Bearer ${access_token}` };
 
-    // First we need to get an auth token
-    // For now, skip if auth not available
-    test.skip(true, 'Requires authenticated API access');
+    const response = await request.get(`${E2E_API_URL}/assistant/glossary/hemoglobin`, { headers });
+    expect(response.status(), await response.text()).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.term).toBe('Hemoglobin');
+    expect(body.definition).toMatch(/red blood cells/i);
+    expect(body.related_terms).toContain('hematocrit');
 
-    // const response = await request.get('/api/assistant/glossary/hemoglobin', {
-    //   headers: { Authorization: `Bearer ${token}` }
-    // });
-    // expect(response.status()).toBe(200);
-    // const body = await response.json();
-    // expect(body.term).toBeDefined();
-    // expect(body.definition).toBeDefined();
+    // The route is behind auth, and an unknown term is a 404, not an empty 200.
+    const anonymous = await request.get(`${E2E_API_URL}/assistant/glossary/hemoglobin`);
+    expect(anonymous.status()).toBe(401);
+    const unknown = await request.get(`${E2E_API_URL}/assistant/glossary/zzznotaterm`, { headers });
+    expect(unknown.status()).toBe(404);
   });
 
-  test('E2E-RAG-004b: Test intent endpoint returns 200', async ({ request: _request }) => {
-    // This test directly hits the API to verify the endpoint works
-    // Note: Requires backend to be running
+  test('E2E-RAG-004b: Test intent endpoint returns 200', async ({ request }) => {
+    // Hits the real backend with the e2e profile's token.
+    const { access_token } = await ensureE2EProfile(request);
+    const headers = { Authorization: `Bearer ${access_token}` };
 
-    test.skip(true, 'Requires authenticated API access');
+    const response = await request.get(`${E2E_API_URL}/assistant/test-intent/glucose`, { headers });
+    expect(response.status(), await response.text()).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body.analyte).toBe('glucose');
+    expect(body.analyte_display_name).toBe('Blood Glucose');
+    expect(body.intent_summary).toMatch(/sugar in your blood/i);
+    expect(body.citations).toHaveLength(1);
 
-    // const response = await request.get('/api/assistant/test-intent/glucose', {
-    //   headers: { Authorization: `Bearer ${token}` }
-    // });
-    // expect(response.status()).toBe(200);
-    // const body = await response.json();
-    // expect(body.analyte).toBeDefined();
-    // expect(body.intent_summary).toBeDefined();
+    // The route is behind auth, and an unknown analyte is a 404, not an empty 200.
+    const anonymous = await request.get(`${E2E_API_URL}/assistant/test-intent/glucose`);
+    expect(anonymous.status()).toBe(401);
+    const unknown = await request.get(`${E2E_API_URL}/assistant/test-intent/zzznotananalyte`, { headers });
+    expect(unknown.status()).toBe(404);
   });
 });
 

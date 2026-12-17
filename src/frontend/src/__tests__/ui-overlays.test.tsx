@@ -20,6 +20,30 @@ import { Popover } from '@/components/ui/Popover';
 // the real framer-motion component still renders underneath.
 const motionRecords = vi.hoisted(() => [] as Array<{ tag: string; props: Record<string, unknown> }>);
 
+// framer-motion keeps the requestAnimationFrame it finds at import, so fake timers
+// installed later would not move its frames. This forwarder is in place before that
+// import: it calls the real one, or the fake one while vi.useFakeTimers() is on (HC-UIOV-007).
+const fakeFrames = vi.hoisted(() => {
+  const real = window.requestAnimationFrame.bind(window);
+  const waiting = new Set<FrameRequestCallback>();
+  const forward = (callback: FrameRequestCallback): number => {
+    if (window.requestAnimationFrame === forward) return real(callback);
+    waiting.add(callback);
+    return window.requestAnimationFrame((time) => {
+      waiting.delete(callback);
+      callback(time);
+    });
+  };
+  window.requestAnimationFrame = forward;
+  return {
+    /** Call after vi.useRealTimers(): a frame left on the fake clock would never run and framer's loop would stop for the rest of the file. */
+    release() {
+      for (const callback of waiting) real(callback);
+      waiting.clear();
+    },
+  };
+});
+
 vi.mock('framer-motion', async (importOriginal) => {
   const React = await import('react');
   const actual = await importOriginal<typeof import('framer-motion')>();
@@ -525,22 +549,36 @@ describe('HC-UIOV-007 still: no opacity, scale or translate on T0 content (vites
 
   it.each(cases)('%s still (reduced motion: %s) renders M0 for a [data-t0] child', async (kind, reduce) => {
     setReducedMotion(reduce);
-    const user = userEvent.setup();
-    renderOverlay(kind, true);
-    await user.click(triggerOf(kind));
+    // Fake timers from before the click, so a timer the open starts is on the fake clock.
+    // shouldAdvanceTime keeps that clock moving while the click is awaited.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTimeAsync });
+      renderOverlay(kind, true);
+      await user.click(triggerOf(kind));
 
-    const content = screen.getByRole(ROLE[kind]);
-    const t0 = content.querySelector<HTMLElement>('[data-t0]');
-    expect(t0).not.toBeNull();
-    const props = contentMotion(ROLE[kind]);
-    expect(props.initial, 'initial').toBeUndefined();
-    expect(props.animate, 'animate').toBeUndefined();
-    expect(props.exit, 'exit').toBeUndefined();
-    expect(motionProblems(t0 as HTMLElement)).toEqual([]);
+      const content = screen.getByRole(ROLE[kind]);
+      const t0 = content.querySelector<HTMLElement>('[data-t0]');
+      expect(t0).not.toBeNull();
+      const props = contentMotion(ROLE[kind]);
+      expect(props.initial, 'initial').toBeUndefined();
+      expect(props.animate, 'animate').toBeUndefined();
+      expect(props.exit, 'exit').toBeUndefined();
+      expect(motionProblems(t0 as HTMLElement)).toEqual([]);
 
-    // A motion that starts after the opening click would show by now.
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(motionProblems(t0 as HTMLElement)).toEqual([]);
+      // A motion that starts after the opening click would show by now. 300 ms in
+      // 20 ms steps: React renders when each act ends, so one 300 ms act would leave
+      // a render that a timer asks for until after the clock has stopped.
+      for (let elapsed = 0; elapsed < 300; elapsed += 20) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(20);
+        });
+      }
+      expect(motionProblems(t0 as HTMLElement)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      fakeFrames.release();
+    }
   });
 
   // Control: proves motionProblems can fail. A non-still dialog starts at opacity 0.

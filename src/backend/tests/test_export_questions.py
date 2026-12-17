@@ -23,8 +23,6 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core.auth import Session
-from core.time import utcnow
 from modules.export import ExportModule, QuestionPrompt
 
 TODAY = date(2026, 7, 12)
@@ -308,20 +306,9 @@ class TestBackwardCompatibility:
 # Route-level: POST /export/questions includes the new sources
 # ---------------------------------------------------------------------------
 
-from api.export import generate_questions as questions_route  # noqa: E402
-
-
-def _make_session(profile_id: str = "test-profile") -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="Test Profile",
-        expires_at=utcnow() + timedelta(hours=1),
-    )
-
 
 class TestQuestionsRoute:
-    @pytest.mark.asyncio
-    async def test_hc_qgn_013_route_includes_new_sources_and_audits(self, monkeypatch):
+    def test_hc_qgn_013_route_includes_new_sources_and_audits(self, monkeypatch):
         obs = [
             {
                 "id": str(uuid.uuid4()),
@@ -349,32 +336,38 @@ class TestQuestionsRoute:
         monkeypatch.setattr("api.export.log_export_event", audit_mock)
 
         master_db = AsyncMock()
-        result = await questions_route(
-            session=_make_session(),
-            from_date=None,
-            to_date=None,
-            profile_db=AsyncMock(),
-            master_db=master_db,
-        )
+        with route_client(
+            export_api.router, "/export", profile_id="test-profile", master_db=master_db
+        ) as client:
 
-        categories = {item.category for item in result}
+            async def _override_profile_db():
+                return AsyncMock()
+
+            client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+            resp = client.post("/export/questions")
+
+        assert resp.status_code == 200, resp.text
+        result = resp.json()
+
+        categories = {item["category"] for item in result}
         assert "abnormal" in categories  # existing source keeps working
         assert "clarification" in categories
         assert "medication_change" in categories
 
         # Backward-compatible response shape: original fields still present.
         for item in result:
-            assert item.question
-            assert item.context is not None
-            assert isinstance(item.related_analytes, list)
+            assert item["question"]
+            assert item["context"] is not None
+            assert isinstance(item["related_analytes"], list)
 
         # New provenance fields exposed on the response model.
-        clarification = next(item for item in result if item.category == "clarification")
-        assert clarification.source_kind == "care_task"
-        assert clarification.source_id == task["id"]
+        clarification = next(item for item in result if item["category"] == "clarification")
+        assert clarification["source_kind"] == "care_task"
+        assert clarification["source_id"] == task["id"]
         # EXPORT-QUESTIONS-CONTEXT: source_quote no longer rides the wire.
         for item in result:
-            assert "source_quote" not in item.model_dump()
+            assert "source_quote" not in item
+        assert 'The note says: "Follow up with endocrinology"' in clarification["question"]
 
         audit_mock.assert_awaited_once()
         assert audit_mock.await_args.kwargs["export_type"] == "questions"

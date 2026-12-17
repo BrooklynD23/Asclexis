@@ -45,9 +45,6 @@ test.describe('Settings Page Smoke Tests', () => {
     await openAuthenticatedPage(page, request, '/settings?section=advanced');
     await openAdvanced(page);
 
-    // Wait for page to load
-    await page.waitForTimeout(2000);
-
     // Should show tier selection options (low/mid/high)
     await expect(
       page.getByText(/low|lightweight|basic/i).first()
