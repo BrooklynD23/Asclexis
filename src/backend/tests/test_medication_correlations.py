@@ -19,7 +19,13 @@ import pytest
 
 from api.medications import router as medications_router
 from core.auth import get_profile_db_session
-from tests.support.master_db import audit_rows, make_master_db, seed_profile, use_master
+from tests.support.master_db import (
+    audit_rows,
+    make_master_db,
+    route_denials_to,
+    seed_profile,
+    use_master,
+)
 from tests.support.routes import route_client
 
 MEDICATION_ID = "11111111-1111-4111-8111-111111111111"
@@ -208,9 +214,10 @@ def test_hc_mcorr_007_missing_medication_returns_404(master):
     assert audit_rows(master) == []
 
 
-def test_hc_mcorr_008_other_profile_is_rejected(master):
+def test_hc_mcorr_008_other_profile_is_rejected(master, monkeypatch):
     """Per-profile isolation: a medication belonging to another profile must
     not be readable even with a valid session."""
+    route_denials_to(monkeypatch, master)
     med = _medication(
         started=datetime(2026, 1, 1, tzinfo=timezone.utc), profile_id="profile-b"
     )
@@ -223,7 +230,11 @@ def test_hc_mcorr_008_other_profile_is_rejected(master):
     # never read before the ownership check refused.
     assert len(db.statements) == 1
     assert "Metformin" not in response.text
-    assert audit_rows(master) == []
+    # Exactly one denial row, and no correlations "viewed" row.
+    assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id)
+            for r in audit_rows(master)] == [
+        ("denial.cross_profile", "profile-a", "medication", None)
+    ]
 
 
 def test_hc_mcorr_009_invalid_uuid_rejected(master):

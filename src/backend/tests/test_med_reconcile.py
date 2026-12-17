@@ -30,7 +30,13 @@ from modules.med_reconcile import (
     SUGGESTION_TYPES,
     derive_reconciliation_suggestions,
 )
-from tests.support.master_db import audit_rows, make_master_db, seed_profile, use_master
+from tests.support.master_db import (
+    audit_rows,
+    make_master_db,
+    route_denials_to,
+    seed_profile,
+    use_master,
+)
 from tests.support.routes import route_client
 
 # ---------------------------------------------------------------------------
@@ -505,7 +511,8 @@ class TestReconciliationEndpoint:
         assert result[0]["source_quote"] == ent.quote
         _assert_one_reconcile_audit(master, doc_id, count=1)
 
-    def test_hc_mrec_024_endpoint_403_when_wrong_profile(self, master):
+    def test_hc_mrec_024_endpoint_403_when_wrong_profile(self, master, monkeypatch):
+        route_denials_to(monkeypatch, master)
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id, profile_id="other-profile")
         profile_db = _sequential_db([_ScalarResult(one=doc)])
@@ -514,7 +521,11 @@ class TestReconciliationEndpoint:
 
         assert response.status_code == 403, response.text
         assert response.json()["detail"] == "Access denied to this document"
-        assert audit_rows(master) == []
+        # Exactly one denial row, and no reconcile "viewed" row.
+        rows = audit_rows(master)
+        assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id) for r in rows] == [
+            ("denial.cross_profile", "test-profile", "document", None)
+        ]
 
     def test_hc_mrec_025_endpoint_404_when_document_missing(self, master):
         profile_db = _sequential_db([_ScalarResult(one=None)])

@@ -23,6 +23,7 @@ from modules.extract_imaging import extract_imaging_entities
 from modules.extract_pathology import extract_pathology_entities
 from modules.extract_spans import EXTRACTION_VERSION, with_span
 from modules.extract_visit_notes import extract_visit_note_entities
+from tests.support.master_db import audit_rows, make_master_db, route_denials_to
 from tests.support.migrations import PROFILE_HEAD
 from tests.support.routes import route_client
 
@@ -284,7 +285,9 @@ class TestEntityVerificationEndpoint:
         assert resp.json()["detail"] == "Entity not found"
         profile_db.commit.assert_not_awaited()
 
-    def test_hc_span_008_patch_403_when_wrong_profile(self):
+    def test_hc_span_008_patch_403_when_wrong_profile(self, tmp_path, monkeypatch):
+        denials = make_master_db(tmp_path)
+        route_denials_to(monkeypatch, denials)
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id, profile_id="other-profile")
         profile_db, master_db = self._mock_dbs(doc, None)
@@ -298,6 +301,10 @@ class TestEntityVerificationEndpoint:
         assert resp.status_code == 403
         assert resp.json()["detail"] == "Access denied to this document"
         profile_db.commit.assert_not_awaited()
+        # The refusal is audited once (its own session), and nothing else is.
+        assert [(r.event_type, r.entity_type, r.entity_id) for r in audit_rows(denials)] == [
+            ("denial.cross_profile", "document", None)
+        ]
 
 
 # ---------------------------------------------------------------------------

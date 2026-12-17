@@ -20,7 +20,13 @@ import api.observations as obs_api
 from core.auth import get_profile_db_session
 from core.profile_database import ProfileDatabaseBase
 from models import Document, Observation
-from tests.support.master_db import audit_rows, make_master_db, seed_profile, use_master
+from tests.support.master_db import (
+    audit_rows,
+    make_master_db,
+    route_denials_to,
+    seed_profile,
+    use_master,
+)
 from tests.support.routes import route_client
 
 PROFILE = "profile-a"
@@ -150,9 +156,10 @@ async def test_hc_vsn_003_edit_on_verified_row_still_verifies_and_audits(profile
 
 @pytest.mark.asyncio
 async def test_hc_vsn_004_plain_verify_on_another_profiles_verified_row_is_refused(
-    profile_db, master
+    profile_db, master, monkeypatch
 ):
     """The no-op answers with the stored row, so it must sit behind the access check."""
+    route_denials_to(monkeypatch, master)
     doc_id, foreign = await _seed(profile_db, verified=True, owner=OTHER)
     resp = _verify(profile_db, master, foreign, {})
     assert resp.status_code == 403, resp.text
@@ -163,4 +170,8 @@ async def test_hc_vsn_004_plain_verify_on_another_profiles_verified_row_is_refus
     assert obs.version == 3
     assert obs.user_verified is True and obs.verified_at == VERIFIED_AT
     assert (await _doc(profile_db, doc_id)).verified_at == VERIFIED_AT
-    assert audit_rows(master) == []
+    # Exactly one denial row, and no observation.verify row.
+    rows = audit_rows(master)
+    assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id) for r in rows] == [
+        ("denial.cross_profile", PROFILE, "observation", None)
+    ]

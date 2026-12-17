@@ -33,7 +33,13 @@ from modules.highlights import (
     derive_highlights,
     derive_observation_highlights,
 )
-from tests.support.master_db import audit_rows, make_master_db, seed_profile, use_master
+from tests.support.master_db import (
+    audit_rows,
+    make_master_db,
+    route_denials_to,
+    seed_profile,
+    use_master,
+)
 from tests.support.routes import route_client
 
 # ---------------------------------------------------------------------------
@@ -415,7 +421,8 @@ class TestDocumentHighlightsEndpoint:
         assert audit_rows(master) == []
 
     @pytest.mark.asyncio
-    async def test_hc_hlt_018_403_when_wrong_profile(self, real_profile_db, master):
+    async def test_hc_hlt_018_403_when_wrong_profile(self, real_profile_db, master, monkeypatch):
+        route_denials_to(monkeypatch, master)
         db = real_profile_db
         doc_id = str(uuid.uuid4())
         db.add(_make_document(doc_id, profile_id="other-profile"))
@@ -427,9 +434,13 @@ class TestDocumentHighlightsEndpoint:
 
         assert response.status_code == 403, response.text
         assert response.json()["detail"] == "Access denied to this document"
-        # Nothing of the other profile's document is served, and nothing is audited as viewed.
+        # Nothing of the other profile's document is served, and nothing is audited as viewed:
+        # the refusal's own denial row is the only row.
         assert "abnormal_value" not in response.text
-        assert audit_rows(master) == []
+        assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id)
+                for r in audit_rows(master)] == [
+            ("denial.cross_profile", "test-profile", "document", None)
+        ]
 
     @pytest.mark.asyncio
     async def test_hc_hlt_018b_400_on_non_uuid_document_id(self, real_profile_db, master):
