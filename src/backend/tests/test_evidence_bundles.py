@@ -1,4 +1,4 @@
-"""HC-EVB-001..013: the evidence-bundle guard (AGU-VERIFY-BUNDLE, owner AGENTIC-UP-Q8).
+"""HC-EVB-001..028: the evidence-bundle guard (AGU-VERIFY-BUNDLE, owner AGENTIC-UP-Q8).
 
 A bundle is a folder under docs/evidence/ that holds a manifest.json. Bundles are committed proof that a verify
 run happened, and they may come from synthetic profiles only. The guard below is a set of functions that take a
@@ -17,10 +17,23 @@ because the allowlisted "Test Patient" holds the label word "Patient": masked, "
 label and looks clean. The cost: a capitalised word that is not a label word right after "Test Patient" ("Test
 Patient Imported") is read as a name and refused, although every value on the line is synthetic. The guard cannot
 tell it from a real name.
+Strict redaction has no dash rule (owner REDACT-NG-DIFF-B-Q, "Guard only"), so the guard has its own,
+dash_label_name: a capitalised name after "Patient" / "Name" / "Patient Name" / "Test Patient" and a spaced dash,
+en dash or em dash ("Patient - <Name>"). It reads the masked lines (the masks right after the dash dropped), the line
+as written, and a copy of the line as written with the whole allowlisted values right after the dash dropped, so a name
+after an allowlisted value is found when only spaces separate them, after "Patient -" and after "Test Patient -". The
+two line-as-written reads use the same filter as the third scan. It over-refuses on purpose ("Patient - Fasting" is
+refused); the logs are synthetic.
 What it cannot see: a bare name with no label ("Patient:", "Name:", ...) in a log, because strict redaction only
-finds labelled names ("Test Patient - <name>" is one such line); a name that is itself a label word ("Dr. No",
-"Name: Date") when the label it follows comes from an allowlisted value; and whether the gate result in the
-manifest is true; the fixtures only prove those fields are checked.
+finds labelled names; a lowercase name after a dash ("Patient - zebediah"), which the guard cannot tell from
+prose ("Patient - denies chest pain"); a dash form the rule does not take, each pinned in HC-EVB-028: no space
+before or after the dash ("Patient -<Name>", "Patient- <Name>", "Patient—<Name>"), two hyphens, any dash
+character other than "-", U+2013 and U+2014 (for example U+2010, U+2011, U+2012, U+2212), a colon before the
+dash ("Patient: - <Name>"), an initial instead of a name ("Patient - J. Smith"), a quote before the name, a name
+after an allowlisted value and a punctuation mark or another dash ("Patient - Test Profile, <Name>"); a name
+that is itself a label word ("Dr. No", "Name: Date") when the label
+it follows comes from an allowlisted value; and whether the gate result in the manifest is true; the fixtures
+only prove those fields are checked.
 The scanner never prints the value it found, only the file, the line and the rule, so a failing run cannot copy a
 real patient value into a CI log.
 """
@@ -121,6 +134,32 @@ LABEL_WORD = re.compile(
 )
 LETTER_OR_DIGIT = re.compile(r"[^\W_]")
 
+# Guard-local dash rule (REDACT-DASH-GUARD, owner REDACT-NG-DIFF-B-Q "Guard only": strict redaction gets no dash
+# rule, so the guard has one). Ported from the NG-1 pattern in docs/plans/2026-12-11-redact-name-gaps-plan.md
+# section 7: a "Patient" / "Name" / "Patient Name" label ("name" not after a thing word: "Test Name -" is a
+# column), a spaced "-", en dash or em dash, then 1 to 4 capitalised words; a label word stops the match.
+# Lowercase after the dash ("Patient - denies chest pain") is not caught, on purpose. The thing words are
+# word-bounded here, unlike the plan's pattern: "Profile Name -" ends in "file" but is not "File Name -".
+# Every part is bounded or flat, so the scan is linear in the line.
+DASH_RULE = "dash_label_name"
+_DASH_STOP = (
+    r"(?!(?i:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms)(?![\w\u0300-\u036f-]))"
+)
+_DASH_CAP_WORD = (
+    r"(?:[^\W\d_]['\u2019])?[^\W\d_a-z\u00df-\u00f6\u00f8-\u00ff](?:[^\W\d_]|[\u0300-\u036f])+"
+    r"(?:-(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?"
+)
+_DASH_THING_WORDS = (
+    "test", "analyte", "medication", "drug", "brand", "generic", "specimen", "sample", "product", "panel",
+    "procedure", "study", "file", "lab", "facility", "company", "device",
+)
+DASH_LABEL_NAME = re.compile(
+    r"(?i:\b(?:patient(?:[^\S\n]+name)?|" + "".join(rf"(?<!\b{word}[ \t])" for word in _DASH_THING_WORDS) + "name))"
+    r"[^\S\n]+[-\u2013\u2014][^\S\n]+" + _DASH_STOP + _DASH_CAP_WORD
+    + r"(?:[^\S\n]+" + _DASH_STOP + _DASH_CAP_WORD + r"){0,3}"
+)
+_MASKS_AFTER_DASH = re.compile(r"([-\u2013\u2014][^\S\n]+)(?:" + re.escape(MASK) + r"[^\S\n]*)+")
+
 
 def _strict_finding_spans(line: str) -> list[tuple[str, int, int]]:
     """(rule name, start, end) for each strict finding in `line`; start and end are positions in `line`.
@@ -152,6 +191,16 @@ def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
     """
     ordered = sorted(allowed_values, key=len, reverse=True)
     whole_value = [re.compile(rf"(?<![\w-]){re.escape(value)}(?![\w-])") for value in ordered]
+    # A dash and the whole allowlisted values right after it, repeated; each repeat takes one whole value, so the
+    # scan stays linear in the line.
+    dash_values = (
+        re.compile(
+            r"([-\u2013\u2014][^\S\n]+)(?:(?<![\w-])(?:" + "|".join(re.escape(v) for v in ordered if v)
+            + r")(?![\w-])[^\S\n]*)+"
+        )
+        if any(ordered)
+        else None
+    )
     findings: list[str] = []
     for number, line in enumerate(text.splitlines(), start=1):
         # Two maskings, findings from both: every occurrence, and whole occurrences only (a value glued or
@@ -161,6 +210,14 @@ def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
             plain = plain.replace(value, MASK)
             whole = pattern.sub(MASK, whole)
         rules = {entry.rule_name for masked in {plain, whole} for entry in _engine().redact(masked).metadata}
+        # The masks right after the dash are dropped first: a lowercase mask there would stop the capitalised-word
+        # rule before it reaches a name that follows an allowlisted value ("Patient - Test Profile <name>"). Masks
+        # before the dash stay, so "Patient Test Profile - Saved" does not put the label next to the dash.
+        rules.update(
+            DASH_RULE
+            for masked in {plain, whole}
+            if DASH_LABEL_NAME.search(_MASKS_AFTER_DASH.sub(r"\1", masked))
+        )
         # Third scan, the line as written: masking "Test Patient" also removes the label word "Patient", so
         # "Test Patient: <name>" is clean once masked. A finding here is dropped only when nothing is left of it
         # after the whole allowlisted values and the label words are taken out: no letter and no digit.
@@ -169,6 +226,25 @@ def person_shaped_findings(text: str, allowed_values: list[str]) -> list[str]:
             rest = "".join(" " if i in allowed_at else line[i] for i in range(start, end))
             if LETTER_OR_DIGIT.search(LABEL_WORD.sub(" ", rest)):
                 rules.add(rule)
+        # The dash rule reads the line as written too ("Test Patient - <name>" loses its label once masked), with
+        # the same filter: a match that holds nothing but whole allowlisted values and label words is dropped.
+        # The second copy of the line has the whole allowlisted values right after a dash dropped, so a name after
+        # them is next to the label ("Test Patient - Playwright E2E Profile <name>"): on the line as written the
+        # 4-word cap or the digit in "E2E" stops the scan inside the allowlisted words. Values and masks before
+        # the dash stay.
+        copies = [line]
+        if dash_values:
+            copies.append(dash_values.sub(r"\1", line))
+        for text_copy in copies:
+            copy_allowed_at = (
+                allowed_at
+                if text_copy is line
+                else {i for pattern in whole_value for match in pattern.finditer(text_copy) for i in range(*match.span())}
+            )
+            for match in DASH_LABEL_NAME.finditer(text_copy):
+                rest = "".join(" " if i in copy_allowed_at else text_copy[i] for i in range(*match.span()))
+                if LETTER_OR_DIGIT.search(LABEL_WORD.sub(" ", rest)):
+                    rules.add(DASH_RULE)
         if rules:
             findings.append(f"line {number}: {', '.join(sorted(rules))}")
     return findings
@@ -1001,10 +1077,11 @@ def test_hc_evb_026_an_allowlisted_value_that_holds_a_label_word_cannot_hide_a_n
         "INFO Test Patient: Zebediah Test Profile",
         "INFO Test Patient: Mary Test Patient",
         "INFO Test Patient name: zebediah Test Profile",
+        # Strict redaction has no dash rule; the guard-local dash_label_name rule reads the line as written
+        # (masking "Test Patient" takes the label away). REDACT-DASH-GUARD, owner REDACT-NG-DIFF-B-Q.
+        "INFO Test Patient - Zebediah",
     ):
         assert person_shaped_findings(line, allowed), line
-    # Not a label to strict redaction with or without the allowlist, so the guard cannot see it (module docstring).
-    assert person_shaped_findings("INFO Test Patient - Zebediah", []) == []
     # The same label word inside the value, with allowlisted values only: still clean.
     for line in (
         "INFO Test Patient: Test Patient",
@@ -1013,6 +1090,111 @@ def test_hc_evb_026_an_allowlisted_value_that_holds_a_label_word_cannot_hide_a_n
         "INFO Test Patient DOB",  # "DOB" is a label word, not a name
     ):
         assert person_shaped_findings(line, allowed) == [], line
+
+
+def test_hc_evb_027_a_name_after_a_dash_label_is_refused(tmp_path: Path) -> None:
+    """REDACT-DASH-GUARD: strict redaction has no dash rule (owner REDACT-NG-DIFF-B-Q, "Guard only"), so the guard has one."""
+    allowed = load_allowlist()["values"]
+    for dash in ("-", "\u2013", "\u2014"):
+        for line in (
+            f"INFO Patient {dash} Zebediah",
+            f"INFO Test Patient {dash} Zebediah",
+            f"INFO Patient {dash} Zebediah Quockerwodger",
+            f"INFO Test Patient {dash} Zebediah Quockerwodger",
+            f"INFO Name {dash} Zebediah",
+            f"INFO Name {dash} Zebediah Quockerwodger",
+            f"INFO Patient Name {dash} Zebediah",
+            f"INFO Patient {dash} Zebediah Quockerwodger Smith Jones",
+            f"INFO Patient {dash} Zebediah Test Profile",  # a name, then an allowlisted value
+            f"INFO Profile Name {dash} Zebediah",  # "Profile" ends in the thing word "file"; it is not "file"
+            f"INFO Playwright E2E Profile Name {dash} Zebediah",
+            f"INFO Test Profile Name {dash} Zebediah",
+            f"2026-12-14T10:00:00Z INFO Patient {dash} Zebediah seen",
+        ):
+            for allowance in (allowed, []):
+                found = person_shaped_findings(line, allowance)
+                assert found, line
+                assert "Zebediah" not in " ".join(found), "the scanner must never print the value"
+    assert person_shaped_findings("INFO Patient - Zebediah", allowed) == ["line 1: dash_label_name"]
+    # An allowlisted value before the name must not hide it: the 4-word cap and the digit in "E2E" stop the scan of
+    # the line as written inside the allowlisted words, and in the masked lines the lowercase mask comes right
+    # after the dash. The masked-line scan, with the masks after the dash dropped, catches the three "Patient -"
+    # lines. Only the copy of the line as written, with the whole allowlisted values after the dash dropped,
+    # catches the "Test Patient -" lines: masking "Test Patient" removes the label.
+    for line in (
+        "INFO Patient - Playwright E2E Profile Zebediah",
+        "INFO Patient - Test Profile Test Profile Zebediah",
+        "INFO Patient - Demo Testamine Demo Exportamine Zebediah",
+        # "Test Patient" ends in the label word, so on the line as written the dash scan starts at "Patient" and
+        # the 4-word cap or the digit in "E2E" stops it inside the allowlisted words. The copy, with the whole
+        # allowlisted values after the dash dropped, puts the name next to the label and it is found.
+        "INFO Test Patient - Playwright E2E Profile Zebediah",
+        "INFO Test Patient - Test Profile Test Profile Zebediah",
+        # Two lines that need the repeat in the drop (one value dropped is not enough).
+        "INFO Test Patient - Playwright E2E Profile Playwright E2E Profile Zebediah",
+        "INFO Test Patient - Test Profile Test Profile Test Profile Zebediah",
+    ):
+        assert person_shaped_findings(line, allowed) == ["line 1: dash_label_name"], line
+    # The masked-line scan alone: an allowlisted value that ends in a thing word ("Lab") hides the label "Name"
+    # from the lookbehind on the line as written; once masked the label stands alone and the name is found.
+    assert person_shaped_findings("INFO Acme Lab Name - Zebediah", ["Acme Lab"]) == ["line 1: dash_label_name"]
+
+    # Through the whole guard: a planted line in a real bundle copy is flagged, as HC-EVB-014 does for a colon.
+    good_copy = _good_copy(tmp_path)
+    bundle = _only_bundle(good_copy)
+    with (bundle / "backend.log").open("a", encoding="utf-8") as log:
+        log.write("INFO Test Patient - Zebediah\n")
+    _rewrite_manifest(bundle)
+    text = _joined(check_root(good_copy))
+    assert "backend.log: person-shaped value outside the synthetic allowlist (line 5: dash_label_name)" in text
+    assert "Zebediah" not in text
+
+
+def test_hc_evb_028_dash_label_rule_keeps_synthetic_and_ordinary_lines_clean() -> None:
+    """What must stay clean: allowlisted values after a dash, and prose that is not a label followed by a name."""
+    allowed = load_allowlist()["values"]
+    for line in (
+        "INFO Patient - Test Patient",
+        "INFO Name - Test Profile",
+        "INFO Test Patient - Test Profile",
+        "INFO Patient \u2013 Playwright E2E Profile",
+        "INFO Test Patient - Playwright E2E Profile",
+        "INFO Test Patient - Test Profile Test Profile",
+    ):
+        assert person_shaped_findings(line, []), f"the allowlist is what clears it, proves nothing without: {line}"
+        assert person_shaped_findings(line, allowed) == [], line
+    for line in (
+        "INFO Patient-reported",
+        "INFO Patient - denies chest pain",  # lowercase: plan 2026-12-11 section 6, not told apart from a name
+        "INFO Test Name - Lipid Panel",
+        "INFO Analyte Name - Glucose",
+        # An allowlisted value between the label and the dash: the masks before the dash stay, so the label is
+        # not put next to the dash.
+        "INFO Patient Test Profile - Saved",
+        "INFO Name Test Profile - Active",
+        "INFO Patient Playwright E2E Profile - Settings",
+    ):
+        assert person_shaped_findings(line, allowed) == [], line
+    # Known blind spots, pinned so a change is seen. Each is a capitalised name after a label; the rule matches only
+    # the spaced hyphen, en dash and em dash the owner gate names (REDACT-NG-DIFF-B-Q "Guard only"). Widening it
+    # is a scope decision, not a test fix, and the docstring lists them under "What it cannot see".
+    for line in (
+        "INFO Patient -Zebediah",  # no space after the dash
+        "INFO Patient- Zebediah",  # no space before it
+        "INFO Patient -- Zebediah",  # two hyphens
+        "INFO Patient \u2212 Zebediah",  # minus sign, not a hyphen or a dash
+        "INFO Patient \u2010 Zebediah",  # U+2010 hyphen, pasted text
+        "INFO Patient \u2011 Zebediah",  # non-breaking hyphen
+        "INFO Patient \u2012 Zebediah",  # figure dash
+        "INFO Patient\u2014Zebediah",  # the usual typographic em dash, no spaces
+        "INFO Patient - Test Profile, Zebediah",  # a separator after an allowlisted value hides the name
+        "INFO Patient - Test Profile - Zebediah",
+        "INFO Patient: - Zebediah",  # a colon before the dash
+        "INFO Patient - J. Smith",  # an initial is not a capitalised word of two letters or more
+        'INFO Patient - "Zebediah"',  # a quote before the name
+    ):
+        assert person_shaped_findings(line, allowed) == [], line
+    assert check_root(FIX / "good") == []
 
 
 if __name__ == "__main__":
