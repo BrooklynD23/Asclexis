@@ -82,6 +82,7 @@ from modules.interpret_safety import InterpretationSafetyGuard
 from modules.knowledge_loader import BiomarkerInfo, get_knowledge_loader
 from modules.model_selector import ModelSelector
 from scripts.seed_knowledge_base import BIOMARKER_DATA
+from tests.support.master_db import audit_rows, make_master_db, route_denials_to, seed_profile
 from tests.support.routes import route_client
 
 PROFILE_ID = "profile-a"  # route_client's default session profile_id
@@ -2114,11 +2115,29 @@ async def test_hc_vrc_028_batch_rebuilds_a_stale_card_once(rdbs):
     assert (await _cards_of(profile_db, obs.id))[0].id == row.id
 
 
+def _denial_master(tmp_path, monkeypatch):
+    """A fresh file master for the cross-profile denial row (I-12): audit_denial opens its
+    own master session, so the route's `master_db` never sees it and stays `== []` below."""
+    denial_master = make_master_db(tmp_path)
+    seed_profile(denial_master, PROFILE_ID, "Own")
+    route_denials_to(monkeypatch, denial_master)
+    return denial_master
+
+
+def _assert_one_cross_profile_denial(denial_master) -> None:
+    (row,) = audit_rows(denial_master)
+    assert row.event_type == "denial.cross_profile"
+    assert row.entity_type == "observation"
+    assert row.entity_id is None
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method", READS)
-async def test_hc_vrc_028_a_stale_card_on_another_profiles_row_is_403_and_untouched(rdbs, method):
+async def test_hc_vrc_028_a_stale_card_on_another_profiles_row_is_403_and_untouched(
+        rdbs, method, monkeypatch, tmp_path):
     # The ownership check now guards a write: it must run before any rebuild.
     profile_db, master_db = rdbs
+    denial_master = _denial_master(tmp_path, monkeypatch)
     obs, _, _ = await _old_card(
         profile_db, dict(value=300.0, is_abnormal=False, profile_id="another-profile"), WITHIN, ABOVE)
     before = await _snapshot(profile_db, obs.id)
@@ -2130,6 +2149,7 @@ async def test_hc_vrc_028_a_stale_card_on_another_profiles_row_is_403_and_untouc
     spy.close()
     assert await _snapshot(profile_db, obs.id) == before
     assert await _audit_events(master_db) == []
+    _assert_one_cross_profile_denial(denial_master)
 
 
 # ── HC-VRC-029: the A2 pair on every route that can rebuild ──────────────────
@@ -2653,8 +2673,10 @@ async def _started_ids(master_db) -> list[list[str]]:
 
 
 @pytest.mark.asyncio
-async def test_hc_vrc_028_grounded_on_another_profiles_row_is_403_and_untouched(rdbs):
+async def test_hc_vrc_028_grounded_on_another_profiles_row_is_403_and_untouched(
+        rdbs, monkeypatch, tmp_path):
     profile_db, master_db = rdbs
+    denial_master = _denial_master(tmp_path, monkeypatch)
     obs, _, _ = await _old_card(
         profile_db, dict(value=300.0, is_abnormal=False, profile_id="another-profile"), WITHIN, ABOVE)
     before = await _snapshot(profile_db, obs.id)
@@ -2666,6 +2688,7 @@ async def test_hc_vrc_028_grounded_on_another_profiles_row_is_403_and_untouched(
     spy.close()
     assert await _snapshot(profile_db, obs.id) == before
     assert await _audit_events(master_db) == []
+    _assert_one_cross_profile_denial(denial_master)
 
 
 @pytest.mark.asyncio
