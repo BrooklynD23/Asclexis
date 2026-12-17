@@ -236,3 +236,79 @@ def evidence_cell(summary, stale, head_source):
     if head_source == "stamped":
         base += "; stamped head"
     return base
+
+
+# --- Evidence bundle section (AGU-PR-TPL): a body that claims a CI artifact the CI run did not upload ---
+COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+BUNDLE_HEADING_RE = re.compile(r"^#{1,6}\s+Evidence bundle\s*$", re.I)
+BUNDLE_ARTIFACT_RE = re.compile(r"^\s*(?:[-*]\s*)?CI artifact:(.*)$", re.I)
+BUNDLE_PATH_RE = re.compile(r"^\s*(?:[-*]\s*)?Committed path:(.*)$", re.I)
+ARTIFACT_URL_RE = re.compile(r"https?://github\.com/[^\s/)]+/[^\s/)]+/actions/runs/\d+/artifacts/(\d+)")
+MD_LINK_RE = re.compile(r"\[[^\]]*\]\((\S*?)\)")
+TEMPLATE_RE = re.compile(r"<[^<>]+>")
+NONE_ANSWERS = {"", "none", "n/a", "na", "-"}
+
+
+def _bundle_values(text, field_re):
+    """Field values inside the Evidence bundle section; placeholder answers are dropped."""
+    out, inside = [], False
+    for line in COMMENT_RE.sub("", strip_ansi(text)).splitlines():
+        if line.lstrip().startswith("#"):
+            inside = bool(BUNDLE_HEADING_RE.match(line.strip()))
+            continue
+        m = field_re.match(line) if inside else None
+        if not m:
+            continue
+        value = m.group(1).strip()
+        if TEMPLATE_RE.search(value) or value.strip("` ").lower() in NONE_ANSWERS:
+            continue
+        out.append(value)
+    return out
+
+
+def parse_bundle_section(body):
+    """{"artifacts": [...], "paths": [...]} from the PR body's "Evidence bundle" section.
+
+    Fields (one per line, in the section only): `CI artifact:` and `Committed path:`. An artifact is an int (the id
+    in an `.../actions/runs/<run>/artifacts/<id>` link) or a str (a name). A placeholder answer is no claim.
+    """
+    artifacts, paths = [], []
+    for value in _bundle_values(body, BUNDLE_ARTIFACT_RE):
+        artifacts += [int(i) for i in ARTIFACT_URL_RE.findall(value)]
+        rest = ARTIFACT_URL_RE.sub(" ", MD_LINK_RE.sub(r" \1 ", value))
+        artifacts += [t for t in (x.strip("`.;") for x in re.split(r"[\s,]+", rest)) if t and t.lower() not in NONE_ANSWERS]
+    for value in _bundle_values(body, BUNDLE_PATH_RE):
+        paths += [t for t in (x.strip("`") for x in re.split(r"[\s,]+", value)) if t]
+    return {"artifacts": artifacts, "paths": paths}
+
+
+def _missing_message(item, uploaded):
+    names = ", ".join(f"{a.get('name')} (id {a.get('id')})" for a in uploaded) or "no artifacts"
+    label = f"artifact id {item}" if isinstance(item, int) else f"artifact {item!r}"
+    return (f"The PR body's Evidence bundle claims CI {label}, but the CI run did not upload it (uploaded: {names}). "
+            "Why: the body would point a reviewer at evidence that does not exist. "
+            "Fix: make the CI job upload the bundle, or correct the name or link to an artifact the run did upload. "
+            "Do not delete the claim to pass, and do not guess a name or an id.")
+
+
+def check_bundle_claim(body, uploaded):
+    """{"status", "findings"}: no-claim | match | missing-artifact | no-ci-data.
+
+    `uploaded` is the CI run's artifacts as the GitHub artifacts API lists them, [{"id": int, "name": str}], or
+    None when there is no CI data (never a mismatch). Only artifacts are compared; claimed paths are not.
+    """
+    claimed = parse_bundle_section(body)["artifacts"]
+    if not claimed:
+        return {"status": "no-claim", "findings": []}
+    if uploaded is None:
+        return {"status": "no-ci-data", "findings": [
+            "The PR body's Evidence bundle claims a CI artifact, but no CI artifact list was available to check it "
+            "against. Why: the run may not have finished or may not be found, which is not a mismatch. "
+            "Fix: check again once CI has finished uploading, or pass the artifact list for the PR head. "
+            "Do not treat this as a pass or a fail, and do not remove the claim."]}
+    ids = {a.get("id") for a in uploaded}
+    names = {a.get("name") for a in uploaded}
+    missing = [c for c in claimed if (c not in ids if isinstance(c, int) else c not in names)]
+    if missing:
+        return {"status": "missing-artifact", "findings": [_missing_message(c, uploaded) for c in missing]}
+    return {"status": "match", "findings": []}
