@@ -236,3 +236,138 @@ def evidence_cell(summary, stale, head_source):
     if head_source == "stamped":
         base += "; stamped head"
     return base
+
+
+# --- Evidence bundle section (AGU-PR-TPL): a body that claims a CI artifact the CI run did not upload ---
+COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+# "## Evidence bundle", also "## 4. Evidence bundle", "## Evidence bundle (ROW-ID)" and closing "##"
+BUNDLE_HEADING_RE = re.compile(r"^#{1,6}\s+(?:\d+[.)]?\s+)?Evidence bundle\s*(?:\([^)]*\))?\s*#*\s*$", re.I)
+BUNDLE_ARTIFACT_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|__)?CI artifact(?:\*\*|__)?:(?:\*\*|__)?(.*)$", re.I)
+BUNDLE_PATH_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\*\*|__)?Committed path(?:\*\*|__)?:(?:\*\*|__)?(.*)$", re.I)
+ARTIFACT_URL_RE = re.compile(r"https?://github\.com/[^\s/)]+/[^\s/)]+/actions/runs/\d+/artifacts/(\d+)")
+API_ARTIFACT_URL_RE = re.compile(r"https?://api\.github\.com/repos/[^\s/)]+/[^\s/)]+/actions/artifacts/(\d+)(?:/[^\s)>]*)?")
+MD_LINK_RE = re.compile(r"\[[^\]]*\]\((\S*?)\)")
+TEMPLATE_RE = re.compile(r"<(?!https?://)[^<>]+>")  # <https://...> is an autolink, not template text
+FENCE_RE = re.compile(r"^\s*(```|~~~)")
+HEADING_RE = re.compile(r"^ {0,3}#{1,6}\s")
+NONE_ANSWERS = {"", "none", "no", "n/a", "na", "-", "nothing", "nil"}
+UNSET_ANSWERS = {"tbd", "tba", "todo", "pending", "unknown"}  # not a name, not "none": unreadable
+NAME_RE = re.compile(r"^(?=.*\w)[\w.-]+$")
+COMMENT_SPLIT_RE = re.compile(r"\s*[\u2014\u2013]\s*|\s+-{1,2}\s+")  # a dash comment: "name - uploaded by CI"
+
+
+def _bundle_values(text, field_re):
+    """Field values inside the Evidence bundle section; template text is dropped. Fenced lines are not read."""
+    out, inside, fence = [], False, None
+    for line in COMMENT_RE.sub("", strip_ansi(text)).splitlines():
+        f = FENCE_RE.match(line)
+        if f:
+            fence = None if fence == f.group(1) else (fence or f.group(1))
+            continue
+        if fence:
+            continue
+        if HEADING_RE.match(line):
+            inside = bool(BUNDLE_HEADING_RE.match(line.strip()))
+            continue
+        m = field_re.match(line) if inside else None
+        if m and not TEMPLATE_RE.search(m.group(1)):
+            out.append(m.group(1).strip())
+    return out
+
+
+def _clean(value):
+    """A field value without markup, a trailing (...) note and a dash comment; None for a none-answer.
+
+    A value whose first word is a none-answer ("none (docs-only)", "**none**", "_none_", "No bundle") is no claim.
+    """
+    value = re.sub(r"\*\*|(?<!\w)__|__(?!\w)", "", value)
+    value = MD_LINK_RE.sub(r" \1 ", value)
+    value = COMMENT_SPLIT_RE.split(re.sub(r"\([^)]*\)", " ", value))[0].strip()
+    first = re.sub(r"^([*_])(.*)\1$", r"\2", (value.split() or [""])[0].strip("`.;:,"))  # one *x* or _x_ wrapper
+    return None if first.lower() in NONE_ANSWERS else value
+
+
+def _words(value):
+    """Tokens of a field value (see _clean); none for a none-answer."""
+    clean = _clean(value)
+    return [w for w in (x.strip("`.;:") for x in re.split(r"[\s,]+", clean or "")) if w]
+
+
+def _read_artifacts(body):
+    """(claimed, unreadable): one entry per , or ; in a `CI artifact:` value.
+
+    An entry claims the artifact ids in its links; with no link it claims itself only when it is one plain name. Any
+    other entry (a note, a word like TBD, an odd URL) is unreadable: never claimed, never dropped.
+    """
+    claimed, unreadable = [], []
+    for value in _bundle_values(body, BUNDLE_ARTIFACT_RE):
+        for entry in re.split(r"[,;]", _clean(value) or ""):
+            entry = entry.strip()
+            ids = ARTIFACT_URL_RE.findall(entry) + API_ARTIFACT_URL_RE.findall(entry)
+            name = entry.strip("`<>.:").strip()
+            if ids:
+                claimed += [int(i) for i in ids]
+            elif name and NAME_RE.match(name) and name.lower() not in UNSET_ANSWERS:
+                claimed.append(name)
+            elif entry:
+                unreadable.append(entry)
+    return claimed, unreadable
+
+
+def parse_bundle_section(body):
+    """{"artifacts": [...], "paths": [...]} from the PR body's "Evidence bundle" section.
+
+    Fields (one per line, in the section only): `CI artifact:` and `Committed path:`. An artifact is an int (the id
+    in an `.../actions/runs/<run>/artifacts/<id>` or `api.github.com/.../actions/artifacts/<id>` link) or a str (a
+    plain name), one per entry separated by , or ;. A none-answer or template text is no claim; an entry that is
+    neither (a note, an odd URL) is never claimed here (check_bundle_claim reports it as unreadable).
+    """
+    paths = []
+    for value in _bundle_values(body, BUNDLE_PATH_RE):
+        paths += _words(value)
+    return {"artifacts": _read_artifacts(body)[0], "paths": paths}
+
+
+def _missing_message(item, uploaded):
+    names = ", ".join(f"{a.get('name')} (id {a.get('id')})" for a in uploaded) or "no artifacts"
+    label = f"artifact id {item}" if isinstance(item, int) else f"artifact {item!r}"
+    return (f"The PR body's Evidence bundle claims CI {label}, but the CI run did not upload it (uploaded: {names}). "
+            "Why: the body would point a reviewer at evidence that does not exist. "
+            "Fix: make the CI job upload the bundle, or correct the name or link to an artifact the run did upload. "
+            "Do not delete the claim to pass, and do not guess a name or an id.")
+
+
+def _unreadable_message(entry):
+    return (f"The PR body's Evidence bundle has a CI artifact entry that cannot be read as a name or a link: {entry!r}. "
+            "Why: the checker reads one artifact name or one artifact link per entry, so it cannot tell which artifact "
+            "this is, and a note is not an artifact. "
+            "Fix: write only the artifact name or link (separate several with commas) and put any note in (...). "
+            "Do not delete the claim to pass, and do not guess which word is the name.")
+
+
+def check_bundle_claim(body, uploaded):
+    """{"status", "findings"}: no-claim | match | missing-artifact | unreadable | no-ci-data.
+
+    `uploaded` is the CI run's artifacts as the GitHub artifacts API lists them, [{"id": int, "name": str}], or
+    None when there is no CI data (never a mismatch). Only artifacts are compared; claimed paths are not.
+    Precedence: missing-artifact, then unreadable (an entry that is not one name or link), then no-ci-data, then match.
+    """
+    claimed, unreadable = _read_artifacts(body)
+    if not claimed and not unreadable:
+        return {"status": "no-claim", "findings": []}
+    findings, status = [_unreadable_message(e) for e in unreadable], "unreadable" if unreadable else "match"
+    if claimed and uploaded is None:
+        findings.append(
+            "The PR body's Evidence bundle claims a CI artifact, but no CI artifact list was available to check it "
+            "against. Why: the run may not have finished or may not be found, which is not a mismatch. "
+            "Fix: check again once CI has finished uploading, or pass the artifact list for the PR head. "
+            "Do not treat this as a pass or a fail, and do not remove the claim.")
+        status = status if unreadable else "no-ci-data"
+    elif claimed:
+        ids = {a.get("id") for a in uploaded}
+        names = {a.get("name") for a in uploaded}
+        missing = [c for c in claimed if (c not in ids if isinstance(c, int) else c not in names)]
+        if missing:
+            findings += [_missing_message(c, uploaded) for c in missing]
+            status = "missing-artifact"
+    return {"status": status, "findings": findings}
