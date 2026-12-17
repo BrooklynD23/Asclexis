@@ -13,10 +13,16 @@ Covers:
 
 import json
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+
+import api.feedback as feedback_api
+from core.auth import get_profile_db_session
+from tests.support.master_db import audit_rows, make_master_db, use_master
+from tests.support.routes import route_client
 
 
 async def _empty_async_gen():
@@ -94,6 +100,17 @@ def _make_record(
     )
 
 
+@contextmanager
+def _feedback_client(profile_id: str, profile_db):
+    """The feedback router over HTTP as `profile_id`, with `profile_db` as its vault session."""
+    with route_client(feedback_api.router, "/feedback", profile_id=profile_id) as client:
+        async def _pdb():
+            return profile_db
+
+        client.app.dependency_overrides[get_profile_db_session] = _pdb
+        yield client
+
+
 def _make_profile_db_with(rows):
     """Build a mock AsyncSession that yields `rows` on execute."""
     scalars_mock = MagicMock()
@@ -160,10 +177,7 @@ class TestMigration008:
 # ---------------------------------------------------------------------------
 
 class TestUpsertFeedback:
-    @pytest.mark.asyncio
-    async def test_creates_new_feedback(self):
-        from api.feedback import FeedbackRequest, upsert_feedback
-
+    def test_creates_new_feedback(self):
         db = AsyncMock()
         # No existing row
         result_mock = MagicMock()
@@ -173,36 +187,32 @@ class TestUpsertFeedback:
         db.commit = AsyncMock()
         db.refresh = AsyncMock(side_effect=lambda obj: None)
 
-        mock_session = MagicMock()
-        mock_session.profile_id = "prof-1"
-
         turn_id = str(uuid.uuid4())
-        req = FeedbackRequest(
-            session_id="sess-1",
-            rating=1,
-            response_text="Good answer",
-            prompt_snapshot="What is glucose?",
-        )
 
         # Patch audit log so it doesn't try to open master DB
-        with patch("api.feedback._emit_audit", new_callable=AsyncMock):
-            resp = await upsert_feedback(
-                turn_id=turn_id,
-                body=req,
-                session=mock_session,
-                profile_db=db,
+        with patch("api.feedback._emit_audit", new_callable=AsyncMock), \
+                _feedback_client("prof-1", db) as client:
+            resp = client.post(
+                f"/feedback/turns/{turn_id}",
+                json={
+                    "session_id": "sess-1",
+                    "rating": 1,
+                    "response_text": "Good answer",
+                    "prompt_snapshot": "What is glucose?",
+                },
             )
 
-        assert resp.turn_id == turn_id
-        assert resp.rating == 1
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["turn_id"] == turn_id
+        assert resp.json()["rating"] == 1
         db.add.assert_called_once()
+        added = db.add.call_args.args[0]
+        assert added.profile_id == "prof-1"
+        assert added.turn_id == turn_id
         db.commit.assert_called_once()
 
-    @pytest.mark.asyncio
-    async def test_updates_existing_feedback(self):
+    def test_updates_existing_feedback(self):
         """Second call with same turn_id changes rating in-place (upsert)."""
-        from api.feedback import FeedbackRequest, upsert_feedback
-
         turn_id = str(uuid.uuid4())
         existing = _make_fb(turn_id=turn_id, rating=1)
 
@@ -214,23 +224,19 @@ class TestUpsertFeedback:
         db.commit = AsyncMock()
         db.refresh = AsyncMock(side_effect=lambda obj: None)
 
-        mock_session = MagicMock()
-        mock_session.profile_id = "prof-1"
-
-        req = FeedbackRequest(
-            session_id=existing.session_id,
-            rating=-1,
-            correction_text="Actually, let me fix this.",
-        )
-
-        with patch("api.feedback._emit_audit", new_callable=AsyncMock):
-            await upsert_feedback(
-                turn_id=turn_id,
-                body=req,
-                session=mock_session,
-                profile_db=db,
+        with patch("api.feedback._emit_audit", new_callable=AsyncMock), \
+                _feedback_client("prof-1", db) as client:
+            resp = client.post(
+                f"/feedback/turns/{turn_id}",
+                json={
+                    "session_id": existing.session_id,
+                    "rating": -1,
+                    "correction_text": "Actually, let me fix this.",
+                },
             )
 
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["rating"] == -1
         # Existing row should be mutated, not re-added
         db.add.assert_not_called()
         assert existing.rating == -1
@@ -252,14 +258,127 @@ class TestUpsertFeedback:
 
 
 # ---------------------------------------------------------------------------
+# FEEDBACK-AUDIT-SWALLOW: the submit and export audit, over HTTP
+# ---------------------------------------------------------------------------
+
+def _failing_master():
+    """A master session whose commit fails, as a locked or full master DB would."""
+    master = AsyncMock()
+    master.add = MagicMock()
+    master.commit.side_effect = RuntimeError("master DB unavailable")
+    return master
+
+
+class TestFeedbackAuditNotSwallowed:
+    """The audit row is committed through the request's own `Depends(get_db)` session and
+    is read back through a separate connection, so only a committed row counts.
+
+    Would NOT notice: a vault write that stays committed when the audit then fails (the
+    vault here is a mock; order "C" = audit after change), or PHI inside `details`
+    (AUDIT-PHI-001 is tested in the audit module's own tests)."""
+
+    def _submit(self, client, turn_id="turn-1"):
+        return client.post(
+            f"/feedback/turns/{turn_id}",
+            json={
+                "session_id": "sess-1",
+                "rating": -1,
+                "correction_text": "a better answer",
+                "prompt_snapshot": "What is glucose?",
+            },
+        )
+
+    def test_hc_fas_001_submit_commits_one_audit_row(self, tmp_path):
+        master = make_master_db(tmp_path)
+        vault = _make_profile_db_with([])
+        with _feedback_client("prof-1", vault) as client:
+            use_master(client, master)
+            resp = self._submit(client)
+
+        assert resp.status_code == 200, resp.text
+        rows = audit_rows(master)
+        assert [r.event_type for r in rows] == ["feedback.submit"]
+        row = rows[0]
+        assert row.profile_id == "prof-1"
+        assert row.action == "Recorded response feedback"
+        assert row.entity_type == "response_feedback"
+        assert row.entity_id == vault.add.call_args.args[0].id
+        assert json.loads(row.details_json) == {"rating": -1, "has_correction": True}
+
+    def test_hc_fas_002_submit_fails_when_the_audit_cannot_be_written(self):
+        """Positive control: HC-FAS-001 sends the same request with a working master: 200."""
+        master = _failing_master()
+        with route_client(
+            feedback_api.router, "/feedback", profile_id="prof-1",
+            master_db=master, raise_server_exceptions=False,
+        ) as client:
+            async def _pdb():
+                return _make_profile_db_with([])
+
+            client.app.dependency_overrides[get_profile_db_session] = _pdb
+            resp = self._submit(client)
+
+        assert resp.status_code == 500, resp.text
+        master.commit.assert_awaited_once()
+
+    def test_hc_fas_003_export_commits_one_audit_row(self, tmp_path):
+        master = make_master_db(tmp_path)
+        vault = _make_profile_db_with([_make_fb(rating=1), _make_fb(rating=-1)])
+        with patch.object(feedback_api, "_DEFAULT_EXPORT_DIR", tmp_path / "rl"), \
+                _feedback_client("prof-1", vault) as client:
+            use_master(client, master)
+            resp = client.post("/feedback/export", json={"confirmed": True})
+
+        assert resp.status_code == 200, resp.text
+        rows = audit_rows(master)
+        assert [r.event_type for r in rows] == ["feedback.export"]
+        row = rows[0]
+        assert row.profile_id == "prof-1"
+        assert row.action == "Exported RL dataset"
+        assert (row.entity_type, row.entity_id) == ("rl_export", "prof-1")
+        body = resp.json()
+        assert json.loads(row.details_json) == {
+            "dpo_pairs": body["dpo_pairs_count"],
+            "sft": body["sft_positives_count"],
+            "grpo": body["grpo_rewards_count"],
+        }
+        assert body["grpo_rewards_count"] == 2
+
+    def test_hc_fas_004_export_fails_when_the_audit_cannot_be_written(self, tmp_path):
+        """Positive control: HC-FAS-003 sends the same request with a working master: 200."""
+        master = _failing_master()
+        vault = _make_profile_db_with([_make_fb(rating=1)])
+        with patch.object(feedback_api, "_DEFAULT_EXPORT_DIR", tmp_path / "rl"), \
+                route_client(
+                    feedback_api.router, "/feedback", profile_id="prof-1",
+                    master_db=master, raise_server_exceptions=False,
+                ) as client:
+            async def _pdb():
+                return vault
+
+            client.app.dependency_overrides[get_profile_db_session] = _pdb
+            resp = client.post("/feedback/export", json={"confirmed": True})
+
+        assert resp.status_code == 500, resp.text
+        master.commit.assert_awaited_once()
+
+    def test_hc_fas_005_a_refused_export_writes_no_audit_row(self, tmp_path):
+        master = make_master_db(tmp_path)
+        with _feedback_client("prof-1", _make_profile_db_with([])) as client:
+            use_master(client, master)
+            unconfirmed = client.post("/feedback/export", json={"confirmed": False})
+            empty = client.post("/feedback/export", json={"confirmed": True})
+
+        assert (unconfirmed.status_code, empty.status_code) == (400, 404)
+        assert audit_rows(master) == []
+
+
+# ---------------------------------------------------------------------------
 # API: stats
 # ---------------------------------------------------------------------------
 
 class TestFeedbackStats:
-    @pytest.mark.asyncio
-    async def test_aggregates_correctly(self):
-        from api.feedback import get_feedback_stats
-
+    def test_aggregates_correctly(self):
         rows = [
             _make_fb(rating=1, feedback_tags=["helpful"], model_name="m1"),
             _make_fb(rating=1, feedback_tags=["helpful"], model_name="m1"),
@@ -268,34 +387,29 @@ class TestFeedbackStats:
         ]
 
         db = _make_profile_db_with(rows)
-        mock_session = MagicMock()
-        mock_session.profile_id = "prof-1"
 
-        stats = await get_feedback_stats(
-            session=mock_session, profile_db=db, master_db=MagicMock(commit=AsyncMock())
-        )
+        with _feedback_client("prof-1", db) as client:
+            resp = client.get("/feedback/stats")
 
-        assert stats.total_feedback == 3
-        assert stats.positive_count == 2
-        assert stats.negative_count == 1
-        assert stats.correction_count == 1
-        assert stats.tag_distribution.get("helpful") == 2
-        assert stats.tag_distribution.get("inaccurate") == 1
-        assert stats.model_distribution.get("m1") == 2
-        assert stats.model_distribution.get("m2") == 1
+        assert resp.status_code == 200, resp.text
+        stats = resp.json()
+        assert stats["total_feedback"] == 3
+        assert stats["positive_count"] == 2
+        assert stats["negative_count"] == 1
+        assert stats["correction_count"] == 1
+        assert stats["tag_distribution"].get("helpful") == 2
+        assert stats["tag_distribution"].get("inaccurate") == 1
+        assert stats["model_distribution"].get("m1") == 2
+        assert stats["model_distribution"].get("m2") == 1
 
-    @pytest.mark.asyncio
-    async def test_empty_stats(self):
-        from api.feedback import get_feedback_stats
-
+    def test_empty_stats(self):
         db = _make_profile_db_with([])
-        mock_session = MagicMock()
-        mock_session.profile_id = "prof-1"
 
-        stats = await get_feedback_stats(
-            session=mock_session, profile_db=db, master_db=MagicMock(commit=AsyncMock())
-        )
-        assert stats.total_feedback == 0
+        with _feedback_client("prof-1", db) as client:
+            resp = client.get("/feedback/stats")
+
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["total_feedback"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -303,60 +417,41 @@ class TestFeedbackStats:
 # ---------------------------------------------------------------------------
 
 class TestExportConfirmationGate:
-    @pytest.mark.asyncio
-    async def test_export_requires_confirmed_true(self):
-        from fastapi import HTTPException
-
-        from api.feedback import ExportRequest, export_dataset
-
-        mock_session = MagicMock()
-        mock_session.profile_id = "prof-1"
+    def test_export_requires_confirmed_true(self):
         db = AsyncMock()
 
-        with pytest.raises(HTTPException) as exc_info:
-            await export_dataset(
-                body=ExportRequest(confirmed=False),
-                session=mock_session,
-                profile_db=db,
-            )
-        assert exc_info.value.status_code == 400
+        with _feedback_client("prof-1", db) as client:
+            resp = client.post("/feedback/export", json={"confirmed": False})
 
-    @pytest.mark.asyncio
-    async def test_export_404_when_no_feedback(self):
-        from fastapi import HTTPException
+        assert resp.status_code == 400, resp.text
+        assert resp.json()["detail"] == "Export requires confirmed=true in the request body."
+        db.execute.assert_not_called()
 
-        from api.feedback import ExportRequest, export_dataset
-
+    def test_export_404_when_no_feedback(self):
         db = _make_profile_db_with([])
-        mock_session = MagicMock()
-        mock_session.profile_id = "prof-1"
 
-        with pytest.raises(HTTPException) as exc_info:
-            await export_dataset(
-                body=ExportRequest(confirmed=True),
-                session=mock_session,
-                profile_db=db,
-            )
-        assert exc_info.value.status_code == 404
+        with _feedback_client("prof-1", db) as client:
+            resp = client.post("/feedback/export", json={"confirmed": True})
 
-    @pytest.mark.asyncio
-    async def test_export_rejects_path_traversal(self):
+        assert resp.status_code == 404, resp.text
+        # The handler's own 404, not the router's "Not Found" for an unmatched path.
+        assert resp.json()["detail"] == "No feedback records found for this profile."
+
+    def test_export_rejects_path_traversal(self):
         """HC-RL-PATH: output_dir outside allowed base rejected with 400."""
-        from fastapi import HTTPException
-
-        from api.feedback import ExportRequest, export_dataset
-
         db = _make_profile_db_with([])  # empty so we test path check before 404
-        mock_session = MagicMock()
-        mock_session.profile_id = "prof-test-1111-2222-3333"
 
-        with pytest.raises(HTTPException) as exc_info:
-            await export_dataset(
-                body=ExportRequest(confirmed=True, output_dir="../../../../etc"),
-                session=mock_session,
-                profile_db=db,
+        with _feedback_client("prof-test-1111-2222-3333", db) as client:
+            resp = client.post(
+                "/feedback/export",
+                json={"confirmed": True, "output_dir": "../../../../etc"},
             )
-        assert exc_info.value.status_code == 400
+
+        assert resp.status_code == 400, resp.text
+        assert resp.json()["detail"] == (
+            "output_dir must be within the allowed export directory."
+        )
+        db.execute.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -686,8 +781,16 @@ class TestEdgeCases:
         r2 = export_rl_datasets([_r("prof-BBB")], tmp_path / "prof_b", "prof-BBB")
         assert r1.sft_path != r2.sft_path
 
-        content_a = Path(r1.sft_path).read_text()
-        Path(r2.sft_path).read_text()  # profile B export must exist and be readable
-        assert "prof-AAA" not in content_a or True  # profile ids not in content anyway
+        # Every file each export wrote, not only the SFT file. Each record's
+        # response_text carries its own profile id, so a leak is visible in content.
+        files_a = sorted((tmp_path / "prof_a").rglob("*"))
+        files_b = sorted((tmp_path / "prof_b").rglob("*"))
+        content_a = "".join(f.read_text(encoding="utf-8") for f in files_a if f.is_file())
+        content_b = "".join(f.read_text(encoding="utf-8") for f in files_b if f.is_file())
+        # Positive controls: the identifier survives redaction, so its absence below means something.
+        assert "prof-AAA" in content_a
+        assert "prof-BBB" in content_b
+        assert "prof-AAA" not in content_b, "profile B's export holds a profile A identifier"
+        assert "prof-BBB" not in content_a, "profile A's export holds a profile B identifier"
         assert r1.sft_positives_count == 1
         assert r2.sft_positives_count == 1

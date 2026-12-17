@@ -208,14 +208,14 @@ describe('ChartExport (EXPORT-CHART-001)', () => {
 
   it('renders PNG export button', () => {
     renderWithProviders();
-    expect(screen.getByLabelText('Download chart as PNG')).toBeDefined();
+    expect(screen.getByLabelText('Download chart as PNG')).toBeEnabled();
     // The chart is the Range Ribbon now, not the Recharts container (L0 ruling 6600985053 Q5).
-    expect(screen.getByRole('slider', { name: /results over time/i })).toBeDefined();
+    expect(screen.getByRole('slider', { name: /results over time/i })).toBeInTheDocument();
   });
 
   it('renders SVG export button', () => {
     renderWithProviders();
-    expect(screen.getByLabelText('Download chart as SVG')).toBeDefined();
+    expect(screen.getByLabelText('Download chart as SVG')).toBeEnabled();
   });
 
   it('PNG button click renders the chart into a downloadable image', async () => {
@@ -245,12 +245,33 @@ describe('ChartExport (EXPORT-CHART-001)', () => {
     expect(markup).not.toMatch(/var\(--/);
   });
 
-  it('SVG button click does not throw', async () => {
+  it('SVG button click downloads the chart markup as an svg file', async () => {
     const user = userEvent.setup();
     renderWithProviders();
 
     const svgButton = screen.getByLabelText('Download chart as SVG');
-    // Should not throw even if no SVG element present in test DOM
     await user.click(svgButton);
+
+    // One file, named for the analyte, whose href is the object URL of the blob that was built, released afterwards.
+    expect(anchorClickMock).toHaveBeenCalledTimes(1);
+    const anchor = anchorClickMock.mock.contexts[0] as HTMLAnchorElement;
+    expect(anchor.download).toBe('glucose-trend.svg');
+    expect(anchor.href).toBe('blob:mock');
+    expect(revokeObjectURLMock).toHaveBeenCalledWith('blob:mock');
+    // The svg path draws nothing into a canvas.
+    expect(canvasToDataUrlMock).not.toHaveBeenCalled();
+
+    expect(createObjectURLMock).toHaveBeenCalledTimes(1);
+    const blob = createObjectURLMock.mock.calls[0][0];
+    expect(blob.type).toBe('image/svg+xml;charset=utf-8');
+    const markup = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+    expect(markup).toContain('<svg');
+    expect(markup).toContain('role="slider"');
+    expect(markup).not.toMatch(/var\(--/);
   });
 });

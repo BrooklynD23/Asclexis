@@ -61,7 +61,7 @@ describe('PageImageOverlay', () => {
     );
 
     const img = screen.getByRole('img', { name: /page 2/i });
-    expect(img).toBeDefined();
+    expect(img).toHaveAttribute('alt', 'Page 2 of document');
     await waitFor(() => {
       expect(img.getAttribute('src')).toBe('blob:page-image');
     });
@@ -73,7 +73,7 @@ describe('PageImageOverlay', () => {
       <PageImageOverlay documentId="doc-1" pageNumber={3} bbox={null} />
     );
 
-    expect(screen.getByText(/page 3/i)).toBeDefined();
+    expect(screen.getByText(/page 3/i)).toHaveTextContent('Page 3 — Source Location');
     const img = screen.getByRole('img', { name: /page 3/i });
     await waitFor(() => {
       expect(img.getAttribute('src')).toBe('blob:page-image');
@@ -96,7 +96,8 @@ describe('PageImageOverlay', () => {
     });
     fireEvent.error(img);
 
-    expect(screen.getByText('Custom fallback text')).toBeDefined();
+    expect(screen.getByText('Custom fallback text')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /page 1/i })).not.toBeInTheDocument();
   });
 
   it('shows default fallback text on error', async () => {
@@ -110,7 +111,8 @@ describe('PageImageOverlay', () => {
     });
     fireEvent.error(img);
 
-    expect(screen.getByText('Source location not available.')).toBeDefined();
+    expect(screen.getByText('Source location not available.')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: /page 1/i })).not.toBeInTheDocument();
   });
 
   it('renders bbox overlay after image loads when bbox provided', async () => {
@@ -125,19 +127,20 @@ describe('PageImageOverlay', () => {
       expect(img.getAttribute('src')).toBe('blob:page-image');
     });
 
-    // Simulate image load with dimensions
+    // Simulate image load with dimensions: the page is shown at half its natural size
     Object.defineProperty(img, 'naturalWidth', { value: 600 });
     Object.defineProperty(img, 'naturalHeight', { value: 800 });
-    Object.defineProperty(img, 'clientWidth', { value: 600 });
-    Object.defineProperty(img, 'clientHeight', { value: 800 });
+    Object.defineProperty(img, 'clientWidth', { value: 300 });
+    Object.defineProperty(img, 'clientHeight', { value: 400 });
 
     fireEvent.load(img);
 
-    // Overlay should be present
+    // The overlay sits on the bbox, scaled by displayed / natural size
     const overlay = screen.getByRole('img', {
       name: /highlighted source region/i,
     });
-    expect(overlay).toBeDefined();
+    expect(overlay).toHaveStyle({ left: '50px', top: '100px', width: '100px', height: '25px' });
+    expect(screen.queryByText(/bounding box data not available/i)).not.toBeInTheDocument();
   });
 
   it('shows "bbox not available" text when no bbox and image loaded', async () => {
@@ -159,6 +162,9 @@ describe('PageImageOverlay', () => {
 
     expect(
       screen.getByText(/bounding box data not available/i)
-    ).toBeDefined();
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('img', { name: /highlighted source region/i })
+    ).not.toBeInTheDocument();
   });
 });

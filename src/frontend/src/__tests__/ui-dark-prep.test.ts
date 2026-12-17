@@ -10,13 +10,13 @@
  * '#ffffff' canvas fallback, pinned by HC-UIRES-006, and is the only file exempted, for that one literal.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createElement } from 'react';
 import { render } from '@testing-library/react';
 import { CategoryBadge } from '@/components/documents/CategoryBadge';
+import { COMMON_PATTERNS, HEX_ANYWHERE, NAMED_COLOUR_IN_STYLE, SRC_ROOT, scanSource } from './support/colourScan';
 
-const SRC_ROOT = resolve(__dirname, '..');
 const STYLES_PATH = join(SRC_ROOT, 'styles', 'globals.css');
 const css = readFileSync(STYLES_PATH, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
@@ -46,65 +46,17 @@ function declarations(body: string): Map<string, string> {
   return map;
 }
 
-/** App source: every .ts and .tsx under src/ except tests (__tests__ and *.test.* / *.spec.*). */
-function appSourceFiles(dir: string = SRC_ROOT): string[] {
-  const files: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    const path = join(dir, entry);
-    if (statSync(path).isDirectory()) {
-      if (entry !== '__tests__') files.push(...appSourceFiles(path));
-    } else if (/\.tsx?$/.test(entry) && !/\.(test|spec)\.tsx?$/.test(entry)) {
-      files.push(path);
-    }
-  }
-  return files;
-}
-
 // ---------------------------------------------------------------------------
-// The patterns. Each one has a bad sample in the self-check below.
+// The patterns live in ./support/colourScan.ts, shared with HC-UIDRK-001 (ui-dark-gate.test.ts). Each one has a bad
+// sample in the self-check below.
 // ---------------------------------------------------------------------------
 
-const PALETTE =
-  'gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
-
-const PATTERNS: Record<string, RegExp> = {
-  // bg-white, text-black/50, hover:bg-white: a utility that is a raw white or black fill or text.
-  'black or white fill or text': /(?<![\w-])(?:bg|text)-(?:white|black)(?![\w-])/,
-  // border-black/6, divide-black/4, ring-white, outline-black/10, shadow-black/20, from-black.
-  'black or white border, divide, ring, outline, shadow or gradient':
-    /(?<![\w-])(?:border(?:-[trblxyse])?|divide|ring|outline|shadow|from|via|to|fill|stroke)-(?:white|black)(?![\w-])/,
-  // text-blue-700, bg-amber-50, border-gray-200 and the like.
-  'raw palette hue': new RegExp(
-    `(?<![\\w-])(?:bg|text|border|ring|fill|stroke)-(?:${PALETTE})-\\d+(?![\\w-])`
-  ),
-  // bg-[#fff], text-[#1c1b19].
-  'arbitrary hex in a class name': /\[#[0-9a-fA-F]{3,8}\]/,
-  // style={{ color: '#fff' }}, fill="#123456".
-  'hex literal in a string': /['"`]#[0-9a-fA-F]{3,8}['"`]/,
-  // rgb(…), rgba(…), hsl(…), hsla(…), oklch(…) in source.
-  'colour function': /(?<![\w-])(?:rgba?|hsla?|oklch|oklab)\(/,
-  // dark:bg-surface follows the OS media query, not data-theme, so it is the wrong switch (plan §2.2).
-  'dark: variant': /(?<![\w-])(?:[\w[\]-]+:)*dark:[\w[!-]/,
-};
+const PATTERNS: Record<string, RegExp> = { ...COMMON_PATTERNS, ...HEX_ANYWHERE, ...NAMED_COLOUR_IN_STYLE };
 
 /** The one literal the scan leaves alone: ResultsPage's canvas fillStyle fallback (HC-UIRES-006). */
 const EXEMPT_LINE = { file: 'pages/ResultsPage.tsx', text: "context.fillStyle = surface || '#ffffff';" };
 
-function findings(): string[] {
-  const hits: string[] = [];
-  for (const path of appSourceFiles()) {
-    const rel = relative(SRC_ROOT, path).split('\\').join('/');
-    readFileSync(path, 'utf8')
-      .split('\n')
-      .forEach((line, index) => {
-        if (rel === EXEMPT_LINE.file && line.includes(EXEMPT_LINE.text)) return;
-        for (const [label, pattern] of Object.entries(PATTERNS)) {
-          if (pattern.test(line)) hits.push(`${rel}:${index + 1} [${label}] ${line.trim().slice(0, 120)}`);
-        }
-      });
-  }
-  return hits;
-}
+const findings = (): string[] => scanSource(PATTERNS, EXEMPT_LINE);
 
 describe('HC-UIDRK-P-001: no unmigrated colour in app source', () => {
   it('finds no raw white, black, palette hue, hex, colour function or dark: variant', () => {

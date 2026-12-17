@@ -4,29 +4,24 @@ from __future__ import annotations
 
 import sys
 import uuid
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core.auth import Session
+import api.export as export_api
+import api.pinboards as pinboards_api
+from core.auth import get_profile_db_session
 from core.profile_database import ProfileDatabaseBase
 from core.time import utcnow
-
-
-def _session(profile_id: str = "test-profile") -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="Test Profile",
-        expires_at=utcnow() + timedelta(hours=1),
-    )
+from tests.support.routes import route_client
 
 
 class _Scalars:
@@ -94,17 +89,28 @@ async def real_profile_db():
         await engine.dispose()
 
 
-@pytest.mark.asyncio
-async def test_hc_pin_001_create_rename_list_delete_are_profile_scoped_and_audited(monkeypatch):
-    from api.pinboards import (
-        PinboardCreateRequest,
-        PinboardUpdateRequest,
-        create_pinboard,
-        delete_pinboard,
-        list_pinboards,
-        rename_pinboard,
-    )
+@contextmanager
+def _pin_client(profile_db, master_db=None, profile_id: str = "test-profile"):
+    """The pinboards router over HTTP as `profile_id`, with `profile_db` as its vault session."""
+    with route_client(
+        pinboards_api.router, "/pinboards", profile_id=profile_id, master_db=master_db
+    ) as client:
+        async def _pdb():
+            return profile_db
 
+        client.app.dependency_overrides[get_profile_db_session] = _pdb
+        yield client
+
+
+def _export(client, board_id: str, body: dict) -> dict:
+    """POST the export, assert 200, and drop the in-process packet the route published."""
+    response = client.post(f"/pinboards/{board_id}/export", json=body)
+    assert response.status_code == 200, response.text
+    export_api._packet_store.pop(response.json()["packet_id"], None)
+    return response.json()
+
+
+def test_hc_pin_001_create_rename_list_delete_are_profile_scoped_and_audited(monkeypatch):
     board = _pinboard()
     profile_db = AsyncMock()
     profile_db.add = MagicMock()
@@ -115,41 +121,42 @@ async def test_hc_pin_001_create_rename_list_delete_are_profile_scoped_and_audit
     ]
     audit = AsyncMock()
     monkeypatch.setattr("api.pinboards.log_pinboard_event", audit)
-    master_db = AsyncMock()
 
-    created = await create_pinboard(
-        PinboardCreateRequest(name="  Next appointment  "),
-        _session(), profile_db, master_db,
-    )
-    assert created.name == "Next appointment"
-    profile_db.add.assert_called_once()
-    await list_pinboards(_session(), profile_db, master_db)
-    renamed = await rename_pinboard(
-        board.id, PinboardUpdateRequest(name="Records to discuss"),
-        _session(), profile_db, master_db,
-    )
-    assert renamed.name == "Records to discuss"
-    await delete_pinboard(board.id, _session(), profile_db, master_db)
+    with _pin_client(profile_db) as client:
+        created = client.post("/pinboards/", json={"name": "  Next appointment  "})
+        assert created.status_code == 201, created.text
+        assert created.json()["name"] == "Next appointment"
+        profile_db.add.assert_called_once()
+        assert profile_db.add.call_args.args[0].id == created.json()["id"]
+
+        listed = client.get("/pinboards/")
+        assert listed.status_code == 200, listed.text
+        assert [entry["id"] for entry in listed.json()] == [board.id]
+
+        renamed = client.patch(
+            f"/pinboards/{board.id}", json={"name": "Records to discuss"}
+        )
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()["id"] == board.id
+        assert renamed.json()["name"] == "Records to discuss"
+
+        deleted = client.delete(f"/pinboards/{board.id}")
+        assert deleted.status_code == 204, deleted.text
+
     assert profile_db.commit.await_count == 3
     assert profile_db.delete.await_count == 1
+    assert profile_db.delete.await_args.args[0] is board
     assert audit.await_count == 5  # delete writes a started + completed pair
     assert {call.kwargs["event"] for call in audit.await_args_list} == {
         "create", "view", "update", "delete"
     }
     for call in audit.await_args_list:
+        assert call.kwargs["profile_id"] == "test-profile"
         assert "Next appointment" not in str(call.kwargs.get("details"))
         assert "Records to discuss" not in str(call.kwargs.get("details"))
 
 
-@pytest.mark.asyncio
-async def test_hc_pin_002_add_list_remove_and_duplicate_conflict(monkeypatch):
-    from api.pinboards import (
-        PinboardItemCreateRequest,
-        add_pinboard_item,
-        list_pinboard_items,
-        remove_pinboard_item,
-    )
-
+def test_hc_pin_002_add_list_remove_and_duplicate_conflict(monkeypatch):
     board = _pinboard()
     document_id = str(uuid.uuid4())
     item = _item(board.id, item_id=document_id)
@@ -168,50 +175,102 @@ async def test_hc_pin_002_add_list_remove_and_duplicate_conflict(monkeypatch):
         "api.pinboards._prune_stale_items",
         AsyncMock(side_effect=lambda _db, items, _profile_id, *_a: items),
     )
-    master_db = AsyncMock()
 
-    added = await add_pinboard_item(
-        board.id, PinboardItemCreateRequest(item_type="document", item_id=document_id),
-        _session(), profile_db, master_db,
-    )
-    assert added.item_type == "document"
-    listed = await list_pinboard_items(board.id, _session(), profile_db, master_db)
-    assert [entry.item_id for entry in listed] == [document_id]
-    await remove_pinboard_item(item.id, board.id, _session(), profile_db, master_db)
-    with pytest.raises(HTTPException) as exc:
-        await add_pinboard_item(
-            board.id, PinboardItemCreateRequest(item_type="document", item_id=document_id),
-            _session(), profile_db, master_db,
+    with _pin_client(profile_db) as client:
+        added = client.post(
+            f"/pinboards/{board.id}/items",
+            json={"item_type": "document", "item_id": document_id},
         )
-    assert exc.value.status_code == 409
+        assert added.status_code == 201, added.text
+        assert added.json()["item_type"] == "document"
+        assert added.json()["item_id"] == document_id
+        assert added.json()["pinboard_id"] == board.id
+
+        listed = client.get(f"/pinboards/{board.id}/items")
+        assert listed.status_code == 200, listed.text
+        assert [entry["item_id"] for entry in listed.json()] == [document_id]
+
+        removed = client.delete(f"/pinboards/{board.id}/items/{item.id}")
+        assert removed.status_code == 204, removed.text
+        assert profile_db.delete.await_args.args[0] is item
+
+        duplicate = client.post(
+            f"/pinboards/{board.id}/items",
+            json={"item_type": "document", "item_id": document_id},
+        )
+        assert duplicate.status_code == 409, duplicate.text
+        assert duplicate.json()["detail"] == "Item is already on this pinboard"
+
+    profile_db.add.assert_called_once()  # the duplicate was never staged
     assert audit.await_count == 3
 
 
-@pytest.mark.asyncio
-async def test_hc_pin_003_rejects_unknown_item_type_before_persistence():
-    from pydantic import ValidationError
+def test_hc_pin_002b_pinning_another_profiles_document_is_refused(monkeypatch):
+    """The vault mock would serve the other profile's document and accept the pin; only
+    the owner check stands between the request and a stored item."""
+    board = _pinboard()
+    document_id = str(uuid.uuid4())
+    foreign = type("Document", (), {"id": document_id, "profile_id": "other-profile"})()
+    profile_db = AsyncMock()
+    profile_db.add = MagicMock()
+    profile_db.execute.side_effect = [
+        _Result(one=board), _Result(one=foreign), _Result(one=None),
+    ]
+    audit = AsyncMock()
+    monkeypatch.setattr("api.pinboards.log_pinboard_event", audit)
 
-    from api.pinboards import PinboardItemCreateRequest
-
-    with pytest.raises(ValidationError):
-        PinboardItemCreateRequest(item_type="medication", item_id=str(uuid.uuid4()))
-
-
-@pytest.mark.asyncio
-async def test_hc_pin_004_export_requires_explicit_confirmation():
-    from api.pinboards import PinboardExportRequest, export_pinboard_packet
-
-    with pytest.raises(HTTPException) as exc:
-        await export_pinboard_packet(
-            str(uuid.uuid4()), PinboardExportRequest(confirm=False),
-            _session(), AsyncMock(), AsyncMock(),
+    with _pin_client(profile_db, profile_id="test-profile") as client:
+        response = client.post(
+            f"/pinboards/{board.id}/items",
+            json={"item_type": "document", "item_id": document_id},
         )
-    assert exc.value.status_code == 400
+
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": "Access denied to this document"}
+    profile_db.add.assert_not_called()
+    profile_db.commit.assert_not_awaited()
+    audit.assert_not_awaited()
 
 
-@pytest.mark.asyncio
-async def test_hc_pin_005_export_excludes_unverified_and_invokes_existing_redaction(monkeypatch):
-    from api.pinboards import PinboardExportRequest, export_pinboard_packet
+def test_hc_pin_003_rejects_unknown_item_type_before_persistence(monkeypatch):
+    audit = AsyncMock()
+    monkeypatch.setattr("api.pinboards.log_pinboard_event", audit)
+    profile_db = AsyncMock()
+    profile_db.add = MagicMock()
+
+    with _pin_client(profile_db) as client:
+        response = client.post(
+            f"/pinboards/{uuid.uuid4()}/items",
+            json={"item_type": "medication", "item_id": str(uuid.uuid4())},
+        )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"][0]["loc"] == ["body", "item_type"]
+    profile_db.execute.assert_not_awaited()
+    profile_db.add.assert_not_called()
+    profile_db.commit.assert_not_awaited()
+    audit.assert_not_awaited()
+
+
+def test_hc_pin_004_export_requires_explicit_confirmation(monkeypatch):
+    audit = AsyncMock()
+    monkeypatch.setattr("api.pinboards.log_pinboard_event", audit)
+    profile_db = AsyncMock()
+    before = set(export_api._packet_store)
+
+    with _pin_client(profile_db) as client:
+        explicit = client.post(f"/pinboards/{uuid.uuid4()}/export", json={"confirm": False})
+        omitted = client.post(f"/pinboards/{uuid.uuid4()}/export", json={})
+
+    for response in (explicit, omitted):
+        assert response.status_code == 400, response.text
+        assert response.json()["detail"] == "Pinboard export requires confirm=true."
+    profile_db.execute.assert_not_awaited()
+    audit.assert_not_awaited()
+    assert set(export_api._packet_store) == before
+
+
+def test_hc_pin_005_export_excludes_unverified_and_invokes_existing_redaction(monkeypatch):
     from models.pinboard import PinboardItem
 
     board = _pinboard(name="Visit records")
@@ -238,6 +297,7 @@ async def test_hc_pin_005_export_excludes_unverified_and_invokes_existing_redact
         "collected_at": datetime(2026, 6, 1, tzinfo=timezone.utc),
     })()
     profile_db = AsyncMock()
+    profile_db.add = MagicMock()
     profile_db.execute.side_effect = [
         _Result(one=board), _Result(items=items), _Result(items=[verified, unverified]),
         _Result(items=[]),  # export_artifact prune (no rows)
@@ -259,14 +319,15 @@ async def test_hc_pin_005_export_excludes_unverified_and_invokes_existing_redact
         AsyncMock(side_effect=lambda _db, current_items, _profile_id, *_a: current_items),
     )
 
-    response = await export_pinboard_packet(
-        board.id,
-        PinboardExportRequest(reason_for_visit="Call 555-123-4567", confirm=True),
-        _session(), profile_db, AsyncMock(),
-    )
-    assert "hemoglobin_a1c" in response.markdown
-    assert "private-unverified-marker" not in response.markdown
-    assert "555-123-4567" not in response.markdown
+    with _pin_client(profile_db) as client:
+        body = _export(
+            client, board.id, {"reason_for_visit": "Call 555-123-4567", "confirm": True}
+        )
+
+    assert body["profile_id"] == "test-profile"
+    assert "hemoglobin_a1c" in body["markdown"]
+    assert "private-unverified-marker" not in body["markdown"]
+    assert "555-123-4567" not in body["markdown"]
     assert redaction_spy.call_count > 0
     audit.assert_awaited_once()
     assert audit.await_args.kwargs["event"] == "export"
@@ -280,11 +341,8 @@ def test_hc_pin_006_migration_012_has_exact_parent_and_unique_item_key():
     assert 'sa.UniqueConstraint("pinboard_id", "item_type", "item_id"' in text
 
 
-@pytest.mark.asyncio
-async def test_hc_pin_007_unique_constraint_race_returns_conflict(monkeypatch):
+def test_hc_pin_007_unique_constraint_race_returns_conflict(monkeypatch):
     from sqlalchemy.exc import IntegrityError
-
-    from api.pinboards import PinboardItemCreateRequest, add_pinboard_item
 
     board = _pinboard()
     document_id = str(uuid.uuid4())
@@ -295,22 +353,22 @@ async def test_hc_pin_007_unique_constraint_race_returns_conflict(monkeypatch):
         _Result(one=board), _Result(one=document), _Result(one=None),
     ]
     profile_db.commit.side_effect = IntegrityError("insert", {}, Exception("unique"))
-    monkeypatch.setattr("api.pinboards.log_pinboard_event", AsyncMock())
+    audit = AsyncMock()
+    monkeypatch.setattr("api.pinboards.log_pinboard_event", audit)
 
-    with pytest.raises(HTTPException) as exc:
-        await add_pinboard_item(
-            board.id,
-            PinboardItemCreateRequest(item_type="document", item_id=document_id),
-            _session(), profile_db, AsyncMock(),
+    with _pin_client(profile_db) as client:
+        response = client.post(
+            f"/pinboards/{board.id}/items",
+            json={"item_type": "document", "item_id": document_id},
         )
-    assert exc.value.status_code == 409
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == "Item is already on this pinboard"
     profile_db.rollback.assert_awaited_once()
+    audit.assert_not_awaited()
 
 
-@pytest.mark.asyncio
-async def test_hc_pin_008_export_excludes_unverified_source_documents(monkeypatch):
-    from api.pinboards import PinboardExportRequest, export_pinboard_packet
-
+def test_hc_pin_008_export_excludes_unverified_source_documents(monkeypatch):
     board = _pinboard()
     verified_id = str(uuid.uuid4())
     unverified_id = str(uuid.uuid4())
@@ -331,6 +389,7 @@ async def test_hc_pin_008_export_excludes_unverified_source_documents(monkeypatc
         "status": "parsed",
     })()
     profile_db = AsyncMock()
+    profile_db.add = MagicMock()
     profile_db.execute.side_effect = [
         _Result(one=board),
         _Result(items=items),
@@ -346,23 +405,17 @@ async def test_hc_pin_008_export_excludes_unverified_source_documents(monkeypatc
         AsyncMock(side_effect=lambda _db, current_items, _profile_id, *_a: current_items),
     )
 
-    response = await export_pinboard_packet(
-        board.id,
-        PinboardExportRequest(confirm=True),
-        _session(),
-        profile_db,
-        AsyncMock(),
-    )
+    with _pin_client(profile_db) as client:
+        body = _export(client, board.id, {"confirm": True})
 
-    assert "verified-record.pdf" in response.markdown
-    assert "unverified-private-record.pdf" not in response.markdown
+    assert "verified-record.pdf" in body["markdown"]
+    assert "unverified-private-record.pdf" not in body["markdown"]
 
 
 @pytest.mark.asyncio
 async def test_hc_pin_009_list_prunes_stale_polymorphic_targets(
     real_profile_db, monkeypatch
 ):
-    from api.pinboards import list_pinboard_items
     from models import PinboardItem
 
     board = _pinboard()
@@ -371,11 +424,11 @@ async def test_hc_pin_009_list_prunes_stale_polymorphic_targets(
     await real_profile_db.commit()
     monkeypatch.setattr("api.pinboards.log_pinboard_event", AsyncMock())
 
-    response = await list_pinboard_items(
-        board.id, _session(), real_profile_db, AsyncMock()
-    )
+    with _pin_client(real_profile_db) as client:
+        response = client.get(f"/pinboards/{board.id}/items")
 
-    assert response == []
+    assert response.status_code == 200, response.text
+    assert response.json() == []
     remaining = await real_profile_db.execute(
         select(PinboardItem).where(PinboardItem.id == stale.id)
     )
@@ -386,7 +439,6 @@ async def test_hc_pin_009_list_prunes_stale_polymorphic_targets(
 async def test_hc_pin_010_export_skips_and_prunes_stale_targets(
     real_profile_db, monkeypatch
 ):
-    from api.pinboards import PinboardExportRequest, export_pinboard_packet
     from models import PinboardItem
 
     board = _pinboard()
@@ -395,27 +447,19 @@ async def test_hc_pin_010_export_skips_and_prunes_stale_targets(
     await real_profile_db.commit()
     monkeypatch.setattr("api.pinboards.log_pinboard_event", AsyncMock())
 
-    response = await export_pinboard_packet(
-        board.id,
-        PinboardExportRequest(confirm=True),
-        _session(),
-        real_profile_db,
-        AsyncMock(),
-    )
+    with _pin_client(real_profile_db) as client:
+        body = _export(client, board.id, {"confirm": True})
 
-    assert "Source Documents" not in response.section_titles
+    assert "Source Documents" not in body["section_titles"]
     remaining = await real_profile_db.execute(
         select(PinboardItem).where(PinboardItem.id == stale.id)
     )
     assert remaining.scalar_one_or_none() is None
 
 
-@pytest.mark.asyncio
-async def test_hc_pin_013_export_renders_selected_verified_normal_observation(
+def test_hc_pin_013_export_renders_selected_verified_normal_observation(
     monkeypatch,
 ):
-    from api.pinboards import PinboardExportRequest, export_pinboard_packet
-
     board = _pinboard()
     observation_id = str(uuid.uuid4())
     items = [
@@ -440,6 +484,7 @@ async def test_hc_pin_013_export_renders_selected_verified_normal_observation(
         "collected_at": datetime(2026, 6, 1, tzinfo=timezone.utc),
     })()
     profile_db = AsyncMock()
+    profile_db.add = MagicMock()
     profile_db.execute.side_effect = [
         _Result(one=board),
         _Result(items=items),
@@ -455,27 +500,23 @@ async def test_hc_pin_013_export_renders_selected_verified_normal_observation(
         AsyncMock(side_effect=lambda _db, current_items, _profile_id, *_a: current_items),
     )
 
-    response = await export_pinboard_packet(
-        board.id,
-        PinboardExportRequest(confirm=True),
-        _session(),
-        profile_db,
-        AsyncMock(),
-    )
+    with _pin_client(profile_db) as client:
+        body = _export(client, board.id, {"confirm": True})
 
-    assert "Selected Lab Results (verified)" in response.section_titles
-    assert "sodium: 140.0 mmol/L" in response.markdown
+    assert "Selected Lab Results (verified)" in body["section_titles"]
+    assert "sodium: 140.0 mmol/L" in body["markdown"]
 
 
 @pytest.mark.asyncio
 async def test_hc_pin_014_question_pin_requires_live_source_document(
-    real_profile_db,
+    real_profile_db, monkeypatch
 ):
     """A verified entity orphaned by a document delete is not a valid
     question source: its quote is verbatim text of a deleted document."""
-    from api.pinboards import PinboardItemCreateRequest, _validate_item_target
+    from models import PinboardItem
     from models.document_category import DocumentEntity
 
+    board = _pinboard()
     orphan = DocumentEntity(
         id=str(uuid.uuid4()),
         doc_id=str(uuid.uuid4()),
@@ -486,23 +527,28 @@ async def test_hc_pin_014_question_pin_requires_live_source_document(
         quote="Start metoprolol 25 mg",
         verified_by_user=True,
     )
-    real_profile_db.add(orphan)
+    real_profile_db.add_all([board, orphan])
     await real_profile_db.commit()
+    audit = AsyncMock()
+    monkeypatch.setattr("api.pinboards.log_pinboard_event", audit)
 
-    with pytest.raises(HTTPException) as exc:
-        await _validate_item_target(
-            real_profile_db,
-            PinboardItemCreateRequest(item_type="question", item_id=orphan.id),
-            _session(),
+    with _pin_client(real_profile_db) as client:
+        response = client.post(
+            f"/pinboards/{board.id}/items",
+            json={"item_type": "question", "item_id": orphan.id},
         )
-    assert exc.value.status_code == 404
+
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == "Verified question source not found"
+    stored = await real_profile_db.execute(select(PinboardItem))
+    assert stored.scalars().all() == []
+    audit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_hc_pin_015_list_prunes_question_pins_of_deleted_documents(
     real_profile_db, monkeypatch
 ):
-    from api.pinboards import list_pinboard_items
     from models import PinboardItem
     from models.document_category import DocumentEntity
 
@@ -522,11 +568,11 @@ async def test_hc_pin_015_list_prunes_question_pins_of_deleted_documents(
     await real_profile_db.commit()
     monkeypatch.setattr("api.pinboards.log_pinboard_event", AsyncMock())
 
-    response = await list_pinboard_items(
-        board.id, _session(), real_profile_db, AsyncMock()
-    )
+    with _pin_client(real_profile_db) as client:
+        response = client.get(f"/pinboards/{board.id}/items")
 
-    assert response == []
+    assert response.status_code == 200, response.text
+    assert response.json() == []
     remaining = await real_profile_db.execute(
         select(PinboardItem).where(PinboardItem.id == pin.id)
     )

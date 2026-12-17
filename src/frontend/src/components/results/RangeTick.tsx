@@ -25,11 +25,16 @@ function finiteOrNull(n: number | null): number | null {
   return typeof n === 'number' && Number.isFinite(n) ? n : null;
 }
 
+// INVERTED-RANGE-NONE (owner INVERTED-RANGE, 2026-12-09): a pair whose low is above its high is read as no range,
+// so it draws no band and places no point. Equal bounds are a one-value range and are kept.
+export function orderedRange(low: number | null, high: number | null): { low: number | null; high: number | null } {
+  return low !== null && high !== null && low > high ? { low: null, high: null } : { low, high };
+}
+
 export function RangeTick({ value, refLow, refHigh, className }: RangeTickProps): ReactElement | null {
   if (!Number.isFinite(value)) return null;
 
-  const low = finiteOrNull(refLow);
-  const high = finiteOrNull(refHigh);
+  const { low, high } = orderedRange(finiteOrNull(refLow), finiteOrNull(refHigh));
   // A missing bound is drawn at the value, so it never widens the scale.
   const min = Math.min(low ?? value, high ?? value, value);
   const max = Math.max(low ?? value, high ?? value, value);

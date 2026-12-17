@@ -515,6 +515,7 @@ Notes: the warm-up rows are uncounted. **A3**: the load rose from 1.21 (precheck
 - `l0-2026-10-27/`: the recovered L0 evidence and `RECOVERY.md`.
 - `run/`: `nav-sets.spec.ts` (both sets and all flags), `gates.instrumented.ts`, `build_instrumented.py`, `make_variants.py`, `gen_plan.py`, `run_wrap.sh`, `playwright.config.ts`, `tally.py`, `verdict.py`, `trace_summary.py`, `cdp_count.awk`, and the diff pastes. Task 2's RED runs from here: the script copies `run/` to a scratch directory with `node_modules` and `src` symlinked, and writes only to its log directory.
 - `logs/`: per wrap, per batch `*.jsonl` (one JSON row per run), `*.log` (Playwright output, `PROBECOST`/`REQLOG`/`RESULT` lines), `*.precheck.log`, `tally.txt`, plus `wrap-B/verdict.txt`, the trace summaries and the six gzipped miss traces.
+- `logs/` moved off-repo on owner decision STILLNESS-LOGS-Q (2026-12-10): its paths, sizes and sha256 are in [docs/archive/evidence-manifest.md](../../../archive/evidence-manifest.md); the `logs/...` paths named in this file refer to that private copy.
 
 
 # Task 2: the navigation probe starts from a settled start page (STILLNESS-NAV-LATE)
