@@ -2,18 +2,19 @@
 """Agent lint: ruff with the agent rule codes, a baseline, and agent-actionable text.
 
 AGU-LINT-PY. Stdlib only, Python 3.11. AGU-LINT-E722 adds E722 (bare `except:`), which BLE001
-does not flag.
+does not flag. AGU-LINT-E712 adds E712 (`column == True` / `== False` in SQLAlchemy filters).
+E712 ignores noqa entirely: no comment hides it, only a baseline entry or the `.is_()` fix.
 
 Two ruff runs over the backend tree (default src/backend):
 
 1. The project config over the whole tree, exactly what the old CI step
    (`ruff check .` in src/backend) did. Every finding fails; there is no baseline
    for these (the project selects F/I/W and passes today).
-2. The agent codes (BLE001, S110, E722) over all of the backend tree except its
+2. The agent codes (BLE001, S110, E722, E712) over all of the backend tree except its
    top-level tests, migrations and data directories (ruff's own defaults already
    skip virtualenv, cache and node_modules dirs), with `--isolated`, so no
    per-file-ignores or global ignore in pyproject.toml can hide a site. A
-   `# noqa: BLE001 - <reason>` comment is still honoured. Findings are matched
+   `# noqa: BLE001 - <reason>` comment is still honoured (E712 excepted: no noqa hides it). Findings are matched
    against scripts/baselines/ruff.json by (path, code, stripped source line)
    with a count; line numbers are not part of the key.
 
@@ -45,7 +46,10 @@ DEFAULT_BASELINE = Path(__file__).resolve().parent / "baselines" / "ruff.json"
 # Top-level directories of the backend tree that are not product code. Anchored to the root so a
 # product package that happens to contain a "tests" directory is still linted.
 NON_PRODUCT_DIRS = ("tests", "migrations", "data")
-AGENT_CODES = ("BLE001", "S110", "E722")
+AGENT_CODES = ("BLE001", "S110", "E722", "E712")
+# Codes a reasoned noqa may exempt. E712 is deliberately absent: the fix is column.is_(True), so
+# no reason justifies "# noqa: E712".
+NOQA_EXEMPTABLE = frozenset({"BLE001", "S110", "E722"})
 RUFF_ENV = "AGENT_LINT_RUFF"
 # A site is exempt only when its own line names the code in a noqa comment and gives a reason:
 # "# noqa: BLE001 - <reason>". Blanket noqa, reasonless noqa and file-level "ruff: noqa" never exempt.
@@ -79,6 +83,13 @@ AGENT_TEXT = {
         "expect, or let it propagate. If a catch-all really is the product decision, write "
         '"except Exception:" with "# noqa: BLE001 - <reason degrading is safe>"; reviewers check '
         "the reason. Do not add the file to per-file-ignores and do not add a baseline entry."
+    ),
+    "E712": (
+        "E712 in a SQLAlchemy filter. Why banned: comparing a column to True or False with == "
+        "is the wrong spelling for a boolean test. Fix: write column.is_(True) or column.is_(False). Do not add "
+        '"# noqa: E712"; the old pyproject comment saying SQLAlchemy needs == True was wrong. '
+        "Check the column is NOT NULL: is_(True) emits IS 1, which differs from = 1 for NULL. "
+        "Do not add the file to per-file-ignores and do not add a baseline entry."
     ),
 }
 
@@ -161,7 +172,10 @@ def collect(ruff: str, root: Path) -> tuple[list[dict], list[dict]]:
     agent = [
         f for f in found
         if f["code"] in AGENT_CODES
-        and not re.search(_REASONED_NOQA.format(code=f["code"]), f["text"])
+        and not (
+            f["code"] in NOQA_EXEMPTABLE
+            and re.search(_REASONED_NOQA.format(code=f["code"]), f["text"])
+        )
     ]
     return project, agent
 
@@ -249,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ruff", help=f"ruff executable (default: ${RUFF_ENV} or PATH)")
     parser.add_argument(
         "--write-baseline", action="store_true",
-        help="regenerate the baseline from the current tree (AGU-LINT-PY only; the ratchet refuses growth)",
+        help="regenerate the baseline from the current tree (AGU-LINT-PY and AGU-LINT-E712 only; the ratchet refuses growth)",
     )
     try:
         args = parser.parse_args(argv)
