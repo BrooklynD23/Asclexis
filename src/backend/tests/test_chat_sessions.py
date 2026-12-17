@@ -630,13 +630,14 @@ class TestAutoExtractMemory:
 # ---------------------------------------------------------------------------
 
 class TestModelUnavailableFallback:
-    @pytest.mark.asyncio
-    async def test_fallback_persists_turn_and_returns_ids(self):
+    def test_fallback_persists_turn_and_returns_ids(self):
         """When no LLM is available, the chat fallback must persist the
         user+assistant turn, return the session id, and surface the assistant
         turn id so the answer can be resumed and rated."""
         import api.assistant as A
-        from api.assistant import ChatRequest, ChatResponse, VerificationInfo
+        from api.assistant import ChatResponse, VerificationInfo
+        from core.auth import get_profile_db_session
+        from tests.support.routes import route_client
 
         chat_session = _make_session(profile_id="prof-1")
         fallback_resp = ChatResponse(
@@ -647,8 +648,6 @@ class TestModelUnavailableFallback:
             turn_id=None,
         )
 
-        auth = MagicMock()
-        auth.profile_id = "prof-1"
         profile_db = AsyncMock()
         master_db = AsyncMock()
 
@@ -663,15 +662,21 @@ class TestModelUnavailableFallback:
              patch.object(A, "_effective_use_memory", AsyncMock(return_value=False)), \
              patch.object(A, "_build_knowledge_fallback", AsyncMock(return_value=fallback_resp)), \
              patch.object(A, "_append_turns", AsyncMock(return_value="assist-turn-id")) as mock_append:
-            result = await A.chat(
-                ChatRequest(question="How is my glucose?"),
-                auth,
-                profile_db=profile_db,
-                db=master_db,
-            )
+            with route_client(
+                A.router, "/assistant", profile_id="prof-1", master_db=master_db
+            ) as client:
 
-        assert result.session_id == chat_session.id
-        assert result.turn_id == "assist-turn-id"
+                async def _override_profile_db():
+                    return profile_db
+
+                client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+                resp = client.post("/assistant/chat", json={"question": "How is my glucose?"})
+
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["session_id"] == chat_session.id
+        assert body["turn_id"] == "assist-turn-id"
+        assert body["full_response"] == "KB-only answer"
         mock_append.assert_awaited_once()
         kwargs = mock_append.await_args.kwargs
         assert kwargs["assistant_content"] == "KB-only answer"
