@@ -1,4 +1,4 @@
-"""HC-AGENTS-001..011 — the checked-in Claude Code subagent definitions.
+"""HC-AGENTS-001..013 — the checked-in Claude Code subagent definitions.
 (HC-AGENTS-008, the drift gate, is in the suite by owner sign-off OG-3.)
 
 Owner decisions D1 / D1-scope (docs/capstone-report/owner-decisions-2026-09-27.md):
@@ -15,9 +15,9 @@ Owner answer AGENT-ROSTER-12 (2026-12-09, same record) amends D1: the roster
 may grow to the twelve agents of the agent-architecture proposal, and
 frontmatter may carry an `effort` key. Queue row ORCH-AGENTS-BUILD adds the six
 build-side agents (HC-AGENTS-009..011); ORCH-AGENTS-REVIEW adds the other six
-and moves their names from REVIEW_AGENTS_NOT_BUILT into the pinned set. The
-build-side agents have Bash, which nothing sandboxes: for them these tests pin
-the declaration and the rules the body states, not a runtime bound.
+review-side agents and pins them in REVIEW_AGENTS (HC-AGENTS-012, 013). All
+twelve have Bash, which nothing sandboxes: for them these tests pin the
+declaration and the rules the body states, not a runtime bound.
 """
 
 from __future__ import annotations
@@ -57,17 +57,19 @@ BUILD_AGENTS = {
 }
 # Build-side agents that never change a file: no Edit or Write in their tools.
 BUILD_NO_EDIT = ("test-runner", "repo-explorer")
-# AGENT-ROSTER-12, review side: licensed by the owner, not on disk until
-# ORCH-AGENTS-REVIEW. HC-AGENTS-003 fails if one appears without its pins.
-REVIEW_AGENTS_NOT_BUILT = (
-    "reviewer-safety",
-    "reviewer-code",
-    "reviewer-ui",
-    "pm-lane",
-    "pr-sweeper",
-    "flake-diagnostician",
-)
-ALL_AGENTS = D1_AGENTS + tuple(BUILD_AGENTS)
+# AGENT-ROSTER-12, review side (ORCH-AGENTS-REVIEW): name -> (tools, model, effort).
+# The proposal's section 3 is not in the repo, so this roster follows CLAUDE.md
+# model routing: Opus reviews and plans, Haiku at xhigh scans and triages.
+# None edits a file: no Edit or Write, and the body says so (Bash is not sandboxed).
+REVIEW_AGENTS = {
+    "reviewer-safety": (["Bash", "Read", "Grep", "Glob"], "opus", "high"),
+    "reviewer-code": (["Bash", "Read", "Grep", "Glob"], "opus", "high"),
+    "reviewer-ui": (["Bash", "Read", "Grep", "Glob"], "opus", "high"),
+    "pm-lane": (["Bash", "Read", "Grep", "Glob"], "opus", "high"),
+    "pr-sweeper": (["Bash", "Read", "Grep", "Glob"], "haiku", "xhigh"),
+    "flake-diagnostician": (["Bash", "Read", "Grep", "Glob"], "opus", "high"),
+}
+ALL_AGENTS = D1_AGENTS + tuple(BUILD_AGENTS) + tuple(REVIEW_AGENTS)
 
 
 def _git(*args: str) -> subprocess.CompletedProcess[str]:
@@ -196,6 +198,69 @@ PLAYWRIGHT_LINE = (
     "otherwise list it in `not_run`."
 )
 NO_EDIT_LINE = "You do not edit, commit or push."
+# Review-side body rules (HC-AGENTS-013).
+REVIEWERS = ("reviewer-safety", "reviewer-code", "reviewer-ui")
+REVIEW_PYTEST_RUNNERS = ("flake-diagnostician",)
+REVIEW_EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+VERDICT_CONTRACT_LINE = (
+    "Your first line is `VERDICT: PASS` or `VERDICT: REVISE`, then one "
+    "`[BLOCKER|MAJOR|MINOR] file:line — issue — fix` line per finding."
+)
+NO_APPROVE_LINE = (
+    "Never write a line that starts with `VERDICT: APPROVE`: that is the merge queue's "
+    "verdict, and only the orchestrator posts it."
+)
+COMMENT_RULE_LINE = (
+    "You post at most one PR comment, your review output, and only when your brief names the PR."
+)
+SWEEPER_LINE = (
+    "You never comment on, retitle, label, close or merge a PR, and never release a claim: "
+    "you report, the orchestrator acts."
+)
+PM_LINE = (
+    "You do not dispatch agents and do not edit files: you return a plan and briefs "
+    "for the orchestrator to run."
+)
+# Network bound of each reviewer's Bash sentence. The one PR comment is a network
+# write, so the sentence names it as the only exception (review round 1, MAJOR).
+_REVIEWER_COMMENT_EXCEPTION = (
+    ", with one exception: the single PR comment below, posted through the REST API from a "
+    "body file in your scratch folder (`gh api repos/{owner}/{repo}/issues/<n>/comments "
+    "-F body=@<file>`)."
+)
+REVIEWER_BASH_LINES = {
+    "reviewer-safety": "No command that writes, installs or reaches the network beyond "
+    "`git fetch origin`" + _REVIEWER_COMMENT_EXCEPTION,
+    "reviewer-code": "No command that writes, installs or reaches the network beyond "
+    "`git fetch origin`" + _REVIEWER_COMMENT_EXCEPTION,
+    "reviewer-ui": "No command that writes, installs, starts a server or reaches the network "
+    "beyond `git fetch origin`" + _REVIEWER_COMMENT_EXCEPTION,
+}
+READ_ONLY_BASH_PREFIX = "Use Bash only to read"
+SWEEPER_GET_LINE = "Never use `gh api` with a method other than GET."
+GH_API_METHOD_LINE = (
+    "Pass `-X GET` whenever you add -f or -F, because `gh api` switches to POST on its own "
+    "once either is passed; never use --input."
+)
+# Reviewer lane bounds: a reviewer starts no suite and no Playwright beside the held lane.
+REVIEWER_NO_RUN_LINES = {
+    "reviewer-safety": "You run no test suite and no server.",
+    "reviewer-code": "You run no test suite.",
+    "reviewer-ui": "You run no Playwright and no vitest; the Playwright lane is held by "
+    "whoever your brief names.",
+}
+WEAKENED_TEST_BLOCKER_LINE = (
+    "Flag any weakened, skipped or loosened test, threshold or validation as a BLOCKER."
+)
+PM_BASH_LINE = "No command that writes, installs or reaches the network beyond that."
+# Safety-lens anchors for reviewer-safety, beyond the ask-first paths 013 already pins.
+SAFETY_LENS_ANCHORS = (
+    "PHI leaks:",
+    "`strict`",
+    "`GET /export/csv`",
+    "`ProfileDbSession`",
+    "Audit logging on every route",
+)
 BUILD_SHARED_LINES = (
     "Lead with the result. Name every deviation and every check you skipped.",
     "A message with no tool call ends your run. Wait only with one foreground call of at most 270 s.",
@@ -233,11 +298,11 @@ def _tools(meta: dict) -> list[str]:
 
 
 def test_hc_agents_003_exactly_the_roster_agents_are_tracked() -> None:
-    """HC-AGENTS-003. Exactly D1's five plus the AGENT-ROSTER-12 agents built
-    so far, by name. No extra file (an unlisted agent, a README, an editor
-    backup) and every file is in git's index — the drift check only sees disk.
-    The owner's roster is twelve: six built here, six named and not built."""
-    roster_12 = tuple(BUILD_AGENTS) + REVIEW_AGENTS_NOT_BUILT
+    """HC-AGENTS-003. Exactly D1's five plus the twelve AGENT-ROSTER-12 agents
+    (six build-side, six review-side), seventeen by name. No extra file (an
+    unlisted agent, a README, an editor backup) and every file is in git's
+    index — the drift check only sees disk."""
+    roster_12 = tuple(BUILD_AGENTS) + tuple(REVIEW_AGENTS)
     assert len(set(roster_12)) == 12
     assert not set(roster_12) & set(D1_AGENTS)
     assert len(D1_AGENTS) == 5
@@ -433,7 +498,8 @@ def test_hc_agents_011_build_agent_bodies_name_only_real_repo_paths() -> None:
     path = re.compile(r"(?<![\w.-])((?:scripts|docs|src|\.claude|\.github)/[\w./-]*)")
     problems: list[str] = []
     checked = 0
-    for name in BUILD_AGENTS:
+    agents = tuple(BUILD_AGENTS) + tuple(REVIEW_AGENTS)
+    for name in agents:
         _meta, body = _load(name)
         for text in span.findall(body):
             for token in path.findall(text):
@@ -441,4 +507,90 @@ def test_hc_agents_011_build_agent_bodies_name_only_real_repo_paths() -> None:
                 if not (REPO_ROOT / token.rstrip(".")).exists():
                     problems.append(f"{name}: names a path that does not exist: {token}")
     assert problems == []
-    assert checked >= 3 * len(BUILD_AGENTS), "the path check matched too little to mean anything"
+    assert checked >= 3 * len(agents), "the path check matched too little to mean anything"
+
+
+def test_hc_agents_012_review_agents_declare_tools_model_and_effort() -> None:
+    """HC-AGENTS-012 (ORCH-AGENTS-REVIEW, owner AGENT-ROSTER-12). Each review-side
+    agent declares exactly its pinned tools, model and effort. None has an edit
+    tool, none can spawn or message an agent, none declares write_scope."""
+    problems: list[str] = []
+    for name, (tools, model, effort) in REVIEW_AGENTS.items():
+        meta, _body = _load(name)
+        if _tools(meta) != tools:
+            problems.append(f"{name}: tools {_tools(meta)} != {tools}")
+        if meta.get("model") != model:
+            problems.append(f"{name}: model {meta.get('model')!r} != {model!r}")
+        if meta.get("effort") != effort:
+            problems.append(f"{name}: effort {meta.get('effort')!r} != {effort!r}")
+        if "write_scope" in meta:
+            problems.append(f"{name}: declares write_scope")
+        if {"Agent", "Task", "SendMessage"} & set(_tools(meta)):
+            problems.append(f"{name}: can spawn or message agents")
+        if REVIEW_EDIT_TOOLS & set(_tools(meta)):
+            problems.append(f"{name}: a review agent lists an edit tool")
+    assert problems == []
+
+
+def test_hc_agents_013_review_agent_bodies_state_their_rules() -> None:
+    """HC-AGENTS-013. The review-side bodies state the frontmatter's tool list,
+    that Bash is not sandboxed, the patient-data dispatch boundary, the whole
+    no-edit ask-first paragraph with no permissive edit wording, the main-checkout
+    line, the shared closing rules, and that they do not edit. Per role: the
+    reviewers state the VERDICT output contract, never write `VERDICT: APPROVE`
+    (the merge queue's verdict, posted only by the orchestrator) and post at most
+    one PR comment; reviewer-code names the recurring-failures list and the HTTP
+    route-test helper; pr-sweeper is report-only; pm-lane neither dispatches nor
+    edits; flake-diagnostician keeps the Playwright-lane and never-weaken rules.
+    Each reviewer's no-suite or no-Playwright sentence is pinned, and reviewer-code's
+    weakened-test BLOCKER sentence.
+    The read-only Bash bound is pinned for each body that has one: the reviewers'
+    sentence names the single PR comment as its only network write, the sweeper
+    and pm-lane say `-X GET` (gh api turns to POST once -f or -F is passed), and
+    reviewer-safety keeps its lens anchors (PHI, `strict`, export, isolation, audit).
+    Any body that mentions pytest must send it through the slot script."""
+    problems: list[str] = []
+    for name in REVIEW_AGENTS:
+        meta, body = _load(name)
+        required = [
+            f"Tools: {', '.join(_tools(meta))}.",
+            BASH_LIMIT_LINE,
+            DISPATCH_LINE,
+            ASK_FIRST_LABEL,
+            NO_EDIT_LINE,
+            MAIN_CHECKOUT_LINE,
+            *BUILD_SHARED_LINES,
+        ]
+        if name != "flake-diagnostician":
+            required.append(READ_ONLY_BASH_PREFIX)
+        if name in REVIEWERS:
+            required += [VERDICT_CONTRACT_LINE, NO_APPROVE_LINE, COMMENT_RULE_LINE]
+            required.append(REVIEWER_BASH_LINES[name])
+            required.append(REVIEWER_NO_RUN_LINES[name])
+        if name == "reviewer-safety":
+            required += SAFETY_LENS_ANCHORS
+        if name == "pr-sweeper":
+            required += [SWEEPER_LINE, SWEEPER_GET_LINE, GH_API_METHOD_LINE]
+        if name == "pm-lane":
+            required += [PM_LINE, PM_BASH_LINE, GH_API_METHOD_LINE]
+        if name == "flake-diagnostician":
+            required += [PLAYWRIGHT_LINE, NO_WEAKEN_LINE]
+        if name == "reviewer-code":
+            required += ["`docs/agentic/recurring-failures.md`", "tests/support/routes.py", "route_client",
+                         WEAKENED_TEST_BLOCKER_LINE]
+        if name in REVIEW_PYTEST_RUNNERS or "pytest" in body:
+            required.append(PYSLOT_LINE)
+        pinned = _ASK_FIRST_OPEN + BUILD_ASK_FIRST_NO_EDIT + _ASK_FIRST_CLOSE
+        if pinned not in body.splitlines():
+            problems.append(f"{name}: the ask-first paragraph is not exactly the pinned text")
+        for hit in PERMISSIVE_EDIT.finditer(body):
+            problems.append(f"{name}: permissive edit wording: {hit.group(0)!r}")
+        for line in required:
+            if line not in body:
+                problems.append(f"{name}: body lacks {line!r}")
+        for rel in ASK_FIRST_PATHS:
+            if f"`{rel}`" not in body:
+                problems.append(f"{name}: ask-first list lacks {rel}")
+        if any(line.startswith("VERDICT: APPROVE") for line in body.splitlines()):
+            problems.append(f"{name}: a body line starts with VERDICT: APPROVE")
+    assert problems == []
