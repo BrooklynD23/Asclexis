@@ -267,6 +267,31 @@ describe('HC-UIPV-003 Source Trace shows the highlighted row, page, date and the
     expect(screen.queryByText('-2-2 mmol/L')).toBeNull();
   });
 
+  // HC-ROS-004 (RANGE-ORDER-SINGLE). Blind spot: it renders the sheet with a stored 99/70 row, which new rows can no
+  // longer produce (PR 558 swaps them on the way in); the Verify page's own readers are HC-ROS-002 and HC-ROS-003.
+  it('HC-ROS-004: an inverted stored range (99/70) is read as no range: "Reference range not available", never "99 to 70"', async () => {
+    const { SourceTrace } = await load<typeof SourceTraceModule>('@/components/results/SourceTrace');
+    renderWithProviders(
+      <SourceTrace open observation={{ ...observation, ref_low: 99, ref_high: 70, ref_range_text: null }} />
+    );
+
+    expect(screen.getByText('Reference range not available')).not.toBeNull();
+    expect(screen.queryByText(/99 to 70/)).toBeNull();
+    // The sheet is open and filled: the missing range is the only thing absent.
+    expect(screen.getByText('Page 3')).not.toBeNull();
+  });
+
+  it('HC-ROS-004: with printed text the inverted pair falls back to it ("99-70"), as a row with one bound does', async () => {
+    const { SourceTrace } = await load<typeof SourceTraceModule>('@/components/results/SourceTrace');
+    renderWithProviders(
+      <SourceTrace open observation={{ ...observation, ref_low: 99, ref_high: 70, ref_range_text: '99-70' }} />
+    );
+
+    expect(screen.getByText('99-70')).not.toBeNull();
+    expect(screen.queryByText(/99 to 70/)).toBeNull();
+    expect(screen.queryByText('Reference range not available')).toBeNull();
+  });
+
   it('lets a long file name wrap inside the sheet at 390 px: the value column can shrink and the values break', async () => {
     const { SourceTrace } = await load<typeof SourceTraceModule>('@/components/results/SourceTrace');
     renderWithProviders(

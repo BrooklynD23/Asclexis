@@ -29,31 +29,25 @@ import io
 import json
 import sys
 import uuid
-from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
-from fastapi import HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core.auth import Session
+from api.documents import router as documents_router
+from core.auth import get_profile_db_session
 from core.profile_database import ProfileDatabaseBase
 from modules.fhir_export import build_fhir_bundle
 from modules.import_structured import parse_fhir_bundle, parse_lab_csv
 from modules.ingest import ImportResult, IngestModule
-
-
-def _session(profile_id: str = "test-profile") -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="Test Profile",
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-    )
+from tests.support.routes import route_client
 
 
 def _bundle(entries: list[dict]) -> str:
@@ -435,6 +429,34 @@ class _FakeMasterDb:
         return None
 
 
+@contextmanager
+def _documents_client(profile_db, profile_id: str = "test-profile"):
+    """`route_client` for the documents router with `profile_db` as the profile vault
+    (AGU-W1-IMPORT), so auth, the UUID check and profile scoping run for real."""
+    with route_client(
+        documents_router, "/documents", profile_id=profile_id, master_db=_FakeMasterDb()
+    ) as client:
+
+        async def _override_profile_db():
+            return profile_db
+
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        yield client
+
+
+def _post_import(profile_db, filename: str, data: bytes):
+    """POST /documents/import with `data` as a multipart upload; returns the raw response."""
+    with _documents_client(profile_db) as client:
+        return client.post("/documents/import", files={"file": (filename, data)})
+
+
+def _import_ok(profile_db, filename: str, data: bytes) -> dict:
+    """POST /documents/import, assert 201 Created, return the JSON body."""
+    r = _post_import(profile_db, filename, data)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
 @pytest_asyncio.fixture
 async def real_profile_db():
     """Real in-memory SQLite profile DB (mirrors tests/test_pinboards.py's
@@ -473,24 +495,19 @@ class TestStructuredImportRoute:
         audit = AsyncMock()
         monkeypatch.setattr(documents_api, "log_document_event", audit)
 
-        response = await documents_api.import_document(
-            session=_session(),
-            file=UploadFile(filename="labs.csv", file=io.BytesIO(csv_bytes)),
-            profile_db=real_profile_db,
-            master_db=_FakeMasterDb(),
-        )
+        response = _import_ok(real_profile_db, "labs.csv", csv_bytes)
 
-        assert response.document.doc_type == "lab_csv"
-        assert response.observations_extracted == 1
-        assert response.needs_verification is True
-        assert response.import_summary is not None
-        assert response.import_summary.source_kind == "lab_csv"
-        assert response.import_summary.observations_imported == 1
-        assert response.import_summary.entities_imported == 0
-        assert response.import_summary.skipped == []
+        assert response["document"]["doc_type"] == "lab_csv"
+        assert response["observations_extracted"] == 1
+        assert response["needs_verification"] is True
+        assert response["import_summary"] is not None
+        assert response["import_summary"]["source_kind"] == "lab_csv"
+        assert response["import_summary"]["observations_imported"] == 1
+        assert response["import_summary"]["entities_imported"] == 0
+        assert response["import_summary"]["skipped"] == []
 
         obs_rows = (
-            await real_profile_db.execute(select(Observation).where(Observation.doc_id == response.document.id))
+            await real_profile_db.execute(select(Observation).where(Observation.doc_id == response["document"]["id"]))
         ).scalars().all()
         assert len(obs_rows) == 1
         assert obs_rows[0].analyte_raw == "Glucose"
@@ -499,7 +516,7 @@ class TestStructuredImportRoute:
 
         cat_rows = (
             await real_profile_db.execute(
-                select(DocumentCategory).where(DocumentCategory.doc_id == response.document.id)
+                select(DocumentCategory).where(DocumentCategory.doc_id == response["document"]["id"])
             )
         ).scalars().all()
         assert len(cat_rows) == 1
@@ -538,21 +555,16 @@ class TestStructuredImportRoute:
         monkeypatch.setattr(documents_api, "get_decrypted_document", lambda _pid, _did: io.BytesIO(bundle))
         monkeypatch.setattr(modules, "IngestModule", _FakeStructuredIngestModule)
 
-        response = await documents_api.import_document(
-            session=_session(),
-            file=UploadFile(filename="export.json", file=io.BytesIO(bundle)),
-            profile_db=real_profile_db,
-            master_db=_FakeMasterDb(),
-        )
+        response = _import_ok(real_profile_db, "export.json", bundle)
 
-        assert response.document.doc_type == "fhir_bundle"
-        assert response.import_summary.source_kind == "fhir_bundle"
-        assert response.import_summary.observations_imported == 1
-        assert response.import_summary.entities_imported == 2
+        assert response["document"]["doc_type"] == "fhir_bundle"
+        assert response["import_summary"]["source_kind"] == "fhir_bundle"
+        assert response["import_summary"]["observations_imported"] == 1
+        assert response["import_summary"]["entities_imported"] == 2
 
         entity_rows = (
             await real_profile_db.execute(
-                select(DocumentEntity).where(DocumentEntity.doc_id == response.document.id)
+                select(DocumentEntity).where(DocumentEntity.doc_id == response["document"]["id"])
             )
         ).scalars().all()
         assert len(entity_rows) == 2
@@ -567,7 +579,7 @@ class TestStructuredImportRoute:
 
         cat_rows = (
             await real_profile_db.execute(
-                select(DocumentCategory).where(DocumentCategory.doc_id == response.document.id)
+                select(DocumentCategory).where(DocumentCategory.doc_id == response["document"]["id"])
             )
         ).scalars().all()
         assert len(cat_rows) == 1
@@ -582,24 +594,13 @@ class TestStructuredImportRoute:
         monkeypatch.setattr(documents_api, "get_decrypted_document", lambda _pid, _did: io.BytesIO(csv_bytes))
         monkeypatch.setattr(modules, "IngestModule", _FakeStructuredIngestModule)
 
-        session = _session()
-        first = await documents_api.import_document(
-            session=session,
-            file=UploadFile(filename="labs.csv", file=io.BytesIO(csv_bytes)),
-            profile_db=real_profile_db,
-            master_db=_FakeMasterDb(),
-        )
-        assert first.duplicate_warning is None
+        first = _import_ok(real_profile_db, "labs.csv", csv_bytes)
+        assert first["duplicate_warning"] is None
 
-        second = await documents_api.import_document(
-            session=session,
-            file=UploadFile(filename="labs.csv", file=io.BytesIO(csv_bytes)),
-            profile_db=real_profile_db,
-            master_db=_FakeMasterDb(),
-        )
-        assert second.duplicate_warning is not None
-        assert second.duplicate_warning.match_type == "content_hash"
-        assert second.document.id != first.document.id
+        second = _import_ok(real_profile_db, "labs.csv", csv_bytes)
+        assert second["duplicate_warning"] is not None
+        assert second["duplicate_warning"]["match_type"] == "content_hash"
+        assert second["document"]["id"] != first["document"]["id"]
 
     async def test_hc_fimp_063_injection_payload_analyte_via_route_stays_inert_and_unverified(
         self, monkeypatch, real_profile_db
@@ -614,15 +615,10 @@ class TestStructuredImportRoute:
         monkeypatch.setattr(documents_api, "get_decrypted_document", lambda _pid, _did: io.BytesIO(csv_bytes))
         monkeypatch.setattr(modules, "IngestModule", _FakeStructuredIngestModule)
 
-        response = await documents_api.import_document(
-            session=_session(),
-            file=UploadFile(filename="labs.csv", file=io.BytesIO(csv_bytes)),
-            profile_db=real_profile_db,
-            master_db=_FakeMasterDb(),
-        )
+        response = _import_ok(real_profile_db, "labs.csv", csv_bytes)
 
         obs_rows = (
-            await real_profile_db.execute(select(Observation).where(Observation.doc_id == response.document.id))
+            await real_profile_db.execute(select(Observation).where(Observation.doc_id == response["document"]["id"]))
         ).scalars().all()
         assert len(obs_rows) == 1
         assert obs_rows[0].analyte_raw == payload
@@ -635,14 +631,9 @@ class TestStructuredImportRoute:
         monkeypatch.setattr(documents_api, "get_profile_encryption_key", lambda _pid: b"x" * 32)
         monkeypatch.setattr(modules, "IngestModule", _FakeStructuredIngestModule)
 
-        with pytest.raises(HTTPException) as exc:
-            await documents_api.import_document(
-                session=_session(),
-                file=UploadFile(filename="broken.json", file=io.BytesIO(b"{not json")),
-                profile_db=real_profile_db,
-                master_db=_FakeMasterDb(),
-            )
-        assert exc.value.status_code == 400
+        r = _post_import(real_profile_db, "broken.json", b"{not json")
+        assert r.status_code == 400
+        assert r.json()["detail"] == "JSON file is not a valid FHIR R4 Bundle"
 
     async def test_hc_fimp_065_non_bundle_json_upload_returns_400(self, monkeypatch, real_profile_db):
         import modules
@@ -652,14 +643,9 @@ class TestStructuredImportRoute:
         monkeypatch.setattr(modules, "IngestModule", _FakeStructuredIngestModule)
         data = json.dumps({"resourceType": "Patient"}).encode()
 
-        with pytest.raises(HTTPException) as exc:
-            await documents_api.import_document(
-                session=_session(),
-                file=UploadFile(filename="patient.json", file=io.BytesIO(data)),
-                profile_db=real_profile_db,
-                master_db=_FakeMasterDb(),
-            )
-        assert exc.value.status_code == 400
+        r = _post_import(real_profile_db, "patient.json", data)
+        assert r.status_code == 400
+        assert r.json()["detail"] == "JSON file is not a valid FHIR R4 Bundle"
 
     async def test_hc_fimp_066_empty_csv_upload_is_zero_import_not_error(self, monkeypatch, real_profile_db):
         import modules
@@ -669,15 +655,10 @@ class TestStructuredImportRoute:
         monkeypatch.setattr(documents_api, "get_decrypted_document", lambda _pid, _did: io.BytesIO(b""))
         monkeypatch.setattr(modules, "IngestModule", _FakeStructuredIngestModule)
 
-        response = await documents_api.import_document(
-            session=_session(),
-            file=UploadFile(filename="empty.csv", file=io.BytesIO(b"")),
-            profile_db=real_profile_db,
-            master_db=_FakeMasterDb(),
-        )
-        assert response.document.doc_type == "lab_csv"
-        assert response.import_summary.observations_imported == 0
-        assert response.import_summary.skipped[0]["reason"] == "empty_file"
+        response = _import_ok(real_profile_db, "empty.csv", b"")
+        assert response["document"]["doc_type"] == "lab_csv"
+        assert response["import_summary"]["observations_imported"] == 0
+        assert response["import_summary"]["skipped"][0]["reason"] == "empty_file"
 
     async def test_hc_fimp_067_reprocess_structured_import_returns_400_and_preserves_data(
         self, monkeypatch, real_profile_db
@@ -708,14 +689,8 @@ class TestStructuredImportRoute:
         monkeypatch.setattr(documents_api, "get_decrypted_document", lambda _pid, _did: io.BytesIO(bundle))
         monkeypatch.setattr(modules, "IngestModule", _FakeStructuredIngestModule)
 
-        session = _session()
-        import_response = await documents_api.import_document(
-            session=session,
-            file=UploadFile(filename="export.json", file=io.BytesIO(bundle)),
-            profile_db=real_profile_db,
-            master_db=_FakeMasterDb(),
-        )
-        document_id = import_response.document.id
+        import_response = _import_ok(real_profile_db, "export.json", bundle)
+        document_id = import_response["document"]["id"]
 
         async def _entity_count():
             rows = (
@@ -748,14 +723,10 @@ class TestStructuredImportRoute:
         assert categories_before == 1
         assert observations_before == 1
 
-        with pytest.raises(HTTPException) as exc:
-            await documents_api.reprocess_document(
-                document_id=document_id,
-                session=session,
-                profile_db=real_profile_db,
-                master_db=_FakeMasterDb(),
-            )
-        assert exc.value.status_code == 400
+        with _documents_client(real_profile_db) as client:
+            r = client.post(f"/documents/{document_id}/reprocess")
+        assert r.status_code == 400
+        assert "not available for imported structured documents" in r.json()["detail"]
 
         assert await _entity_count() == entities_before
         assert await _category_count() == categories_before

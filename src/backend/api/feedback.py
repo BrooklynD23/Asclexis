@@ -37,24 +37,10 @@ from models.chat_session import ChatTurn
 from models.response_feedback import ResponseFeedback
 
 
-async def _emit_audit(event_type: str, action: str, profile_id: str,
-                      entity_type: str, entity_id: str, details: dict) -> None:
-    """Best-effort audit log — swallows all errors so feedback never fails."""
-    try:
-        async for master_db in get_db():
-            await create_audit_log(
-                db=master_db,
-                event_type=event_type,
-                action=action,
-                profile_id=profile_id,
-                entity_type=entity_type,
-                entity_id=entity_id,
-                details=details,
-            )
-            await master_db.commit()
-            break
-    except Exception:
-        pass
+async def _emit_audit(master_db: AsyncSession, **log_kwargs) -> None:
+    """Write and commit the audit row on the request's master session, fail-closed
+    (FEEDBACK-AUDIT-SWALLOW): a failure propagates and fails the request."""
+    await audit_and_commit(master_db, create_audit_log, **log_kwargs)
 
 logger = logging.getLogger(__name__)
 
@@ -220,6 +206,7 @@ async def upsert_feedback(
     body: FeedbackRequest,
     session: RequireAuth,
     profile_db: ProfileDbSession = None,
+    master_db: AsyncSession = Depends(get_db),
 ):
     """
     Submit or update feedback for a specific assistant turn.
@@ -275,8 +262,9 @@ async def upsert_feedback(
     await profile_db.commit()
     await profile_db.refresh(feedback)
 
-    # Audit log (master DB) — best-effort, mockable via _emit_audit
+    # Audit log (master DB) — fail-closed, mockable via _emit_audit
     await _emit_audit(
+        master_db,
         event_type="feedback.submit",
         action="Recorded response feedback",
         profile_id=profile_id,
@@ -361,6 +349,7 @@ async def export_dataset(
     body: ExportRequest,
     session: RequireAuth,
     profile_db: ProfileDbSession = None,
+    master_db: AsyncSession = Depends(get_db),
 ):
     """
     Write JSONL preference dataset files to local storage.
@@ -436,8 +425,9 @@ async def export_dataset(
         profile_id=profile_id,
     )
 
-    # Audit log — best-effort, mockable via _emit_audit
+    # Audit log — fail-closed, mockable via _emit_audit
     await _emit_audit(
+        master_db,
         event_type="feedback.export",
         action="Exported RL dataset",
         profile_id=profile_id,

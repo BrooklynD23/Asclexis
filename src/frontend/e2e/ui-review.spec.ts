@@ -1524,6 +1524,31 @@ test('HC-UIREV-002: an entity value passes stillnessProbe from the entity Verify
 // ---------------------------------------------------------------------------
 // Finding 8: a Verify keeps the selected row and its Source Preview (ruling 6604622632).
 // ---------------------------------------------------------------------------
+/**
+ * Watches the page from now on: every request it sends or finishes and every navigation of its main frame.
+ * `quietFor(ms)` polls until none of that has happened for `ms`, counted from the call or from the last event,
+ * whichever is later: an event inside the window starts it again.
+ */
+function watchActivity(page: Page): { quietFor(ms: number): Promise<void> } {
+  let last = Date.now();
+  const touch = () => {
+    last = Date.now();
+  };
+  page.on('request', touch);
+  page.on('requestfinished', touch);
+  page.on('requestfailed', touch);
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) touch();
+  });
+  return {
+    quietFor: (ms) => {
+      const asked = Date.now();
+      return expect
+        .poll(() => Date.now() - Math.max(last, asked), { message: `no request and no navigation for ${ms} ms` })
+        .toBeGreaterThanOrEqual(ms);
+    },
+  };
+}
 const pagesRequests = (requests: readonly string[]): number =>
   requests.filter((request) => request === `GET /documents/${DOC_ID}/pages`).length;
 const selectRow = (page: Page, id: string, name: string) => row(page, id).locator('span.font-medium', { hasText: name }).click();
@@ -1555,7 +1580,7 @@ test('UI-PG-REVIEW finding 8: a Verify on a row that is not the first keeps the 
     const img = document.querySelector('[data-page-image-overlay] img');
     // The page text itself, not its box: the loading, loaded and empty boxes are all one div, which React reuses.
     const preview = document.querySelector('p.font-mono');
-    const probe = { img, preview, spinnerSeen: 0, detached: 0, stop: false };
+    const probe = { img, preview, spinnerSeen: 0, detached: 0, frames: 0, stop: false };
     w.__f8 = probe;
     new MutationObserver((mutations) => {
       for (const mutation of mutations) {
@@ -1570,17 +1595,25 @@ test('UI-PG-REVIEW finding 8: a Verify on a row that is not the first keeps the 
       }
     }).observe(document.body, { subtree: true, childList: true });
     const frame = () => {
+      probe.frames += 1;
       if (document.querySelector(SPINNER)) probe.spinnerSeen += 1;
       if (!probe.stop) requestAnimationFrame(frame);
     };
     requestAnimationFrame(frame);
   });
 
+  const activity = watchActivity(page);
+  const probeFrames = () =>
+    page.evaluate(() => (window as unknown as { __f8: { frames: number } }).__f8.frames);
   await row(page, SOURCED_ID).getByRole('button', { name: 'Verify observation' }).click();
   await expect(row(page, SOURCED_ID).locator('[data-ink-marker]')).toHaveAttribute('data-state', 'ink');
   await expect.poll(() => mock.review.requests.filter((request) => request === 'GET /observations').length).toBeGreaterThan(getsBefore);
   await page.waitForLoadState('networkidle');
-  await page.waitForTimeout(300);
+  // The probe must keep watching until the page has gone quiet: the old 300 ms sleep is now a 300 ms quiet window that
+  // starts again on any request or navigation, and the probe's frame loop must have run through it.
+  const framesBefore = await probeFrames();
+  await activity.quietFor(300);
+  await expect.poll(probeFrames, { message: 'the probe frame loop ran through the quiet window' }).toBeGreaterThan(framesBefore);
 
   const seen = await page.evaluate(() => {
     const probe = (window as unknown as { __f8: { img: Element; preview: Element; spinnerSeen: number; detached: number; stop: boolean } }).__f8;
