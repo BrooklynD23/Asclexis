@@ -8,6 +8,7 @@
 
 import { useEffect, useRef } from 'react';
 import { notify } from '@/components/ui/toast';
+import { useTimeout } from '@/hooks/useTimeout';
 import type { BadgeInfo } from '@/services/types';
 
 const ICON_MAP: Record<string, string> = {
@@ -29,6 +30,7 @@ interface BadgeToastProps {
 export function BadgeToast({ badge, onDismiss }: BadgeToastProps) {
   // StrictMode runs effects twice in development. This guard announces each badge once.
   const announced = useRef<BadgeInfo | null>(null);
+  const { schedule, cancel } = useTimeout(onDismiss, TOAST_MS);
 
   useEffect(() => {
     if (!badge || announced.current === badge) return;
@@ -42,9 +44,9 @@ export function BadgeToast({ badge, onDismiss }: BadgeToastProps) {
   // Own effect, so the StrictMode re-run above cannot cancel the timer.
   useEffect(() => {
     if (!badge) return undefined;
-    const timer = setTimeout(onDismiss, TOAST_MS);
-    return () => clearTimeout(timer);
-  }, [badge, onDismiss]);
+    schedule();
+    return cancel;
+  }, [badge, onDismiss, schedule, cancel]);
 
   return null;
 }
