@@ -264,7 +264,8 @@ def test_hc_evh_008_bundle_section_parsed_by_name_link_and_path():
     got = ev.parse_bundle_section(_body(f"[the bundle]({RUN_URL}4242)"))
     assert got["artifacts"] == [4242]
     # a bare URL, names in backticks, and a body with no such section
-    assert ev.parse_bundle_section(_body(f"`b1` {RUN_URL}7"))["artifacts"] == [7, "b1"]       # ids first, then names
+    assert ev.parse_bundle_section(_body(f"`b1`, {RUN_URL}7"))["artifacts"] == ["b1", 7]       # one entry per , or ;
+    assert ev.parse_bundle_section(_body(f"b1; {RUN_URL}7"))["artifacts"] == ["b1", 7]
     assert ev.parse_bundle_section("## What changed\n- CI artifact: stray\n") == {"artifacts": [], "paths": []}
     # the section ends at the next heading; fields after it are not read
     tail = "## Checks skipped and why\n- CI artifact: not-this-one\n"
@@ -303,6 +304,21 @@ def test_hc_evh_010_baseline_match_no_claim_and_no_ci_data():
         got = ev.check_bundle_claim(_body(note), uploaded)
         assert got == {"status": "match", "findings": []}, (note, got)
     assert ev.parse_bundle_section(_body("verify-bundle (uploaded by Frontend Tests)"))["artifacts"] == ["verify-bundle"]
+    # a free-text note is never read as one claimed artifact per word: it is "unreadable", with its own advice
+    for note in ("verify-bundle from the frontend job", "verify-bundle; see the run", "verify-bundle, no other",
+                 "uploaded by CI", "TBD"):
+        got = ev.check_bundle_claim(_body(note), uploaded)
+        assert got["status"] == "unreadable", (note, got)
+        msg = got["findings"][0]
+        for part in ("Why:", "Fix:", "Do not delete the claim", "(...)"):
+            assert part in msg, (note, msg)
+    assert ev.parse_bundle_section(_body("verify-bundle from the frontend job"))["artifacts"] == []
+    assert ev.parse_bundle_section(_body("verify-bundle; see the run"))["artifacts"] == ["verify-bundle"]
+    assert "see the run" in ev.check_bundle_claim(_body("verify-bundle; see the run"), uploaded)["findings"][0]
+    # unreadable is reported even with no CI data; a missing claimed artifact outranks it and both are listed
+    assert ev.check_bundle_claim(_body("uploaded by CI"), None)["status"] == "unreadable"
+    both = ev.check_bundle_claim(_body("ghost; see the run"), uploaded)
+    assert both["status"] == "missing-artifact" and len(both["findings"]) == 2
     assert ev.check_bundle_claim("no section at all", uploaded) == {"status": "no-claim", "findings": []}
     assert ev.check_bundle_claim("no section at all", None)["status"] == "no-claim"
     # no CI data is never a mismatch, but it still says what to do
@@ -321,7 +337,8 @@ def test_hc_evh_011_placeholder_answers_are_no_claim():
         assert ev.parse_bundle_section(_body(answer, answer)) == {"artifacts": [], "paths": []}, answer
     # an honest "no bundle" with a note or markup is still no claim (never a missing artifact)
     for answer in ("none (docs-only row)", "n/a (backend only)", "none \u2014 no frontend change", "**none**", "No bundle",
-                   "`none`", "__none__", "N/A - backend only", "none, see the PR body", "n/a: backend only"):
+                   "`none`", "__none__", "N/A - backend only", "none, see the PR body", "n/a: backend only",
+                   "_none_", "*none*", "_n/a_", "Nothing", "_none_ (docs-only row)"):
         for uploaded in ([], [{"id": 1, "name": "x"}], None):
             got = ev.check_bundle_claim(_body(answer, answer), uploaded)
             assert got == {"status": "no-claim", "findings": []}, (answer, uploaded, got)
@@ -357,6 +374,13 @@ def test_hc_evh_016_only_real_headings_end_the_section_and_fences_are_skipped():
     # a field line inside a fence in the real section is not a claim; one after the fence is
     body = "## Evidence bundle\n~~~\n- CI artifact: example\n~~~\n- CI artifact: real\n"
     assert ev.parse_bundle_section(body)["artifacts"] == ["real"]
+    # a heading with a row id, closing hashes or a number still opens the section; a longer word does not
+    for heading in ("## Evidence bundle (AGU-X)", "## Evidence bundle ##", "## 4. Evidence bundle", "### 4) Evidence bundle",
+                    "## evidence bundle (AGU-X) ##"):
+        body = heading + "\n- CI artifact: ghost\n"
+        assert ev.parse_bundle_section(body)["artifacts"] == ["ghost"], heading
+        assert ev.check_bundle_claim(body, [])["status"] == "missing-artifact", heading
+    assert ev.parse_bundle_section("## Evidence bundles\n- CI artifact: ghost\n")["artifacts"] == []
     # a real heading still ends the section
     assert ev.parse_bundle_section("## Evidence bundle\n## Next\n- CI artifact: x\n")["artifacts"] == []
 
@@ -373,6 +397,12 @@ def test_hc_evh_017_api_artifact_url_gives_the_id_and_free_text_is_never_a_name(
     # only an artifact URL or a plain name can be claimed: other shapes are dropped, never reported as missing
     assert ev.parse_bundle_section(_body("https://example.com/x/y"))["artifacts"] == []
     assert ev.parse_bundle_section(_body("verify-bundle, https://example.com/x/y"))["artifacts"] == ["verify-bundle"]
+    # ... but they are reported as unreadable, never silently dropped and never as a missing artifact
+    for text in ("https://example.com/x/y", "verify-bundle, https://example.com/x/y", "verify-bundle from the frontend job",
+                 "verify-bundle, see the run", "verify-bundle; no other"):
+        got = ev.check_bundle_claim(_body(text), uploaded)
+        assert got["status"] == "unreadable" and len(got["findings"]) == 1, (text, got)
+        assert "missing" not in got["findings"][0].split("Why:")[0], got
 
 
 TEMPLATE = REPO_ROOT / ".github" / "pull_request_template.md"
