@@ -75,7 +75,7 @@ async def get_med_reconciliation(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Document not found"
         )
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
 
     entity_result = await profile_db.execute(
         select(DocumentEntity).where(

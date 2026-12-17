@@ -23,6 +23,7 @@ from sqlalchemy.orm import selectinload
 from core.audit import audit_and_commit, audit_intent, log_document_event
 from core.auth import ProfileDbSession, RequireAuth, Session
 from core.database import get_db
+from core.denial_audit import audit_denial
 from core.time import NaiveUtcDatetime, profile_timezone_name, safe_zone_name, to_local, utcnow
 from models import (
     DoseTaken,
@@ -56,9 +57,10 @@ def validate_uuid(value: str, field_name: str = "ID") -> str:
     return value
 
 
-def verify_medication_access(medication: Medication, session: Session) -> None:
+async def verify_medication_access(medication: Medication, session: Session) -> None:
     """Verify session has access to the medication."""
     if medication.profile_id != session.profile_id:
+        await audit_denial(session.profile_id, "medication")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this medication"
@@ -423,7 +425,7 @@ async def get_medication(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
     await audit_and_commit(
         master_db,
         log_document_event,
@@ -506,7 +508,7 @@ async def get_medication_correlations(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
 
     conditions = [Observation.collected_at.is_not(None)]
     if medication.started_at is not None:
@@ -623,7 +625,7 @@ async def update_medication(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
 
     # Apply updates
     if update.name is not None:
@@ -693,7 +695,7 @@ async def delete_medication(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
 
     # AUDIT-PHI-001: drug names are clinical content; medication_id is the handle.
     audit_kwargs = dict(
@@ -765,7 +767,7 @@ async def create_schedule(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
 
     # Parse time
     try:
@@ -824,7 +826,7 @@ async def list_schedules(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
 
     result = await profile_db.execute(
         select(MedicationSchedule).where(
@@ -872,7 +874,7 @@ async def update_schedule(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
 
     # Get schedule
     sched_result = await profile_db.execute(
@@ -946,7 +948,7 @@ async def delete_schedule(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
 
     # Get and delete schedule
     sched_result = await profile_db.execute(
@@ -1017,7 +1019,7 @@ async def log_dose(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
 
     # Calculate variance if schedule provided
     variance_minutes = None
@@ -1168,7 +1170,7 @@ async def list_doses(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
 
     # Build query
     query = select(DoseTaken).where(DoseTaken.medication_id == medication_id)
@@ -1227,7 +1229,7 @@ async def get_adherence_stats(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
 
     await audit_and_commit(
         master_db,
@@ -1423,7 +1425,7 @@ async def learn_patterns(
             detail="Medication not found"
         )
 
-    verify_medication_access(medication, session)
+    await verify_medication_access(medication, session)
     if schedule_id:
         schedule = await _schedule_for_medication(profile_db, schedule_id, medication_id)
         if schedule is None:

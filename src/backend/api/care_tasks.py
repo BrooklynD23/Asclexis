@@ -118,7 +118,7 @@ async def _load_document_or_404(profile_db, document_id: str, session) -> Docume
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
     return document
 
 
