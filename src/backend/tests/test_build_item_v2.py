@@ -216,7 +216,12 @@ def test_hc_biv2_004_without_a_pack_explore_and_the_opus_task_0_are_unchanged(tm
 
 
 def _base_script(tmp_path: Path) -> Path:
-    """The build-item.js this branch forked from (merge-base with origin/main), or skip when git cannot give it."""
+    """The build-item.js this branch forked from (merge-base with origin/main), or skip when git cannot give it.
+
+    Skips in the Backend Tests CI job (shallow checkout, ci.yml fetch-depth, no origin/main), and retires itself once this
+    change is on origin/main: when the base script already has packNeedsOpus, a later row that edits the non-pack Task 0 text
+    must not have to edit this test outside its own file list.
+    """
     def git(*a):
         return subprocess.run(["git", "-C", str(REPO_ROOT), *a], capture_output=True, text=True, timeout=30)
     base = git("merge-base", "origin/main", "HEAD")
@@ -225,6 +230,8 @@ def _base_script(tmp_path: Path) -> Path:
     shown = git("show", f"{base.stdout.strip()}:.claude/workflows/build-item.js")
     if shown.returncode != 0:
         pytest.skip("build-item.js not readable at the merge-base")
+    if "function packNeedsOpus" in shown.stdout:
+        pytest.skip("v2 is already on the base; this byte-identity check has done its job")
     out = tmp_path / "base-build-item.js"
     out.write_text(shown.stdout, encoding="utf-8")
     return out
@@ -279,6 +286,12 @@ SAFETY_PACKS = {
     "kind ask-first": _pack(kind="ask-first"),
     "runtime mentions Codex": _pack(runtime="any (Codex ok)"),
     "owner gate": _pack(gates="Owner 2026-12-09 AGENT-ARCH-Q3 \"Yes\" (verbatim)"),
+    # A cell that starts with merge-only but carries an owner gate or answer is still a gate (review round 2): Task 0 check 3 must not infer it.
+    "merge-only plus an owner gate": _pack(gates="merge-only; owner AGENT-X must sign before step 3"),
+    "real queue cell OCR-COPY-TEXT": _pack(gates='merge-only **OCR-COPY-TEXT** answered 2026-11-07: "Approve proposed copy (Recommended)", then "Approved strings + table fills gaps (Recommended)"'),
+    "real queue cell EXTRACT-LB-DIFF": _pack(gates="merge-only gate **EXTRACT-LB-DIFF** (drafted in the plan; asked at merge, EXTRACT-NL-DIFF precedent)"),
+    "merge-only with an owner parenthetical": _pack(gates="merge-only (owner approved 2026-12-01)"),
+    "merge-only with a quoted parenthetical": _pack(gates='merge-only ("Yes")'),
 }
 
 
@@ -629,8 +642,27 @@ def test_hc_biv2_036_a_reused_lens_verdict_is_recorded_for_the_pr_body(tmp_path)
     body = _call(run, "verify+PR")["prompt"]
     assert "security-reviewer" in body and PID_A in body and "round 2" in body and "reused" in body.lower()
     assert "Review lens verdicts reused" in body
+    assert "in the PR body" in body and "escalation comment" not in body
     plain = _call(_run(tmp_path, {"id": "E-1", "pack": _pack()}), "verify+PR")["prompt"]
     assert "Review lens verdicts reused" not in plain, "no reuse, no line"
+
+
+@needs_node
+def test_hc_biv2_036b_an_escalation_with_a_reuse_records_it_in_the_escalation_comment_not_the_pr_body(tmp_path) -> None:
+    """The escalation agent posts a comment and 'changes nothing else': a PR-body instruction there would be dropped or break that rule."""
+    run = _run(
+        tmp_path, {"id": "E-1", "pack": SEC_PACK},
+        test=_tests_with(PID_A, PID_A, PID_A),
+        review_code=_resp(r"^review .* code-reviewer$", REVISE),
+        review_sec=_resp(r"^review .* security-reviewer$", PASS),
+    )
+    assert run["result"].startswith("ESCALATED E-1 after 3 REVISE rounds"), run
+    esc = _call(run, "escalate")["prompt"]
+    assert "Review lens verdicts reused" in esc and "security-reviewer" in esc and PID_A in esc
+    assert "escalation comment" in esc
+    assert "PR body" not in esc, "the escalation agent must not be told to edit the PR body"
+    plain = _run(tmp_path, {"id": "E-1", "pack": _pack()}, review_code=_resp(r"^review .* code-reviewer$", REVISE))
+    assert "Review lens verdicts reused" not in _call(plain, "escalate")["prompt"]
 
 
 @needs_node
@@ -693,6 +725,11 @@ def test_hc_biv2_033_when_to_use_documents_pack_and_resume() -> None:
     text = m.group(1)
     assert "pack" in text and "resume?:" in text and "head_sha" in text and "ruling" in text
     assert "patch id" in text.lower()
+    # Every reason that keeps the Opus Task 0 is listed (review round 2): a reader must not think a Codex row or a gate runs on Haiku.
+    for reason in ("ask_first", "security_sensitive", "architectural", "safety list", "safety-ish kind", "Codex runtime", "owner gate", "bare merge-only"):
+        assert reason in text, reason
+    plan_check = re.search(r"title: 'Plan check', detail: '((?:\\.|[^'\\])*)'", SRC)
+    assert plan_check and "haiku" in plan_check.group(1) and "ticket pack" in plan_check.group(1)
     for kept in ("resume_pr", "fast"):
         assert kept in text
 
