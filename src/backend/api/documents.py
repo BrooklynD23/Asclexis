@@ -256,10 +256,7 @@ async def verify_document_access(document: Document, session: Session) -> None:
         HTTPException: 403 if access is denied
     """
     if document.profile_id != session.profile_id:
-        logger.warning(
-            f"Document access denied: session profile {session.profile_id} "
-            f"attempted to access document {document.id} belonging to {document.profile_id}"
-        )
+        logger.warning("Document access denied for session profile %s", session.profile_id)
         await audit_denial(session.profile_id, "document")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
