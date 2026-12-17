@@ -25,6 +25,7 @@ import {
   routeOpacitySamples,
   safetyVisible,
   setTheme,
+  settleFiniteAnimations,
   settleTheme,
   stillnessProbe,
   type AxeViolation,
@@ -1258,11 +1259,72 @@ test.describe('Gate G1 at phone width with the More sheet open', () => {
     await openRoute(page, '/trends');
     await expect(page.locator('h1, main').first()).toBeVisible({ timeout: 15_000 });
     await page.getByRole('navigation', { name: 'Tab bar' }).getByRole('button', { name: 'More' }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet).toBeVisible();
+    await expect
+      .poll(() => sheet.evaluate((el) => getComputedStyle(el).transform))
+      .toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
+    // AXE-SCAN-START-STAMP: the precondition changed on purpose. On base the stretch was injected while the click's
+    // transitions still ran; here the click's and the hover's 150 ms transitions end first, so it applies to the flip's.
+    await page.mouse.move(0, 0);
+    await settleFiniteAnimations(page);
     await page.addStyleTag({
       content: 'nav[aria-label="Tab bar"] button { transition-duration: 2000ms !important; transition-timing-function: linear !important; }',
     });
+    // Positive control: record each transition the flip starts on a tab bar button, with its duration, and how each ended.
+    await page.evaluate(() => {
+      const log = { started: [] as number[], ended: 0, cancelled: 0 };
+      (window as unknown as { __tabFlip: typeof log }).__tabFlip = log;
+      for (const button of document.querySelectorAll('nav[aria-label="Tab bar"] button')) {
+        button.addEventListener('transitionrun', (event) => {
+          if (event.target !== button) return;
+          const transition = button.getAnimations().find((a) => (a as CSSTransition).transitionProperty === (event as TransitionEvent).propertyName);
+          log.started.push(Number(transition?.effect?.getComputedTiming().duration ?? -1));
+        });
+        button.addEventListener('transitionend', (event) => {
+          if (event.target === button) log.ended += 1;
+        });
+        button.addEventListener('transitioncancel', (event) => {
+          if (event.target === button) log.cancelled += 1;
+        });
+      }
+    });
+    // Stamp the tab bar buttons' transitions at the moment analyze() is entered, for this one helper call only.
+    const atScanStart: { started: number; ended: number; running: number }[] = [];
+    const analyze = AxeBuilder.prototype.analyze;
+    AxeBuilder.prototype.analyze = async function (this: AxeBuilder) {
+      atScanStart.push(
+        await page.evaluate(() => {
+          const log = (window as unknown as { __tabFlip: { started: number[]; ended: number } }).__tabFlip;
+          let running = 0;
+          for (const button of document.querySelectorAll('nav[aria-label="Tab bar"] button')) {
+            running += button.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity).length;
+          }
+          return { started: log.started.length, ended: log.ended, running };
+        })
+      );
+      return analyze.call(this);
+    };
+    let violations: AxeViolation[];
+    try {
+      violations = await shellAxeBlocking(page, 'dark');
+    } finally {
+      AxeBuilder.prototype.analyze = analyze;
+    }
 
-    const violations = await shellAxeBlocking(page, 'dark');
+    const flip = await page.evaluate(
+      () => (window as unknown as { __tabFlip: { started: number[]; ended: number; cancelled: number } }).__tabFlip
+    );
+    expect(flip.started.length, 'the flip started a colour transition on the tab bar (or this test proves nothing)').toBeGreaterThan(0);
+    expect(new Set(flip.started), 'each one ran for the stretched 2000 ms').toEqual(new Set([2000]));
+    expect(flip.cancelled, 'no transition was cancelled: a cancel means the precondition broke, not a mid-blend read').toBe(0);
+    expect(atScanStart, 'one stamp, taken as the one analyze() call started (or this test proves nothing)').toHaveLength(1);
+    expect(atScanStart[0], 'when analyze() started, every transition the flip started had ended and none ran').toEqual({
+      started: flip.started.length,
+      ended: flip.started.length,
+      running: 0,
+    });
+    expect(flip.ended, 'every transition the flip started had ended after the scan').toBe(flip.started.length);
     expect(violations.map(describeViolation), 'dark axe serious/critical on the shell at 390').toEqual([]);
   });
 });

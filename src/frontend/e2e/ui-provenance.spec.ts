@@ -868,13 +868,40 @@ test('Gate G1 /interpret, dark: the own-node axe never reads a colour transition
     });
   }, CHIP);
 
-  const violations = await ownAxeBlocking(page, [CHIP], 'dark');
+  // AXE-SCAN-START-STAMP: stamp the chip's transitions at the moment analyze() is entered, for this one helper call only.
+  const atScanStart: { started: number; ended: number; running: number }[] = [];
+  const analyze = AxeBuilder.prototype.analyze;
+  AxeBuilder.prototype.analyze = async function (this: AxeBuilder) {
+    atScanStart.push(
+      await page.evaluate((selector) => {
+        const log = (window as unknown as { __chipFlip: { started: number[]; ended: number } }).__chipFlip;
+        const running = document
+          .querySelector(selector)!
+          .getAnimations()
+          .filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity).length;
+        return { started: log.started.length, ended: log.ended, running };
+      }, CHIP)
+    );
+    return analyze.call(this);
+  };
+  let violations: string[];
+  try {
+    violations = await ownAxeBlocking(page, [CHIP], 'dark');
+  } finally {
+    AxeBuilder.prototype.analyze = analyze;
+  }
 
   const flip = await page.evaluate(() => (window as unknown as { __chipFlip: { started: number[]; ended: number } }).__chipFlip);
   expect(flip.started.length, 'the flip started a colour transition on the chip (or this test proves nothing)').toBeGreaterThan(0);
   expect(new Set(flip.started), 'each one ran for the stretched 2000 ms').toEqual(new Set([2000]));
   expect(flip.ended, 'every transition the flip started had ended before the scan returned').toBe(flip.started.length);
   expect(violations, 'dark axe serious/critical on the chip').toEqual([]);
+  expect(atScanStart, 'one stamp, taken as the one analyze() call started (or this test proves nothing)').toHaveLength(1);
+  expect(atScanStart[0], 'when analyze() started, every transition the flip started had ended and none ran').toEqual({
+    started: flip.started.length,
+    ended: flip.started.length,
+    running: 0,
+  });
 });
 
 // ---------------------------------------------------------------------------
