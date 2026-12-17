@@ -67,6 +67,9 @@ const BASE64_RUN = /[A-Za-z0-9+/=_-]{200,}/;
 const ROW_ID = /^[A-Z0-9][A-Z0-9-]{0,63}$/;
 const RESULT_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.:/()-]{0,119}$/;
 const WEBSERVER = '[WebServer] ';
+// Playwright's line reporter puts cursor codes (ESC[1A ESC[2K) before "[WebServer] ..." on the same line, so they are
+// removed first. Terminal control codes only; the line shape checks below are not touched.
+const TERMINAL_CODES = /\u001b\[[0-9;?]*[A-Za-z]/g;
 
 /** @returns {{ok: true, row: string, out: string | null, commit: boolean} | {ok: false, error: string}} */
 export function parseArgs(argv) {
@@ -171,7 +174,7 @@ function collectResults(suites, out = []) {
 /** The "[WebServer] " lines of the run, prefix stripped, that pass the writer's backend.log line shape. */
 function backendLog(output) {
   const kept = [];
-  for (const raw of output.split('\n')) {
+  for (const raw of output.replace(TERMINAL_CODES, '').split('\n')) {
     const line = raw.replace(/\r$/, '');
     if (!line.startsWith(WEBSERVER)) continue;
     const text = line.slice(WEBSERVER.length);

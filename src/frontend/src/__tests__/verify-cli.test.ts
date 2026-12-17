@@ -416,6 +416,24 @@ describe('the bundle', () => {
     expect(read(join(freshOut(), 'backend.log'))).toBe('INFO:     kept\n');
   });
 
+  it('HC-EVF-027: terminal control codes the line reporter puts before a WebServer line do not hide it', async () => {
+    // Seen in the real run: Playwright's line reporter writes "ESC[1A ESC[2K" before "[WebServer] ...".
+    const esc = '\u001b[1A\u001b[2K';
+    const s = stub({
+      output: [
+        `${esc}[WebServer] WARNI [core.auth] Authentication failed: profile not found`,
+        `${esc}${esc}[WebServer] INFO:     Application startup complete.\r`,
+        `${esc}[chromium] › e2e/x.spec.ts:1:1 › a test`,
+        `${esc}[WebServer] Traceback (most recent call last):`,
+      ].join('\n'),
+    });
+    await run(['--row', 'X1', '--out', freshOut()], s);
+    expect(read(join(freshOut(), 'backend.log')).split('\n').filter(Boolean)).toEqual([
+      'WARNI [core.auth] Authentication failed: profile not found',
+      'INFO:     Application startup complete.',
+    ]);
+  });
+
   it('HC-EVF-019: the exit code is the specs exit code when the bundle is written, failed specs included', async () => {
     for (const status of [0, 1]) {
       const out = join(work, `out-${status}`);
