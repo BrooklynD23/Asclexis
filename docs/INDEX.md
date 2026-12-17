@@ -206,7 +206,7 @@ Links to: `docs/agentic/evals.md`, `docs/agentic/harness.md`, `docs/agentic/mcp-
 
 rsi-loop reads two logs that are git-ignored, so they stay on the machine that wrote them: - `.claude/logs/rsi/<date>.jsonl`, written by the `asclexis-rsi` mod when the session starts with…
 
-Links to: `docs/agentic/rsi-runs/2026-10-21-laptop/summary.json`, `docs/agentic/rsi-runs/2026-10-22-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-24-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-26-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-31-gpubox/summary.json`
+Links to: `docs/agentic/rsi-runs/2026-10-21-laptop/summary.json`, `docs/agentic/rsi-runs/2026-10-22-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-24-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-26-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-31-gpubox/summary.json`, `docs/archive/evidence-manifest.md`
 
 ## `docs/agile/AGILE_PLAN.md`
 
@@ -427,6 +427,12 @@ Links to: `docs/features/TASK_LIST.md`
 This document is a *list of reports*, each a different lens for a different reader. Skim the matrix in Report 0, then read whichever lens matters to you.
 
 Links to: `docs/features/TASK_LIST.md`
+
+## `docs/archive/evidence-manifest.md`
+
+**Evidence manifest: RSI raw logs**
+
+The ten RSI telemetry logs (`rsi-log.jsonl`, `session-log.jsonl`) under `docs/agentic/rsi-runs/` were removed from the public repo on owner decision Q2 of 2026-12-09 (row DOCS-TRANSCRIPTS-OUT). The…
 
 ## `docs/archive/plans/2026-02-15-sprint-06-handoff-prompt.md`
 
@@ -778,7 +784,7 @@ Links to: `audit/2026-09-25/handoff-2026-09-28-execution-orchestrator.md`, `audi
 
 1. **Governance edits are now approved:** amend `CLAUDE.md` (D3: CSV/JSON as named exceptions; D12: the external runner as a named ModelRunner exception) and `docs/compliance/data-privacy.md` (D3,…
 
-Links to: `docs/capstone-report/README.md`, `docs/capstone-report/implementation-program.md`, `docs/plans/2026-09-27-W08-bundled-embedding-model.md`, `docs/plans/2026-09-30-CI01-cpu-torch-ci-disk.md`, `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `docs/plans/2026-10-15-build-program/lane-C-schema-lifecycle.md`, `docs/plans/2026-10-22-mvp-rows-plan.md`, `docs/plans/2026-10-23-frontend-revamp-plan.md`, `docs/plans/2026-10-24-safety-mode-build-plan.md`, `docs/plans/2026-10-30-followups-plan.md`, `docs/plans/2026-11-06-owner-answers-rows-plan.md`, `docs/plans/2026-11-07-three-rows-plan.md`, `docs/plans/2026-11-08-batch-1107f-3-plan.md`, `docs/plans/2026-12-09-batch-1209a-plan.md`, `docs/research/2026-10-22-judge-laya/00-README.md`, `docs/research/2026-10-23-frontend-revamp/00-README.md`, `docs/research/2026-10-23-frontend-revamp/framing.md`, `docs/research/2026-10-23-frontend-revamp/owner-direction.md`
+Links to: `docs/capstone-report/README.md`, `docs/capstone-report/implementation-program.md`, `docs/plans/2026-09-27-W08-bundled-embedding-model.md`, `docs/plans/2026-09-30-CI01-cpu-torch-ci-disk.md`, `docs/plans/2026-10-09-AUDIT-ORDER.md`, `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `docs/plans/2026-10-15-build-program/lane-C-schema-lifecycle.md`, `docs/plans/2026-10-22-mvp-rows-plan.md`, `docs/plans/2026-10-23-frontend-revamp-plan.md`, `docs/plans/2026-10-24-safety-mode-build-plan.md`, `docs/plans/2026-10-30-followups-plan.md`, `docs/plans/2026-11-06-owner-answers-rows-plan.md`, `docs/plans/2026-11-07-three-rows-plan.md`, `docs/plans/2026-11-08-batch-1107f-3-plan.md`, `docs/plans/2026-12-09-batch-1209a-plan.md`, `docs/plans/2026-12-11-redact-name-gaps-plan.md`, `docs/plans/2026-12-14-batch-1214a-plan.md`, `docs/research/2026-10-22-judge-laya/00-README.md`, `docs/research/2026-10-23-frontend-revamp/00-README.md`, `docs/research/2026-10-23-frontend-revamp/framing.md`, `docs/research/2026-10-23-frontend-revamp/owner-direction.md`
 
 ## `docs/capstone-report/phase1/evidence-index.md`
 
@@ -949,6 +955,12 @@ A **dev-only** knowledge layer that gives coding agents (Claude Code, etc.) prec
 Moved verbatim from the repository README on 2026-10-25 so the README can stay a short entry point. Behavioural rules are in `CLAUDE.md`; the collected-test baseline and the definition of done are…
 
 Links to: `AGENT.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `README.md`, `config/.env.example`, `src/frontend/e2e/BROWSER_MCP_PLAYBOOK.md`, `src/frontend/e2e/ui-full-verification.spec.ts`
+
+## `docs/evidence/README.md`
+
+**Evidence bundles**
+
+Small, committed proof that a verify run happened and what it saw. Owner decision AGENTIC-UP-Q8 ("Also commit them"): the CI artifacts of a verify run are linked from the PR template, and a trimmed…
 
 ## `docs/features/00_features_index.md`
 
@@ -1492,7 +1504,7 @@ Links to: `audit/2026-09-25/waves/scaffold/G-C2.md`, `audit/2026-09-25/waves/sca
 
 - 2026-12-08 (docs batch BATCH-1208B): owner answers AGENT-ARCH-Q1 to AGENT-ARCH-Q4 (labels verbatim: "Yes, automatically (Recommended)", "Yes (Recommended)", "Yes (Recommended)", "Yes…
 
-Links to: `docs/agentic/rsi-runs/2026-10-31-gpubox/summary.json`, `docs/archive/plans/2026-10-18-session-handoff.md`, `docs/archive/plans/2026-10-20c-session-handoff.md`, `docs/archive/plans/2026-10-21-session-handoff.md`, `docs/capstone-report/implementation-program.md`, `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/plans/2026-10-13-wearables-01-flag-router.md`, `docs/plans/2026-10-13-wearables-02-contract-migration.md`, `docs/plans/2026-10-15-build-program/RUNBOOK.md`, `docs/plans/2026-10-15-build-program/contracts.md`, `docs/plans/2026-10-15-build-program/lane-A-rag-assistant.md`, `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `docs/plans/2026-10-15-build-program/lane-C-schema-lifecycle.md`, `docs/plans/2026-10-15-build-program/lane-D-time-meds-gamification.md`, `docs/plans/2026-10-15-build-program/lane-E-privacy-gates-ci.md`, `docs/plans/2026-10-15-build-program/lane-F-docs-owner-wearables.md`, `docs/plans/2026-10-17-legacy-cite-prompt-constrained-decoding-plan.md`, `docs/plans/2026-10-17-rsi1-opt-in-donation-pipeline-plan.md`, `docs/plans/2026-10-22-mvp-rows-plan.md`, `docs/plans/2026-10-22-session-handoff.md`, `docs/plans/2026-10-23-frontend-revamp-plan.md`, `docs/plans/2026-10-24-safety-mode-build-plan.md`, `docs/plans/2026-10-28-followups-plan.md`, `docs/plans/2026-10-30-followups-plan.md`, `docs/plans/2026-10-31-harness-improvements-plan.md`, `docs/plans/2026-10-31-rsi-harness-plan.md`, `docs/plans/2026-11-01-harness-speedup-plan.md`, `docs/plans/2026-11-06-docs-audit-rows-plan.md`, `docs/plans/2026-11-06-owner-answers-rows-plan.md`, `docs/plans/2026-11-07-seven-rows-plan.md`, `docs/plans/2026-11-07-six-rows-plan.md`, `docs/plans/2026-11-07-three-rows-plan.md`, `docs/plans/2026-11-08-batch-1107e-plan.md`, `docs/plans/2026-11-08-batch-1107f-0-plan.md`, `docs/plans/2026-11-08-batch-1107f-1-plan.md`, `docs/plans/2026-11-08-batch-1107f-2-plan.md`, `docs/plans/2026-11-08-batch-1107f-3-plan.md`, `docs/plans/2026-11-08-seven-rows-plan.md`, `docs/plans/2026-11-10-batch-1110c-plan.md`, `docs/plans/2026-11-11-batch-1111a-plan.md`, `docs/plans/2026-11-11-batch-1111c-plan.md`, `docs/plans/2026-11-11-batch-1111g-plan.md`, `docs/plans/2026-11-11-batch-1111i-plan.md`, `docs/plans/2026-12-08-batch-1208a-plan.md`, `docs/plans/2026-12-08-batch-1208b-agent-arch-plan.md`, `docs/plans/2026-12-08-batch-1208c-agentic-upgrade-plan.md`, `docs/plans/2026-12-09-batch-1209a-plan.md`, `docs/plans/2026-12-09-batch-1209b-docs-arch-plan.md`, `docs/plans/archive/README.md`, `docs/research/2026-10-20-rrsi-harness2/04-owner-questions.md`, `docs/research/2026-10-22-fit-decoder/00-README.md`, `docs/research/2026-10-22-mvp/00-README.md`, `docs/research/2026-10-23-frontend-revamp/00-README.md`, `docs/research/2026-10-23-safety-mode-real/00-README.md`, `docs/research/2026-10-31-harness-landscape/00-README.md`, `docs/research/2026-11-06-judge-laya-ft/00-README.md`, `docs/research/2026-11-06-judge-nli-tune/00-README.md`, `docs/reviews/2026-10-22/kv-prefix-measure.md`, `docs/reviews/2026-10-28/qwen3-4b-tier.md`
+Links to: `docs/agentic/rsi-runs/2026-10-31-gpubox/summary.json`, `docs/archive/plans/2026-10-18-session-handoff.md`, `docs/archive/plans/2026-10-20c-session-handoff.md`, `docs/archive/plans/2026-10-21-session-handoff.md`, `docs/capstone-report/implementation-program.md`, `docs/capstone-report/owner-decisions-2026-09-27.md`, `docs/plans/2026-10-13-wearables-01-flag-router.md`, `docs/plans/2026-10-13-wearables-02-contract-migration.md`, `docs/plans/2026-10-15-build-program/RUNBOOK.md`, `docs/plans/2026-10-15-build-program/contracts.md`, `docs/plans/2026-10-15-build-program/lane-A-rag-assistant.md`, `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `docs/plans/2026-10-15-build-program/lane-C-schema-lifecycle.md`, `docs/plans/2026-10-15-build-program/lane-D-time-meds-gamification.md`, `docs/plans/2026-10-15-build-program/lane-E-privacy-gates-ci.md`, `docs/plans/2026-10-15-build-program/lane-F-docs-owner-wearables.md`, `docs/plans/2026-10-17-legacy-cite-prompt-constrained-decoding-plan.md`, `docs/plans/2026-10-17-rsi1-opt-in-donation-pipeline-plan.md`, `docs/plans/2026-10-22-mvp-rows-plan.md`, `docs/plans/2026-10-22-session-handoff.md`, `docs/plans/2026-10-23-frontend-revamp-plan.md`, `docs/plans/2026-10-24-safety-mode-build-plan.md`, `docs/plans/2026-10-28-followups-plan.md`, `docs/plans/2026-10-30-followups-plan.md`, `docs/plans/2026-10-31-harness-improvements-plan.md`, `docs/plans/2026-10-31-rsi-harness-plan.md`, `docs/plans/2026-11-01-harness-speedup-plan.md`, `docs/plans/2026-11-06-docs-audit-rows-plan.md`, `docs/plans/2026-11-06-owner-answers-rows-plan.md`, `docs/plans/2026-11-07-seven-rows-plan.md`, `docs/plans/2026-11-07-six-rows-plan.md`, `docs/plans/2026-11-07-three-rows-plan.md`, `docs/plans/2026-11-08-batch-1107e-plan.md`, `docs/plans/2026-11-08-batch-1107f-0-plan.md`, `docs/plans/2026-11-08-batch-1107f-1-plan.md`, `docs/plans/2026-11-08-batch-1107f-2-plan.md`, `docs/plans/2026-11-08-batch-1107f-3-plan.md`, `docs/plans/2026-11-08-seven-rows-plan.md`, `docs/plans/2026-11-10-batch-1110c-plan.md`, `docs/plans/2026-11-11-batch-1111a-plan.md`, `docs/plans/2026-11-11-batch-1111c-plan.md`, `docs/plans/2026-11-11-batch-1111g-plan.md`, `docs/plans/2026-11-11-batch-1111i-plan.md`, `docs/plans/2026-12-08-batch-1208a-plan.md`, `docs/plans/2026-12-08-batch-1208b-agent-arch-plan.md`, `docs/plans/2026-12-08-batch-1208c-agentic-upgrade-plan.md`, `docs/plans/2026-12-09-batch-1209a-plan.md`, `docs/plans/2026-12-09-batch-1209b-docs-arch-plan.md`, `docs/plans/2026-12-11-redact-name-gaps-plan.md`, `docs/plans/2026-12-14-audit-denial-meds-docs-plan.md`, `docs/plans/2026-12-14-batch-1214a-plan.md`, `docs/plans/archive/README.md`, `docs/research/2026-10-20-rrsi-harness2/04-owner-questions.md`, `docs/research/2026-10-22-fit-decoder/00-README.md`, `docs/research/2026-10-22-mvp/00-README.md`, `docs/research/2026-10-23-frontend-revamp/00-README.md`, `docs/research/2026-10-23-safety-mode-real/00-README.md`, `docs/research/2026-10-31-harness-landscape/00-README.md`, `docs/research/2026-11-06-judge-laya-ft/00-README.md`, `docs/research/2026-11-06-judge-nli-tune/00-README.md`, `docs/reviews/2026-10-22/kv-prefix-measure.md`, `docs/reviews/2026-10-28/qwen3-4b-tier.md`
 
 ## `docs/plans/2026-10-16-E1a-redaction-underscore-phi.md`
 
@@ -1799,6 +1811,24 @@ Owner WEAR-02-WIDEN "Widen licence + merge (Recommended)". #694's Documentation 
 Source: the docs-architecture recommendation of 2026-12-09 (measured on `origin/main` @ `234959f4`; kept off-repo by L0). Owner answers of 2026-12-09: DOCS-ARCH-Q1 to DOCS-ARCH-Q4 in…
 
 Links to: `docs/capstone-report/owner-decisions-2026-09-27.md`
+
+## `docs/plans/2026-12-11-redact-name-gaps-plan.md`
+
+**REDACT-NAME-GAPS: plan for three strict name-redaction gaps**
+
+Row REDACT-NAME-GAPS. Owner answer REDACT-NAME-GAPS-Q (2026-12-10, "Plan a row, ask again (Recommended)", recorded in BATCH-1210E PR #738). `src/backend/modules/redaction.py` is ask-first (CLAUDE.md…
+
+## `docs/plans/2026-12-14-audit-denial-meds-docs-plan.md`
+
+**AUDIT-DENIAL-MEDS-DOCS plan: audit the cross-profile 403s of documents, medications and observations**
+
+**Goal.** A request that the profile check in verify_document_access, verify_medication_access or verify_observation_access refuses with 403 writes exactly one denial.cross_profile audit row through…
+
+## `docs/plans/2026-12-14-batch-1214a-plan.md`
+
+**Batch 1214A plan: four follow-up rows**
+
+Files each row PR changes:
 
 ## `docs/plans/archive/HUMAN-BLOCKERS.md`
 

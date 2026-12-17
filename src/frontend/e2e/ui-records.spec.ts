@@ -299,6 +299,30 @@ async function settle(page: Page): Promise<void> {
     .toBeGreaterThanOrEqual(0.99);
 }
 
+/**
+ * Watches every request the page sends or finishes from now on. `quietFor(ms)` polls until none has happened for
+ * `ms`, counted from the call or from the last one, whichever is later: a request inside the window starts it again.
+ * The same rule as watchActivity in ui-security.spec.ts.
+ */
+function watchRequests(page: Page): { quietFor(ms: number): Promise<void> } {
+  let last = Date.now();
+  const touch = () => {
+    last = Date.now();
+  };
+  page.on('request', touch);
+  page.on('requestfinished', touch);
+  page.on('requestfailed', touch);
+  return {
+    quietFor: (ms) => {
+      const asked = Date.now();
+      return expect.poll(() => Date.now() - Math.max(last, asked), { message: `no request for ${ms} ms` }).toBeGreaterThanOrEqual(ms);
+    },
+  };
+}
+
+const TIMELINE_URL = /\/api\/v1\/timeline\/?(\?|$)/;
+const OBSERVATIONS_URL = /\/api\/v1\/observations\/?(\?|$)/;
+
 /** The shared mock, the session and the records API. Call before the first navigation. */
 async function setup(page: Page, viewport = DESKTOP) {
   await page.setViewportSize(viewport);
@@ -463,10 +487,18 @@ test.describe('HC-UIPIN-001 timeline analytes', () => {
         if (cards > 0) w.__firstCard = { cards, names: document.querySelectorAll('[data-timeline-analytes]').length };
       }).observe(document, { childList: true, subtree: true });
     });
+    const activity = watchRequests(page);
+    const timelineAnswered = page.waitForResponse((response) => TIMELINE_URL.test(response.url()));
+    const observationsAsked = page.waitForRequest((request) => OBSERVATIONS_URL.test(request.url()));
     await page.goto('/timeline');
     await expect(page.getByRole('heading', { name: 'Timeline', level: 1 })).toBeVisible();
-    await page.waitForTimeout(600);
+    // The hold is real once the timeline has answered and the observations are asked for and not answered. Then the
+    // page must send nothing for 600 ms, and no card may have painted in that time.
+    await (await timelineAnswered).finished();
+    await observationsAsked;
+    await activity.quietFor(600);
     await expect(page.locator('[data-timeline-date]')).toHaveCount(0);
+    expect(await page.evaluate(() => '__firstCard' in window), 'no card existed at any moment of the hold').toBe(false);
     release();
     await expect(page.getByText(TITLE_TWO, { exact: true })).toBeVisible();
     const first = await page.evaluate(() => (window as unknown as { __firstCard?: { cards: number; names: number } }).__firstCard);
@@ -506,13 +538,17 @@ test.describe('HC-UIPIN-001 timeline error', () => {
     control.observationsGate = new Promise<void>((resolve) => {
       release = resolve;
     });
+    const activity = watchRequests(page);
     await page.goto('/timeline');
     const alert = page.locator('[data-timeline-error] [role="alert"]');
     await expect(alert).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('status')).toHaveCount(0);
     const before = (await alert.boundingBox())!;
+    // The observations answer, then the page sends nothing for 600 ms: what their answer changes has been drawn.
+    const observationsAnswered = page.waitForResponse((response) => OBSERVATIONS_URL.test(response.url()));
     release();
-    await page.waitForTimeout(600);
+    await (await observationsAnswered).finished();
+    await activity.quietFor(600);
     const after = (await alert.boundingBox())!;
     expect(after.y, 'the alert did not move').toBe(before.y);
 

@@ -36,7 +36,8 @@ def test_hc_time_003_scheduler_day_boundary_stays_naive():
     # and compares it to naive stored reminder times.
     today_start = datetime.combine(utcnow().date(), time(0, 0))
     stored_reminder = datetime(2026, 9, 25, 8, 30)
-    _ = stored_reminder < today_start  # must not raise TypeError
+    assert today_start.tzinfo is None
+    assert stored_reminder < today_start  # a TypeError here means utcnow() went aware
 
 
 def test_hc_time_004_utcfromtimestamp_is_naive_too():
