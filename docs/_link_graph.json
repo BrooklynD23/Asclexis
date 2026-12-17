@@ -1172,6 +1172,7 @@
       "docs/capstone-report/implementation-program.md"
     ],
     "docs/plans/2026-10-09-AUDIT-ORDER.md": [
+      "docs/capstone-report/owner-decisions-2026-09-27.md",
       "docs/plans/2026-10-15-build-program/lane-E-privacy-gates-ci.md"
     ],
     "docs/plans/2026-10-13-wearables-00-program.md": [
@@ -1585,6 +1586,17 @@
       "docs/plans/2026-10-15-build-program/queue.md"
     ],
     "docs/plans/2026-12-09-batch-1209b-docs-arch-plan.md": [
+      "docs/plans/2026-10-15-build-program/queue.md"
+    ],
+    "docs/plans/2026-12-11-redact-name-gaps-plan.md": [
+      "docs/capstone-report/owner-decisions-2026-09-27.md",
+      "docs/plans/2026-10-15-build-program/queue.md"
+    ],
+    "docs/plans/2026-12-14-audit-denial-meds-docs-plan.md": [
+      "docs/plans/2026-10-15-build-program/queue.md"
+    ],
+    "docs/plans/2026-12-14-batch-1214a-plan.md": [
+      "docs/capstone-report/owner-decisions-2026-09-27.md",
       "docs/plans/2026-10-15-build-program/queue.md"
     ],
     "docs/plans/archive/HUMAN-BLOCKERS.md": [
@@ -3648,6 +3660,9 @@
       "docs/plans/2026-11-07-three-rows-plan.md",
       "docs/plans/2026-11-08-batch-1107f-3-plan.md",
       "docs/plans/2026-12-09-batch-1209a-plan.md",
+      "docs/plans/2026-12-11-redact-name-gaps-plan.md",
+      "docs/plans/2026-10-09-AUDIT-ORDER.md",
+      "docs/plans/2026-12-14-batch-1214a-plan.md",
       "docs/plans/2026-09-27-W08-bundled-embedding-model.md",
       "docs/capstone-report/README.md"
     ],
@@ -4239,6 +4254,9 @@
       "docs/plans/2026-10-13-wearables-02-contract-migration.md",
       "docs/plans/2026-12-09-batch-1209a-plan.md",
       "docs/plans/2026-12-09-batch-1209b-docs-arch-plan.md",
+      "docs/plans/2026-12-11-redact-name-gaps-plan.md",
+      "docs/plans/2026-12-14-batch-1214a-plan.md",
+      "docs/plans/2026-12-14-audit-denial-meds-docs-plan.md",
       "docs/archive/plans/2026-10-18-session-handoff.md",
       "docs/capstone-report/implementation-program.md"
     ],

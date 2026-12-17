@@ -851,6 +851,7 @@ class InterpretModule:
                 Observation.analyte_canonical == observation.analyte_canonical,
                 Observation.value.isnot(None),
                 Observation.id != observation.id,
+                Observation.user_verified == True,  # noqa: E712
             ).order_by(Observation.collected_at.desc()).limit(5)
         )
         hist_obs = historical.scalars().all()
