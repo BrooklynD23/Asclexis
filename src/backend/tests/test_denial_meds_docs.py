@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import ast
 import json
+import logging
 import uuid
 from collections import Counter
 from dataclasses import dataclass
@@ -495,3 +496,166 @@ async def test_hc_deny_md_009_every_observation_route_audits_its_403(
     # The whole vault is unchanged: the observation's version and verification state,
     # and its parent document's status and verified_at, as HC-VSN-004 and HC-UNV-004 assert.
     assert await _snapshot(profile_db) == before
+
+
+# ---------------------------------------------------------------- 101..108: access-denied log lines
+# DENIAL-LOG-IDS: verify_document_access and verify_observation_access log one fixed
+# WARNING and no target id (no document or observation id, no owner profile id).
+#
+# What these would fail to notice: an id leaked through a logger other than the module's
+# own (the "no id" check reads every captured record, but the count pins read only the
+# module logger); an id spelled in a form other than the planted string (a truncated or
+# upper-cased uuid); a line logged at INFO or DEBUG (caplog captures at WARNING only).
+
+DOCS_LOGGER = docs_api.logger.name
+OBS_LOGGER = obs_api.logger.name
+_STANDARD_RECORD_KEYS = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__) | {
+    "message",
+    "asctime",
+}
+
+
+def _record_text(record: logging.LogRecord) -> str:
+    """Everything a record carries: message, args, exc info and any extra field."""
+    extras = {k: v for k, v in record.__dict__.items() if k not in _STANDARD_RECORD_KEYS}
+    return " ".join(
+        [
+            record.getMessage(),
+            str(record.msg),
+            repr(record.args),
+            str(record.exc_text),
+            repr(record.exc_info),
+            repr(extras),
+        ]
+    )
+
+
+def _assert_ids_not_logged(caplog, *planted: str) -> None:
+    """No captured record, from any logger, carries a planted id or the other profile."""
+    for record in caplog.records:
+        text = _record_text(record)
+        for secret in (OTHER, *planted):
+            assert secret not in text, (record.name, record.levelname, secret, text)
+
+
+def _denial_warnings(caplog, logger_name: str) -> list[logging.LogRecord]:
+    return [
+        r for r in caplog.records if r.name == logger_name and r.levelno == logging.WARNING
+    ]
+
+
+@pytest.mark.asyncio
+async def test_hc_deny_md_101_document_denial_log_carries_no_target_id(
+    profile_db, master, world, caplog
+):
+    with caplog.at_level(logging.WARNING, logger=DOCS_LOGGER):
+        response = _request(profile_db, master, "GET", f"/documents/{world.doc}")
+    _assert_refused(response, "document", world.doc)
+    _assert_ids_not_logged(caplog, world.doc)
+
+
+@pytest.mark.asyncio
+async def test_hc_deny_md_102_document_denial_logs_exactly_one_warning(
+    profile_db, master, world, caplog
+):
+    """Pin: 101 cannot pass because the logger was not captured or the line was deleted."""
+    with caplog.at_level(logging.WARNING, logger=DOCS_LOGGER):
+        response = _request(profile_db, master, "GET", f"/documents/{world.doc}")
+    assert response.status_code == 403, response.text
+    assert DOCS_LOGGER == "api.documents"
+    assert len(_denial_warnings(caplog, DOCS_LOGGER)) == 1, [
+        (r.name, r.levelname, r.getMessage()) for r in caplog.records
+    ]
+
+
+DOC_LOG_ROUTES = [r for r in DOC_ROUTES if r[0] in ("get", "delete", "reprocess")]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "url", "body"),
+    [pytest.param(m, u, b, id=name) for name, m, u, b in DOC_LOG_ROUTES],
+)
+async def test_hc_deny_md_103_document_routes_log_no_target_id(
+    profile_db, master, world, caplog, method, url, body
+):
+    before = await _snapshot(profile_db)
+    with caplog.at_level(logging.WARNING, logger=DOCS_LOGGER):
+        response = _request(profile_db, master, method, url(world), body)
+    _assert_refused(response, "document", world.doc)
+    _assert_one_denial(master, "document", world.doc)
+    assert len(_denial_warnings(caplog, DOCS_LOGGER)) == 1
+    _assert_ids_not_logged(caplog, world.doc)
+    assert await _snapshot(profile_db) == before
+
+
+@pytest.mark.asyncio
+async def test_hc_deny_md_104_own_document_logs_no_access_denied_warning(
+    profile_db, master, world, caplog
+):
+    """Positive control: the warning above comes from the profile check, not from every GET."""
+    with caplog.at_level(logging.WARNING, logger=DOCS_LOGGER):
+        response = _request(profile_db, master, "GET", f"/documents/{world.own_doc}")
+    assert response.status_code == 200, response.text
+    assert [r for r in caplog.records if "access denied" in r.getMessage().lower()] == []
+
+
+@pytest.mark.asyncio
+async def test_hc_deny_md_105_observation_denial_log_carries_no_target_id(
+    profile_db, master, world, caplog
+):
+    with caplog.at_level(logging.WARNING, logger=OBS_LOGGER):
+        response = _request(profile_db, master, "GET", f"/observations/{world.obs}")
+    assert response.status_code == 403, response.text
+    assert response.json() == {"detail": "Access denied to this observation"}
+    _assert_one_denial(master, "observation", world.obs)
+    _assert_ids_not_logged(caplog, world.obs)
+
+
+@pytest.mark.asyncio
+async def test_hc_deny_md_106_observation_denial_logs_exactly_one_warning(
+    profile_db, master, world, caplog
+):
+    """Pin: 105 cannot pass because the logger was not captured or the line was deleted."""
+    with caplog.at_level(logging.WARNING, logger=OBS_LOGGER):
+        response = _request(profile_db, master, "GET", f"/observations/{world.obs}")
+    assert response.status_code == 403, response.text
+    assert OBS_LOGGER == "api.observations"
+    assert len(_denial_warnings(caplog, OBS_LOGGER)) == 1, [
+        (r.name, r.levelname, r.getMessage()) for r in caplog.records
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "url", "body"),
+    [pytest.param(m, u, b, id=name) for name, m, u, b in OBS_ROUTES],
+)
+async def test_hc_deny_md_107_observation_routes_log_no_target_id(
+    profile_db, master, world, caplog, method, url, body
+):
+    before = await _snapshot(profile_db)
+    with caplog.at_level(logging.WARNING, logger=OBS_LOGGER):
+        response = _request(profile_db, master, method, url(world), body)
+    _assert_refused(response, "observation", world.obs)
+    # Exactly one row, and it is the denial: no observation.verify / observation.unverify row.
+    _assert_one_denial(master, "observation", world.obs)
+    assert len(_denial_warnings(caplog, OBS_LOGGER)) == 1
+    _assert_ids_not_logged(caplog, world.obs)
+    other = (
+        await profile_db.execute(select(Observation).where(Observation.id == world.obs))
+    ).scalar_one()
+    assert (other.version, other.user_verified, other.verified_at) == (1, False, None)
+    assert await _snapshot(profile_db) == before
+
+
+@pytest.mark.asyncio
+async def test_hc_deny_md_108_own_observation_logs_no_warning_and_no_denial_row(
+    profile_db, master, world, caplog
+):
+    """Positive control for 105..107."""
+    with caplog.at_level(logging.WARNING, logger=OBS_LOGGER):
+        response = _request(profile_db, master, "GET", f"/observations/{world.own_obs}")
+    assert response.status_code == 200, response.text
+    assert [r for r in caplog.records if "access denied" in r.getMessage().lower()] == []
+    assert [r for r in audit_rows(master) if r.event_type == "denial.cross_profile"] == []
