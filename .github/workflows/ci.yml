@@ -100,6 +100,26 @@ jobs:
           git archive HEAD^1 scripts | tar -x -C "$RUNNER_TEMP/base"
           python3 "$RUNNER_TEMP/base/scripts/pr_licence_gate.py" --repo-root . --base HEAD^1 --head HEAD --ref origin/main
 
+      # AGU-BASELINE-RATCHET: baselines only shrink. The checkout is the PR merge ref at depth 2 (HEAD^1 = main, HEAD^2 =
+      # the PR head), so the history is deepened first: the comparison is against the MERGE BASE, never the main tip, and a
+      # later main commit that adds baseline entries must not turn this PR red. Pull requests only: a push to main compared
+      # with its previous commit would fail when such an entry lands. The base copy of the script judges the PR (a PR
+      # cannot loosen the gate that judges it); the PR's own copy runs only when the base has none (the PR that adds it).
+      - name: Baseline ratchet (baselines only shrink)
+        if: github.event_name == 'pull_request'
+        run: |
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+            git fetch --no-tags --unshallow origin
+          fi
+          if git cat-file -e HEAD^1:scripts/baseline_ratchet.py 2>/dev/null; then
+            git show HEAD^1:scripts/baseline_ratchet.py > "$RUNNER_TEMP/baseline_ratchet.py"
+            echo "baseline_ratchet.py: running the BASE copy (HEAD^1)"
+          else
+            cp scripts/baseline_ratchet.py "$RUNNER_TEMP/baseline_ratchet.py"
+            echo "baseline_ratchet.py: absent on base, running the PR copy"
+          fi
+          python3 "$RUNNER_TEMP/baseline_ratchet.py" --repo-root . --base-ref HEAD^1 --head HEAD^2
+
   backend-tests:
     name: Backend Tests
     runs-on: ubuntu-latest
