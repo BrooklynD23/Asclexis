@@ -1,7 +1,7 @@
 export const meta = {
   name: 'build-item',
   description: 'Run one build-program queue item: explore, Task 0 + claim, implement test-first (sonnet), haiku test run, review (max 3), verify + PR',
-  whenToUse: 'L0 runs one queue item from docs/plans/2026-10-15-build-program/queue.md; args {id: "E-1", resume_pr?: 157, fast?: true}. resume_pr resumes the item\'s own [blocked:claude] / [escalated:claude] draft instead of claiming anew. fast skips Explore (Task 0 reads the row; owner SPEEDUP-1-3 #3). Start each item as its own top-level Workflow; queue rule 1 caps slot holders at 12.',
+  whenToUse: 'L0 runs one queue item from docs/plans/2026-10-15-build-program/queue.md; args {id: "E-1", resume_pr?: 157, fast?: true, pack?: {...}}. resume_pr resumes the item\'s own [blocked:claude] / [escalated:claude] draft instead of claiming anew. fast skips Explore (Task 0 reads the row; owner SPEEDUP-1-3 #3). pack is a ticket pack shaped like the Explore result (found, repo_root, kind, runtime, files, spec_paths, acceptance_commands, architectural, security_sensitive; optional ask_first, contracts, gates, est_h, notes): it replaces Explore and the row-reading half of Task 0, the refusals and the no-slot check run on it before any claim, and Task 0 runs on Haiku (xhigh) unless the pack is ask-first or safety (ask_first set, security_sensitive, architectural, or a file on the safety list), which keeps the Opus Task 0 (ORCH-BUILD-ITEM-V2). Start each item as its own top-level Workflow; queue rule 1 caps slot holders at 12.',
   phases: [
     { title: 'Explore', detail: 'haiku (xhigh) reads the queue row, lane doc, plan', model: 'haiku', effort: 'xhigh' },
     { title: 'Plan check', detail: 'opus runs Task 0 and claims the item on GitHub', model: 'opus' },
@@ -35,7 +35,14 @@ const RAW_FAST = args ? args.fast : undefined
 if (RAW_FAST != null && typeof RAW_FAST !== 'boolean') {
   throw new Error(`args.fast must be true or false; got ${JSON.stringify(RAW_FAST)}`)
 }
-const FAST = RAW_FAST === true
+// ORCH-BUILD-ITEM-V2: a ticket pack replaces Explore and the row-reading half of Task 0. It wins over fast (nothing is left to read).
+const RAW_PACK = args ? args.pack : undefined
+if (RAW_PACK != null) {
+  const why = packError(RAW_PACK)
+  if (why) throw new Error(`args.pack ${why}; got ${JSON.stringify(RAW_PACK).slice(0, 300)}`)
+}
+const PACK = RAW_PACK == null ? null : RAW_PACK
+const FAST = RAW_FAST === true && !PACK
 
 // HARNESS-SPEEDUP pure helpers. Each is self-contained (no outer constants) so a scratch node fixture can
 // extract it with sed -n '/^function NAME/,/^}/p'.
@@ -93,6 +100,38 @@ function fastLane(row) {
   if (KIND_RE.test(String(row.kind || ''))) return { ok: false, why: `kind "${row.kind}"`, safety }
   if (safety) return { ok: false, why: 'a file matches the safety list', safety }
   return { ok: true, why: 'eligible', safety }
+}
+
+// ORCH-BUILD-ITEM-V2 pure helpers (self-contained, same rule as above; test_build_item_v2.py extracts them by name).
+
+// RUNBOOK §3 worktree shape: absolute, no "..", last segment hc-<id> or hc-<id>-<suffix>.
+function worktreeOk(wt, id) {
+  const s = typeof wt === 'string' ? wt : ''
+  const prefix = `hc-${String(id).toLowerCase()}`
+  const base = s.replace(/\/+$/, '').split('/').pop()
+  return /^\/[A-Za-z0-9_\/. -]+$/.test(s) && !s.includes('..') && (base === prefix || base.startsWith(prefix + '-'))
+}
+
+// '' when args.pack has the EXPLORE_SCHEMA row shape, else why not. found=false is a refusal (refusalOf), not a shape error.
+function packError(pack) {
+  if (!pack || typeof pack !== 'object' || Array.isArray(pack)) return 'must be an object shaped like the Explore result (found, repo_root, kind, runtime, files, spec_paths, acceptance_commands, architectural, security_sensitive)'
+  const isStr = (v) => typeof v === 'string'
+  const strList = (v) => Array.isArray(v) && v.every(isStr)
+  if (typeof pack.found !== 'boolean') return 'found must be true or false'
+  if (!isStr(pack.repo_root) || !/^\/[A-Za-z0-9_\/. -]+$/.test(pack.repo_root) || pack.repo_root.includes('..')) return 'repo_root must be an absolute path'
+  for (const k of ['kind', 'runtime']) if (!isStr(pack[k])) return `${k} must be a string`
+  for (const k of ['files', 'spec_paths', 'acceptance_commands']) if (!strList(pack[k])) return `${k} must be an array of strings`
+  if (pack.contracts != null && !strList(pack.contracts)) return 'contracts must be an array of strings'
+  for (const k of ['architectural', 'security_sensitive']) if (typeof pack[k] !== 'boolean') return `${k} must be true or false`
+  for (const k of ['depends_on', 'gates', 'ask_first', 'est_h', 'notes']) if (pack[k] != null && !isStr(pack[k])) return `${k} must be a string`
+  return ''
+}
+
+// True when the pack is ask-first or safety, so Task 0 stays on Opus. Anything unclear fails closed to Opus.
+function packNeedsOpus(pack) {
+  if (!pack || typeof pack !== 'object') return true
+  if (!/^(—|-|none)?$/i.test(String(pack.ask_first == null ? '' : pack.ask_first).trim())) return true
+  return pack.security_sensitive !== false || pack.architectural !== false || fastLane(pack).safety
 }
 
 const EXPLORE_SCHEMA = {
@@ -181,8 +220,8 @@ const ROW_READ = `2. Read its row with \`cd <repo_root> && python3 scripts/queue
 7. architectural = true if docs/agentic/orchestration.md §5 lists the item's phase or the row says "+ Codex". security_sensitive = true if the files touch redaction, auth, encryption, export, logging or the external runner.`
 
 phase('Explore')
-// fast: Explore is skipped; spec comes from Task 0 (plan.row) after the claim, and the refusals below are re-applied then.
-let spec = FAST ? null : await agent(
+// pack: the pack is the spec. fast: Explore is skipped; spec comes from Task 0 (plan.row) after the claim, and the refusals below are re-applied then.
+let spec = PACK ? PACK : FAST ? null : await agent(
   `Read-only. Find build-program queue item ${ID}.
 1. Run \`git rev-parse --show-toplevel\` from your cwd; that is repo_root. Run \`git -C <repo_root> fetch origin\`.
 ${ROW_READ}
@@ -210,6 +249,10 @@ if (!FAST) {
   const refusal = refusalOf(spec)
   if (refusal) return `STOPPED ${ID}: ${refusal}`
 }
+// Explore never ran for a pack, so keep the security lens whenever the safety list says so (same as the fast lane).
+if (PACK && fastLane(PACK).safety) spec = { ...spec, security_sensitive: true }
+// Task 0 stays on Opus for every row that is not a plain pack; a plain pack's checks and claim are non-coding work (CLAUDE.md model routing).
+const TASK0_OPUS = !PACK || packNeedsOpus(PACK)
 // null only under fast, before Task 0 has read the row: the prompt then says "if NOSLOT" and Task 0 decides.
 let noSlot = spec ? isNoSlot(spec) : null
 const byNoSlot = (yes, no) => (noSlot === null ? `(if the row's kind starts with DOCS or contains NO SLOT: ${yes || 'nothing'}; otherwise: ${no || 'nothing'})` : (noSlot ? yes : no))
@@ -221,25 +264,28 @@ if (L0_NOTE) STYLE = `${STYLE}\nL0 note (binding; verify the evidence it points 
 
 // ---------------------------------------------------------------------------
 phase('Plan check')
-const plan = await agent(
-  `You are L1 (Opus) for build-program item ${ID}. Follow ${RUNBOOK} exactly; ${FAST ? 'repo_root = the output of `git rev-parse --show-toplevel` from your cwd' : `repo_root = ${spec.repo_root}`}.
+const task0Prompt = () => `You are ${TASK0_OPUS ? 'L1 (Opus)' : 'the Task 0 checker (Haiku)'} for build-program item ${ID}. Follow ${RUNBOOK} exactly; ${FAST ? 'repo_root = the output of `git rev-parse --show-toplevel` from your cwd' : `repo_root = ${spec.repo_root}`}.
 ${L0_NOTE ? `L0 note (binding; verify the evidence it points to): ${L0_NOTE}\n` : ''}${FAST ? `FAST LANE (L0 passed fast=true): no Explore stage ran. You read the queue row yourself, step 0 below.
 
 0. Run \`git -C <repo_root> fetch origin\`, then read the row for ${ID}:
 ${ROW_READ}
    Return it as \`row\` (found, repo_root, kind, runtime, depends_on, gates, ask_first, est_h, files, spec_paths, acceptance_commands, contracts, architectural, security_sensitive). BEFORE you claim or change anything, apply these refusals; if one applies: go=false, say which in stop_reasons, claim nothing, retitle nothing. (i) no row has id ${ID}; (ii) runtime is a literal "(model machine)", or mentions "model machine" without starting with "claude", or kind starts with OWNER (owner or model-machine work, ${RUNBOOK} §9 rule 8); (iii) runtime does not start with "claude" or "any" (case-insensitive). noSlot below means: kind (uppercased) starts with DOCS or contains NO SLOT.
+` : PACK ? `Item spec (a ticket pack from L0; its queue row is already in it: take it as given, no queue lookup):
+${specText}
 ` : `Item spec (from a Haiku explorer; verify it, it is a lead not a finding):
 ${specText}
 `}
-1. Read the spec paths yourself and check ${FAST ? "your row's" : "the explorer's"} file list and gates against the queue row.
+1. ${PACK ? "Read the spec paths yourself and check the pack's file list and gates against them." : `Read the spec paths yourself and check ${FAST ? "your row's" : "the explorer's"} file list and gates against the queue row.`}
 ${RESUME_PR ? `2. RESUME, do not claim anew. PR #${RESUME_PR} must be this item's own stopped draft. Identity checks (any failure: go=false, resume_verified=false, change nothing): head branch matches ^[a-z]+/${ID.toLowerCase()}- (for G-C5, never g-c5-plan-); not merged; title starts with "[blocked:claude]", or "[escalated:claude]" with an "L0 ruling:" comment posted after the escalation comment, or it starts "[claim:claude" and the newest comment after the stop or escalation comment has a first line starting "L0 ruling: preflight retitle" (L0 retitled it because auto mode denied the retitle inside the subagent; then SKIP step (d) and its retitle, keep (a), (c) and (e), and still set resume_verified=true), or it is CLOSED with a "[claim:claude" / "[blocked:claude" title, or "[escalated:claude" plus an "L0 ruling:" comment after the escalation (L0 closed it, branch kept). Then: (a) RUNBOOK §3 lock check: no OTHER open PR matches the prefix, else go=false. (b) If CLOSED: retitle it "[blocked:claude] ${ID} <slug>" first, then gh pr reopen. (c) ${byNoSlot('No-slot row: skip the slot check.', 'RUNBOOK §3 slot check (11 or less); if it fails leave it "[blocked:claude]" (re-close it if you reopened it) and go=false.')} (d) Retitle to "[claim:claude${byNoSlot(':noslot', '')}] ${ID} <keep the current slug>" and set resume_verified=true, pr_number=${RESUME_PR}. (e) Race re-check per RUNBOOK §3 step 4: ${byNoSlot('lock only', 'if the slot count is now above 12 and this PR is the highest-numbered [claim:] PR, retitle it back to "[blocked:claude] …" and go=false')}. Worktree = ~/wt/hc-${ID.toLowerCase()}: reuse it only if it is on that branch and clean; if the path exists dirty or on another branch, go=false and never remove, reset or clean anything; if absent, git fetch origin and git worktree add "$WT" -B "$BR" origin/"$BR". Read the stop comment ("blocked: tell L0" / "escalation: owner") and every comment after it; a comment whose first line starts with "L0 ruling:" is binding. git log origin/main..HEAD shows what is already built.` : `2. Claim the item per RUNBOOK §3 with RT=claude${byNoSlot(' and NOSLOT=":noslot"', '')}. Pick TYPE and a short SLUG. Run the lock check and the slot check first. If either fails, do not claim: go=false.`}
 3. Embedding bundle (gitignored, handoff 2026-10-20 §4): if "$WT/src/backend/models/embeddings/all-MiniLM-L6-v2" is absent, run \`mkdir -p "$WT/src/backend/models/embeddings" && cp -r ~/asclexis-models/embeddings/all-MiniLM-L6-v2 "$WT/src/backend/models/embeddings/"\`, or \`python scripts/download_models.py embedding\` from "$WT/src/backend". If neither works, continue: the 5 CLAUDE.md §4 baseline tests then fail as environmental, not as a Task 0 check. Then run RUNBOOK §4 Task 0 checks 1-7 in the ${RESUME_PR ? 'worktree' : 'new worktree'}. Quote each owner-decisions line you rely on, verbatim. Never infer an approval. A gate that is only "merge only" does not stop work; tasks the row marks blocked go to skipped_tasks.
 4. If a check fails: post the command and output as a comment on your draft PR, keep it draft, go=false.
 5. brief = an L2 implementer brief: worktree, branch, plan path + task list to execute (minus skipped tasks${RESUME_PR ? ', minus tasks already committed on the branch, plus the stop reason and any L0 ruling' : ''}), exact file list, ask-first files with the signed gate naming each allowed edit (or "none — do not edit"), contracts to honour, RED-first rule, commit plan.
 Do not edit product code yourself.
-${STYLE_TASK0}`,
-  { label: `task0+claim ${ID}`, phase: 'Plan check', model: 'opus', effort: 'high', schema: PLANCHECK_SCHEMA },
-)
+${STYLE_TASK0}`
+// Two literal calls so each names its model on its label line (scripts/harness_drift_check.py).
+const plan = TASK0_OPUS
+  ? await agent(task0Prompt(), { label: `task0+claim ${ID}`, phase: 'Plan check', model: 'opus', effort: 'high', schema: PLANCHECK_SCHEMA })
+  : await agent(task0Prompt(), { label: `task0+claim ${ID}`, phase: 'Plan check', model: 'haiku', effort: 'xhigh', schema: PLANCHECK_SCHEMA })
 if (RESUME_PR && plan && plan.go && plan.pr_number !== RESUME_PR) {
   throw new Error(`${ID}: resume of PR #${RESUME_PR} returned PR #${plan.pr_number}; refusing to continue`)
 }
@@ -263,9 +309,7 @@ if (!plan || !plan.go) {
 log(`${ID}: claimed PR #${plan.pr_number} on ${plan.branch}`)
 // plan.worktree and plan.branch go into shell commands below (one unquoted use predates this check):
 // accept only the RUNBOOK §3 shapes, and on a mismatch release the slot before stopping.
-const wtPrefix = `hc-${ID.toLowerCase()}`
-const wtBase = (plan.worktree || '').replace(/\/+$/, '').split('/').pop()
-const wtOk = /^\/[A-Za-z0-9_\/. -]+$/.test(plan.worktree || '') && !(plan.worktree || '').includes('..') && (wtBase === wtPrefix || wtBase.startsWith(wtPrefix + '-'))
+const wtOk = worktreeOk(plan.worktree, ID)
 const brOk = new RegExp(`^[a-z]+/${ID.toLowerCase().replace(/[^a-z0-9-]/g, '')}-[A-Za-z0-9._-]+$`).test(plan.branch || '')
 if (!wtOk || !brOk) {
   await agent(
