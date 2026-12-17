@@ -23,6 +23,7 @@ from fastapi import HTTPException
 import api.backup as backup_api
 from core.sqlcipher_driver import get_sqlcipher_module
 from modules.backup_scheduler import ScheduleRunOutcome, is_due, run_due_backups
+from tests.support.master_db import audit_rows, make_master_db, seed_profile, use_master
 from tests.support.routes import route_client
 
 
@@ -287,6 +288,61 @@ async def test_hc_bkup_019_restore_closes_the_profile_session_first(data_dir):
 
     closed.assert_awaited_once()
     assert response.json()["files_restored"] > 0
+
+
+def test_hc_bkup_065_create_download_and_restore_each_commit_their_audit(
+    data_dir, tmp_path, monkeypatch
+):
+    """FEEDBACK-AUDIT-SWALLOW: most tests in this file patch `audit_and_commit` away, so
+    none of them would notice a route that stopped auditing. Here nothing in the audit
+    path is patched and the rows are read back from a real master DB through a separate
+    connection, which sees committed rows only.
+
+    Would NOT notice: an audit committed after the response was already decided to fail,
+    or the partial-restore row (HC-BKUP-047 territory)."""
+    master = make_master_db(tmp_path)
+    seed_profile(master, "profile-a", "T")
+    monkeypatch.setattr(backup_api, "authenticate_profile",
+                        AsyncMock(return_value=SimpleNamespace(id="profile-a")))
+    monkeypatch.setattr(backup_api, "close_profile_database_on_logout", AsyncMock())
+    backup_api.auth_rate_limiter.reset("restore:testclient:profile-a")
+
+    def _seen():
+        return [
+            (r.event_type, r.profile_id, r.entity_id, json.loads(r.details_json))
+            for r in audit_rows(master)
+        ]
+
+    with _client() as client:
+        use_master(client, master)
+        assert _seen() == []  # control: the master starts with no audit rows
+
+        created = client.post("/backup/")
+        assert created.status_code == 201, created.text
+        backup_id = created.json()["backup_id"]
+        create_row = ("backup.create", "profile-a", backup_id,
+                      {"count": created.json()["file_count"], "format": created.json()["method"]})
+        assert _seen() == [create_row]
+
+        downloaded = client.get(f"/backup/{backup_id}/download")
+        assert downloaded.status_code == 200, downloaded.text
+        download_row = ("export.create", "profile-a", None,
+                        {"export_id": backup_id, "export_type": "backup_archive"})
+        assert _seen() == [create_row, download_row]
+
+        restored = client.post(
+            f"/backup/{backup_id}/restore",
+            json={"password": "CorrectHorse1",
+                  "confirmation_phrase": backup_api.BACKUP_RESTORE_CONFIRMATION},
+        )
+        assert restored.status_code == 200, restored.text
+        assert _seen() == [
+            create_row,
+            download_row,
+            ("backup.restore", "profile-a", backup_id, {"status": "started"}),
+            ("backup.restore", "profile-a", backup_id,
+             {"status": "completed", "count": restored.json()["files_restored"]}),
+        ]
 
 
 # ---------------------------------------------------------------------------
