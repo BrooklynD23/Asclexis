@@ -15,6 +15,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { StatusChip } from '@/components/ui/StatusChip';
 import { notify } from '@/components/ui/toast';
 import { cn } from '@/utils/cn';
+import { useTimeout } from '@/hooks/useTimeout';
 import { useObservations, useVerifyObservation, useUnverifyObservation } from '@/services/observations';
 import {
   useDocuments,
@@ -27,6 +28,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { apiGet, ApiError } from '@/services/api';
 import { PageImageOverlay } from '@/components/PageImageOverlay';
 import { ObservationSourceTrace } from '@/components/results/SourceTrace';
+import { orderedRange } from '@/components/results/RangeTick';
 import { EntityDetailView, InkMarker } from '@/components/documents/EntityDetailView';
 import { ExtractionConfidenceBadge } from '@/components/documents/ExtractionConfidenceBadge';
 import type { Observation, DocumentPage, BoundingBox, Document } from '@/services/types';
@@ -63,7 +65,8 @@ function rangeStateOf(observation: Observation): 'above-range' | 'below-range' |
   const flag = (observation.flag ?? '').replace(/[()\s]/g, '').toUpperCase();
   if (HIGH_FLAGS.has(flag)) return 'above-range';
   if (LOW_FLAGS.has(flag)) return 'below-range';
-  const { value, ref_low: low, ref_high: high } = observation;
+  const { value } = observation;
+  const { low, high } = orderedRange(observation.ref_low, observation.ref_high);
   if (typeof value === 'number') {
     if (high !== null && value > high) return 'above-range';
     if (low !== null && value < low) return 'below-range';
@@ -192,12 +195,13 @@ function VerifyButton({ observation, onVerify }: { observation: Observation; onV
 
 function formatRefRange(observation: Observation): string {
   if (observation.ref_range_text) return observation.ref_range_text;
-  if (observation.ref_low !== null && observation.ref_high !== null) {
-    return `${observation.ref_low}-${observation.ref_high}`;
+  const { low, high } = orderedRange(observation.ref_low, observation.ref_high);
+  if (low !== null && high !== null) {
+    return `${low}-${high}`;
   }
   // One limit only: say which side, so "Above the report's range" never sits beside "- mg/dL".
-  if (observation.ref_high !== null) return `≤ ${observation.ref_high}`;
-  if (observation.ref_low !== null) return `≥ ${observation.ref_low}`;
+  if (high !== null) return `≤ ${high}`;
+  if (low !== null) return `≥ ${low}`;
   return '-';
 }
 
@@ -395,6 +399,13 @@ export function VerificationWorkbench() {
   const loadedSourceRef = useRef<{ id: string; docId: string | null; page: number | null } | null>(null);
   // The Edit button that opened the dialog. Dialog has no trigger here, so focus goes back to it by hand.
   const editOpenerRef = useRef<HTMLElement | null>(null);
+  // closeEdit clears editOpenerRef at once, so the pending focus return keeps its own copy.
+  const focusReturnRef = useRef<HTMLElement | null>(null);
+  const { schedule: scheduleFocusReturn } = useTimeout(() => {
+    const opener = focusReturnRef.current;
+    focusReturnRef.current = null;
+    if (opener?.isConnected) opener.focus();
+  }, 0);
 
   // Fetch observations that need verification
   // A cited observation is normally already *verified* — that is exactly why the
@@ -602,9 +613,8 @@ export function VerificationWorkbench() {
     editOpenerRef.current = null;
     // After the focus trap lets go. A row that left the list with its verify has no opener to return to.
     if (opener) {
-      window.setTimeout(() => {
-        if (opener.isConnected) opener.focus();
-      }, 0);
+      focusReturnRef.current = opener;
+      scheduleFocusReturn();
     }
   };
 

@@ -24,6 +24,7 @@ from core.time import utcnow
 from models.care_plan_task import CarePlanTask
 from models.document_category import DocumentEntity
 from modules.care_tasks import derive_task_candidates
+from tests.support.master_db import audit_rows, make_master_db, route_denials_to
 from tests.support.migrations import PROFILE_HEAD
 
 # ---------------------------------------------------------------------------
@@ -442,7 +443,7 @@ class TestCandidatesEndpoint:
         assert result[0]["source_document_id"] == doc_id
         assert result[0]["source_quote"] == "follow-up in 4 weeks"
 
-    def test_hc_task_014_candidates_403_when_wrong_profile(self, monkeypatch):
+    def test_hc_task_014_candidates_403_when_wrong_profile(self, monkeypatch, tmp_path):
         """The other profile's document answers 403, and none of its text reaches the
         caller: the mock vault would serve the entity if the access check were skipped."""
         doc_id = str(uuid.uuid4())
@@ -459,6 +460,8 @@ class TestCandidatesEndpoint:
         ])
         audit_mock = AsyncMock()
         monkeypatch.setattr("api.care_tasks.log_care_task_event", audit_mock)
+        denials = make_master_db(tmp_path)
+        route_denials_to(monkeypatch, denials)
 
         with _care_client(profile_db, profile_id="test-profile") as client:
             response = client.get("/care-tasks/candidates", params={"doc_id": doc_id})
@@ -468,6 +471,11 @@ class TestCandidatesEndpoint:
         assert "other-profile-private" not in response.text
         assert private.id not in response.text
         audit_mock.assert_not_awaited()
+        # The refusal is audited once, and nothing else is.
+        assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id)
+                for r in audit_rows(denials)] == [
+            ("denial.cross_profile", "test-profile", "document", None)
+        ]
 
 
 class TestAcceptEndpoint:
@@ -618,7 +626,7 @@ class TestAcceptEndpoint:
             "Entity type cannot become a task",
         )
 
-    def test_hc_task_020_accept_403_when_wrong_profile(self, monkeypatch):
+    def test_hc_task_020_accept_403_when_wrong_profile(self, monkeypatch, tmp_path):
         """The other profile's document and entity are fully acceptable apart from the
         owner: without the access check this request would create a task (201)."""
         doc_id = str(uuid.uuid4())
@@ -629,6 +637,8 @@ class TestAcceptEndpoint:
             quote="other-profile-private-follow-up in 4 weeks",
         )
         profile_db = self._accept_db(doc, ent)
+        denials = make_master_db(tmp_path)
+        route_denials_to(monkeypatch, denials)
 
         response = self._refused(
             profile_db,
@@ -642,6 +652,11 @@ class TestAcceptEndpoint:
             "Access denied to this document",
         )
         assert "other-profile-private" not in response.text
+        # The refusal is audited once, and nothing else is.
+        assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id)
+                for r in audit_rows(denials)] == [
+            ("denial.cross_profile", "test-profile", "document", None)
+        ]
 
 
 class TestUpdateEndpoint:

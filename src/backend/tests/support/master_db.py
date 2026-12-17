@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import Session as SyncSession
 from sqlalchemy.pool import NullPool
 
+from core import denial_audit
 from core.database import Base, get_db
 from core.time import utcnow
 from models import AuditLog, Profile
@@ -80,3 +81,17 @@ def audit_rows(db: MasterDb) -> list[AuditLog]:
 def profile_row(db: MasterDb, profile_id: str) -> Optional[Profile]:
     with SyncSession(db.sync_engine(), expire_on_commit=False) as session:
         return session.get(Profile, profile_id)
+
+
+def route_denials_to(monkeypatch, db: MasterDb) -> None:
+    """Send cross-profile denial rows to the test master (I-12).
+
+    A cross-profile 403 makes core.denial_audit.audit_denial open
+    core.database.async_session_maker() itself (no db passed). This points that
+    maker at `db`, so the row lands in the test master and GATE-12 stays quiet.
+    The in-process denial counter is swapped for an empty one through
+    monkeypatch, so it is empty for this test and restored on teardown: the
+    cap (20 per caller per 10 minutes) never carries across tests.
+    """
+    monkeypatch.setattr("core.database.async_session_maker", db.maker)
+    monkeypatch.setattr(denial_audit, "_state", {})

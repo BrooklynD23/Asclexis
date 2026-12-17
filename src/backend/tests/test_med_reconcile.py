@@ -10,10 +10,11 @@ medications endpoints, initiated by the user.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -21,8 +22,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core.auth import Session
-from core.time import utcnow
+from core.auth import get_profile_db_session
 from models.document_category import DocumentEntity
 from models.medication import Medication
 from modules.med_reconcile import (
@@ -30,18 +30,18 @@ from modules.med_reconcile import (
     SUGGESTION_TYPES,
     derive_reconciliation_suggestions,
 )
+from tests.support.master_db import (
+    audit_rows,
+    make_master_db,
+    route_denials_to,
+    seed_profile,
+    use_master,
+)
+from tests.support.routes import route_client
 
 # ---------------------------------------------------------------------------
 # Shared helpers (style matches tests/test_care_tasks.py)
 # ---------------------------------------------------------------------------
-
-
-def _make_session(profile_id: str = "test-profile") -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="Test Profile",
-        expires_at=utcnow() + timedelta(hours=1),
-    )
 
 
 def _make_document(doc_id: str, profile_id: str = "test-profile") -> MagicMock:
@@ -425,10 +425,7 @@ class TestBoundedBehavior:
 # API endpoint (mock-session style matches tests/test_care_tasks.py)
 # ---------------------------------------------------------------------------
 
-from api.med_reconcile import (  # noqa: E402
-    MedReconcileSuggestionResponse,
-    get_med_reconciliation,
-)
+from api.med_reconcile import router as med_reconcile_router  # noqa: E402
 
 
 class _ScalarResult:
@@ -460,11 +457,41 @@ def _sequential_db(results: list[_ScalarResult]) -> AsyncMock:
     return db
 
 
+@pytest.fixture
+def master(tmp_path):
+    """A real file-backed master DB: audit_rows() reads only COMMITTED rows."""
+    db = make_master_db(tmp_path)
+    seed_profile(db, "test-profile", "Own")
+    return db
+
+
+def _get_reconciliation(profile_db, master, doc_id: str, session_profile: str = "test-profile"):
+    """GET /med-reconciliation/?doc_id=... through route_client (auth, the UUID check and
+    profile scoping run for real; audit rows land in the real master DB)."""
+    with route_client(
+        med_reconcile_router, "/med-reconciliation", profile_id=session_profile
+    ) as client:
+
+        async def _override_profile_db():
+            return profile_db
+
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        use_master(client, master)
+        return client.get("/med-reconciliation/", params={"doc_id": doc_id})
+
+
+def _assert_one_reconcile_audit(master, doc_id: str, count: int):
+    rows = audit_rows(master)
+    assert len(rows) == 1
+    audit = rows[0]
+    assert audit.event_type == "document.med_reconcile"
+    assert audit.entity_id == doc_id
+    assert audit.profile_id == "test-profile"
+    assert json.loads(audit.details_json) == {"action": "view_reconciliation", "count": count}
+
+
 class TestReconciliationEndpoint:
-    @pytest.mark.asyncio
-    async def test_hc_mrec_023_endpoint_returns_suggestions_and_audits(
-        self, monkeypatch
-    ):
+    def test_hc_mrec_023_endpoint_returns_suggestions_and_audits(self, master):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         ent = _med_entity(doc_id, "start metformin 500 mg twice daily")
@@ -473,65 +500,51 @@ class TestReconciliationEndpoint:
             _ScalarResult(all_items=[ent]),
             _ScalarResult(all_items=[_medication("atorvastatin")]),
         ])
-        master_db = AsyncMock()
-        audit_mock = AsyncMock()
-        monkeypatch.setattr("api.med_reconcile.log_document_event", audit_mock)
 
-        result = await get_med_reconciliation(
-            _make_session(), doc_id, profile_db, master_db
-        )
+        response = _get_reconciliation(profile_db, master, doc_id)
 
+        # response_model=list[MedReconcileSuggestionResponse] covers the old isinstance check.
+        assert response.status_code == 200, response.text
+        result = response.json()
         assert len(result) == 1
-        assert isinstance(result[0], MedReconcileSuggestionResponse)
-        assert result[0].suggestion_type == "new_medication"
-        assert result[0].source_quote == ent.quote
+        assert result[0]["suggestion_type"] == "new_medication"
+        assert result[0]["source_quote"] == ent.quote
+        _assert_one_reconcile_audit(master, doc_id, count=1)
 
-        audit_mock.assert_awaited_once()
-        kwargs = audit_mock.await_args.kwargs
-        assert kwargs["profile_id"] == "test-profile"
-        assert kwargs["document_id"] == doc_id
-        assert kwargs["event"] == "med_reconcile"
-        master_db.commit.assert_awaited()
-
-    @pytest.mark.asyncio
-    async def test_hc_mrec_024_endpoint_403_when_wrong_profile(self):
-        from fastapi import HTTPException
-
+    def test_hc_mrec_024_endpoint_403_when_wrong_profile(self, master, monkeypatch):
+        route_denials_to(monkeypatch, master)
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id, profile_id="other-profile")
         profile_db = _sequential_db([_ScalarResult(one=doc)])
 
-        with pytest.raises(HTTPException) as exc_info:
-            await get_med_reconciliation(
-                _make_session("test-profile"), doc_id, profile_db, AsyncMock()
-            )
-        assert exc_info.value.status_code == 403
+        response = _get_reconciliation(profile_db, master, doc_id, "test-profile")
 
-    @pytest.mark.asyncio
-    async def test_hc_mrec_025_endpoint_404_when_document_missing(self):
-        from fastapi import HTTPException
+        assert response.status_code == 403, response.text
+        assert response.json()["detail"] == "Access denied to this document"
+        # Exactly one denial row, and no reconcile "viewed" row.
+        rows = audit_rows(master)
+        assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id) for r in rows] == [
+            ("denial.cross_profile", "test-profile", "document", None)
+        ]
 
+    def test_hc_mrec_025_endpoint_404_when_document_missing(self, master):
         profile_db = _sequential_db([_ScalarResult(one=None)])
-        with pytest.raises(HTTPException) as exc_info:
-            await get_med_reconciliation(
-                _make_session(), str(uuid.uuid4()), profile_db, AsyncMock()
-            )
-        assert exc_info.value.status_code == 404
 
-    @pytest.mark.asyncio
-    async def test_hc_mrec_026_endpoint_400_on_invalid_doc_id(self):
-        from fastapi import HTTPException
+        response = _get_reconciliation(profile_db, master, str(uuid.uuid4()))
 
-        with pytest.raises(HTTPException) as exc_info:
-            await get_med_reconciliation(
-                _make_session(), "../etc/passwd", AsyncMock(), AsyncMock()
-            )
-        assert exc_info.value.status_code == 400
+        assert response.status_code == 404, response.text
+        assert response.json()["detail"] == "Document not found"
+        assert audit_rows(master) == []
 
-    @pytest.mark.asyncio
-    async def test_hc_mrec_027_rejected_entities_excluded_at_api_level(
-        self, monkeypatch
-    ):
+    def test_hc_mrec_026_endpoint_400_on_invalid_doc_id(self, master):
+        # An empty result list: any query would raise StopIteration and fail the request.
+        response = _get_reconciliation(_sequential_db([]), master, "../etc/passwd")
+
+        assert response.status_code == 400, response.text
+        assert response.json()["detail"] == "Invalid doc_id format"
+        assert audit_rows(master) == []
+
+    def test_hc_mrec_027_rejected_entities_excluded_at_api_level(self, master):
         doc_id = str(uuid.uuid4())
         doc = _make_document(doc_id)
         rejected = _med_entity(
@@ -542,12 +555,12 @@ class TestReconciliationEndpoint:
             _ScalarResult(all_items=[rejected]),
             _ScalarResult(all_items=[_medication("lisinopril")]),
         ])
-        monkeypatch.setattr("api.med_reconcile.log_document_event", AsyncMock())
 
-        result = await get_med_reconciliation(
-            _make_session(), doc_id, profile_db, AsyncMock()
-        )
-        assert result == []
+        response = _get_reconciliation(profile_db, master, doc_id)
+
+        assert response.status_code == 200, response.text
+        assert response.json() == []
+        _assert_one_reconcile_audit(master, doc_id, count=0)
 
 
 # ---------------------------------------------------------------------------
@@ -589,32 +602,32 @@ class TestProfileIsolation:
 
     @pytest.mark.asyncio
     async def test_hc_mrec_028_other_profiles_medications_never_match(
-        self, real_profile_db, monkeypatch
+        self, real_profile_db, master
     ):
         """A medication belonging to another profile must not be compared
         against — the note's drug reads as 'not on your list'."""
-        monkeypatch.setattr("api.med_reconcile.log_document_event", AsyncMock())
         db = real_profile_db
 
         doc_id = str(uuid.uuid4())
         db.add(self._document(doc_id, "test-profile"))
         db.add(_med_entity(doc_id, "start metformin 500 mg"))
-        db.add(_medication("metformin", profile_id="other-profile"))
+        other = _medication("metformin", profile_id="other-profile")
+        db.add(other)
         await db.commit()
 
-        result = await get_med_reconciliation(
-            _make_session("test-profile"), doc_id, db, AsyncMock()
-        )
+        response = _get_reconciliation(db, master, doc_id, "test-profile")
+
+        assert response.status_code == 200, response.text
+        result = response.json()
         assert len(result) == 1
-        assert result[0].suggestion_type == "new_medication"
-        assert result[0].matched_medication_id is None
-        assert result[0].current_list_summary == "not on your list"
+        assert result[0]["suggestion_type"] == "new_medication"
+        assert result[0]["matched_medication_id"] is None
+        assert result[0]["current_list_summary"] == "not on your list"
+        assert other.id not in response.text
+        _assert_one_reconcile_audit(master, doc_id, count=1)
 
     @pytest.mark.asyncio
-    async def test_hc_mrec_029_own_profile_medication_matches(
-        self, real_profile_db, monkeypatch
-    ):
-        monkeypatch.setattr("api.med_reconcile.log_document_event", AsyncMock())
+    async def test_hc_mrec_029_own_profile_medication_matches(self, real_profile_db, master):
         db = real_profile_db
 
         doc_id = str(uuid.uuid4())
@@ -624,12 +637,14 @@ class TestProfileIsolation:
         db.add(own)
         await db.commit()
 
-        result = await get_med_reconciliation(
-            _make_session("test-profile"), doc_id, db, AsyncMock()
-        )
+        response = _get_reconciliation(db, master, doc_id, "test-profile")
+
+        assert response.status_code == 200, response.text
+        result = response.json()
         assert len(result) == 1
-        assert result[0].suggestion_type == "stopped_medication"
-        assert result[0].matched_medication_id == own.id
+        assert result[0]["suggestion_type"] == "stopped_medication"
+        assert result[0]["matched_medication_id"] == own.id
+        _assert_one_reconcile_audit(master, doc_id, count=1)
 
 
 # ---------------------------------------------------------------------------

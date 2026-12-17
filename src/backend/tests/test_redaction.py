@@ -31,7 +31,7 @@ _HC024_N = 40000  # inputs per (seed, level) in HC-REDACT-024
 
 # Exempt corpus texts by named shape, pinned (REDACT-STRICT-GAPS behaviour A/B, owner-signed diff).
 HC018_SKIPPED = {"A_glued_label": 47, "C_label_word_in_name": 28}
-HC021_SKIPPED = {"A_glued_label": 24, "C_label_word_in_name": 6}
+HC021_SKIPPED = {"A_glued_label": 24, "C_label_word_in_name": 5}
 
 # REDACT-STRICT-GAPS behaviour A/B (owner-signed diff): named exemptions for the
 # differential tests that compare name_context with a frozen older pattern

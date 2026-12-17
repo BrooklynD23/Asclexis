@@ -29,6 +29,7 @@ from core.audit import audit_and_commit, audit_intent, log_document_event
 from core.auth import ProfileDbSession, RequireAuth, Session
 from core.config import compute_ocr_effective, settings, user_ocr_preference_enabled
 from core.database import get_db
+from core.denial_audit import audit_denial
 from core.document_crypto import get_decrypted_document, get_profile_encryption_key
 from core.time import utcnow
 from models import (
@@ -243,7 +244,7 @@ def validate_uuid(value: str, field_name: str = "ID") -> str:
     return value
 
 
-def verify_document_access(document: Document, session: Session) -> None:
+async def verify_document_access(document: Document, session: Session) -> None:
     """
     Verify that the session has access to the document.
 
@@ -255,10 +256,8 @@ def verify_document_access(document: Document, session: Session) -> None:
         HTTPException: 403 if access is denied
     """
     if document.profile_id != session.profile_id:
-        logger.warning(
-            f"Document access denied: session profile {session.profile_id} "
-            f"attempted to access document {document.id} belonging to {document.profile_id}"
-        )
+        logger.warning("Document access denied for session profile %s", session.profile_id)
+        await audit_denial(session.profile_id, "document")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this document"
@@ -1209,7 +1208,7 @@ async def get_document(
         )
 
     # Verify session has access to this document
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
 
     await audit_and_commit(
         master_db,
@@ -1245,7 +1244,7 @@ async def reprocess_document(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found",
         )
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
 
     if document.doc_type in _STRUCTURED_IMPORT_DOC_TYPES:
         raise HTTPException(
@@ -1375,7 +1374,7 @@ async def verify_document(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Document not found",
         )
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
 
     result = await profile_db.execute(
         select(Observation).where(Observation.doc_id == document_id)
@@ -1493,7 +1492,7 @@ async def get_document_category(
     document = doc_result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
 
     result = await profile_db.execute(
         select(DocumentCategory).where(DocumentCategory.doc_id == document_id)
@@ -1537,7 +1536,7 @@ async def get_document_entities(
     document = doc_result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
 
     result = await profile_db.execute(
         select(DocumentEntity).where(DocumentEntity.doc_id == document_id)
@@ -1586,7 +1585,7 @@ async def set_entity_verification(
     document = doc_result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
 
     result = await profile_db.execute(
         select(DocumentEntity).where(
@@ -1724,7 +1723,7 @@ async def get_document_highlights(
     document = doc_result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
 
     entity_result = await profile_db.execute(
         select(DocumentEntity).where(DocumentEntity.doc_id == document_id)
@@ -1775,7 +1774,7 @@ async def get_document_pages(
         )
 
     # Verify session has access to this document
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
 
     pages = []
 
@@ -1884,7 +1883,7 @@ async def get_page_image(
             detail="Document not found",
         )
 
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
 
     if page_number < 1:
         raise HTTPException(
@@ -1993,7 +1992,7 @@ async def delete_document(
         )
 
     # Verify session has access to this document
-    verify_document_access(document, session)
+    await verify_document_access(document, session)
 
     profile_id = document.profile_id
     filename = document.source

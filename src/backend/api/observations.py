@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.audit import audit_and_commit, log_observation_event
 from core.auth import ProfileDbSession, RequireAuth, Session
 from core.database import get_db
+from core.denial_audit import audit_denial
 from core.time import NaiveUtcDatetime, utcnow
 from models import Document, Observation
 from modules.normalize import (
@@ -51,7 +52,7 @@ def validate_uuid(value: str, field_name: str = "ID") -> str:
     return value
 
 
-def verify_observation_access(observation: Observation, session: Session) -> None:
+async def verify_observation_access(observation: Observation, session: Session) -> None:
     """
     Verify that the session has access to the observation.
 
@@ -63,10 +64,8 @@ def verify_observation_access(observation: Observation, session: Session) -> Non
         HTTPException: 403 if access is denied
     """
     if observation.profile_id != session.profile_id:
-        logger.warning(
-            f"Observation access denied: session profile {session.profile_id} "
-            f"attempted to access observation {observation.id} belonging to {observation.profile_id}"
-        )
+        logger.warning("Observation access denied for session profile %s", session.profile_id)
+        await audit_denial(session.profile_id, "observation")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access denied to this observation"
@@ -446,7 +445,7 @@ async def get_observation(
         )
 
     # Verify session has access to this observation
-    verify_observation_access(observation, session)
+    await verify_observation_access(observation, session)
 
     await audit_and_commit(
         master_db,
@@ -491,7 +490,7 @@ async def verify_observation(
         )
 
     # Verify session has access to this observation
-    verify_observation_access(observation, session)
+    await verify_observation_access(observation, session)
 
     # Fail closed on bad numbers before any write or audit row. Pydantic
     # accepts NaN/+-inf for Optional[float]; a NaN comparison is always
@@ -698,7 +697,7 @@ async def unverify_observation(
             detail="Observation not found"
         )
 
-    verify_observation_access(observation, session)
+    await verify_observation_access(observation, session)
 
     # VERIFY-UNDO-NOOP (owner answer VERIFY-NOOP): an empty undo is refused, with
     # no version bump, no audit row and no write.

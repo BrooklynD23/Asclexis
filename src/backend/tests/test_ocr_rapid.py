@@ -1300,8 +1300,11 @@ class _ProfileDb:
 async def _audit(*args, **kwargs):
     return None
 
+async def _verify_access(*args, **kwargs):
+    return None
+
 documents.validate_uuid = lambda *a, **k: None
-documents.verify_document_access = lambda *a, **k: None
+documents.verify_document_access = _verify_access
 documents.get_decrypted_document = lambda *a, **k: io.BytesIO(data)
 documents._page_image_cache_get = lambda key: None
 documents._page_image_cache_set = lambda key, value: None

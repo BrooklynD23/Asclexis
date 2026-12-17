@@ -9,11 +9,12 @@ highlight.
 
 from __future__ import annotations
 
+import json
 import sys
 import uuid
-from datetime import datetime, timedelta
+from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
@@ -21,9 +22,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from core.auth import Session
+from api.documents import router as documents_router
+from core.auth import get_profile_db_session
 from core.profile_database import ProfileDatabaseBase
-from core.time import utcnow
 from models import Document, Observation
 from models.document_category import DocumentEntity
 from modules.highlights import (
@@ -32,18 +33,18 @@ from modules.highlights import (
     derive_highlights,
     derive_observation_highlights,
 )
+from tests.support.master_db import (
+    audit_rows,
+    make_master_db,
+    route_denials_to,
+    seed_profile,
+    use_master,
+)
+from tests.support.routes import route_client
 
 # ---------------------------------------------------------------------------
 # Shared helpers (style matches tests/test_care_tasks.py)
 # ---------------------------------------------------------------------------
-
-
-def _make_session(profile_id: str = "test-profile") -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="Test Profile",
-        expires_at=utcnow() + timedelta(hours=1),
-    )
 
 
 def _make_entity(doc_id: str, **overrides) -> DocumentEntity:
@@ -286,15 +287,8 @@ class TestEntityDerivation:
 
 
 # ---------------------------------------------------------------------------
-# API endpoints (real in-memory profile DB; audit mocked on the master DB)
+# API endpoints (real in-memory profile DB; audit rows captured on the master DB)
 # ---------------------------------------------------------------------------
-
-from api.documents import (  # noqa: E402
-    DocumentHighlightSummary,
-    HighlightResponse,
-    get_document_highlights,
-    get_highlights_summary,
-)
 
 
 @pytest_asyncio.fixture
@@ -327,11 +321,41 @@ def _make_document(
     )
 
 
+@pytest.fixture
+def master(tmp_path):
+    """A real file-backed master DB: audit_rows() reads only COMMITTED rows."""
+    db = make_master_db(tmp_path)
+    seed_profile(db, "test-profile", "Own")
+    return db
+
+
+@contextmanager
+def _documents_client(profile_db, master, session_profile: str = "test-profile"):
+    """Yield the real documents router at /documents behind route_client, so auth, the UUID
+    check, Query bounds and profile scoping run for real."""
+    with route_client(documents_router, "/documents", profile_id=session_profile) as client:
+
+        async def _override_profile_db():
+            return profile_db
+
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        use_master(client, master)
+        yield client
+
+
+def _assert_one_view_audit(master, entity_id: str, details: dict):
+    rows = audit_rows(master)
+    assert len(rows) == 1
+    audit = rows[0]
+    assert audit.event_type == "document.view"
+    assert audit.entity_id == entity_id
+    assert audit.profile_id == "test-profile"
+    assert json.loads(audit.details_json) == details
+
+
 class TestDocumentHighlightsEndpoint:
     @pytest.mark.asyncio
-    async def test_hc_hlt_015_returns_highlights_and_audits(
-        self, real_profile_db, monkeypatch
-    ):
+    async def test_hc_hlt_015_returns_highlights_and_audits(self, real_profile_db, master):
         db = real_profile_db
         doc_id = str(uuid.uuid4())
         db.add(_make_document(doc_id))
@@ -346,37 +370,27 @@ class TestDocumentHighlightsEndpoint:
         db.add(obs)
         await db.commit()
 
-        master_db = AsyncMock()
-        audit_mock = AsyncMock()
-        monkeypatch.setattr("api.documents.log_document_event", audit_mock)
+        with _documents_client(db, master) as client:
+            response = client.get(f"/documents/{doc_id}/highlights")
 
-        result = await get_document_highlights(doc_id, _make_session(), db, master_db)
-
-        assert all(isinstance(h, HighlightResponse) for h in result)
-        assert {h.highlight_type for h in result} == {
+        # response_model=list[HighlightResponse] covers the old isinstance check.
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert {h["highlight_type"] for h in result} == {
             "abnormal_value",
             "medication_started",
             "needs_verification",
         }
-        by_type = {h.highlight_type: h for h in result}
-        assert by_type["abnormal_value"].source_kind == "observation"
-        assert by_type["abnormal_value"].source_id == obs.id
-        assert by_type["medication_started"].source_id == ent.id
-        assert by_type["medication_started"].doc_id == doc_id
+        by_type = {h["highlight_type"]: h for h in result}
+        assert by_type["abnormal_value"]["source_kind"] == "observation"
+        assert by_type["abnormal_value"]["source_id"] == obs.id
+        assert by_type["medication_started"]["source_id"] == ent.id
+        assert by_type["medication_started"]["doc_id"] == doc_id
 
-        # Audit row written on the master DB and committed (fail-closed view).
-        audit_mock.assert_awaited_once()
-        kwargs = audit_mock.await_args.kwargs
-        assert kwargs["event"] == "view"
-        assert kwargs["profile_id"] == "test-profile"
-        assert kwargs["document_id"] == doc_id
-        assert kwargs["details"]["action"] == "highlights"
-        master_db.commit.assert_awaited()
+        _assert_one_view_audit(master, doc_id, {"action": "highlights", "count": 3})
 
     @pytest.mark.asyncio
-    async def test_hc_hlt_016_rejected_entities_excluded_via_endpoint(
-        self, real_profile_db, monkeypatch
-    ):
+    async def test_hc_hlt_016_rejected_entities_excluded_via_endpoint(self, real_profile_db, master):
         db = real_profile_db
         doc_id = str(uuid.uuid4())
         db.add(_make_document(doc_id))
@@ -390,43 +404,57 @@ class TestDocumentHighlightsEndpoint:
         )
         await db.commit()
 
-        monkeypatch.setattr("api.documents.log_document_event", AsyncMock())
-        result = await get_document_highlights(
-            doc_id, _make_session(), db, AsyncMock()
-        )
-        assert result == []
+        with _documents_client(db, master) as client:
+            response = client.get(f"/documents/{doc_id}/highlights")
+
+        assert response.status_code == 200, response.text
+        assert response.json() == []
+        _assert_one_view_audit(master, doc_id, {"action": "highlights", "count": 0})
 
     @pytest.mark.asyncio
-    async def test_hc_hlt_017_404_when_document_missing(self, real_profile_db):
-        from fastapi import HTTPException
+    async def test_hc_hlt_017_404_when_document_missing(self, real_profile_db, master):
+        with _documents_client(real_profile_db, master) as client:
+            response = client.get(f"/documents/{uuid.uuid4()}/highlights")
 
-        with pytest.raises(HTTPException) as exc_info:
-            await get_document_highlights(
-                str(uuid.uuid4()), _make_session(), real_profile_db, AsyncMock()
-            )
-        assert exc_info.value.status_code == 404
+        assert response.status_code == 404, response.text
+        assert response.json()["detail"] == "Document not found"
+        assert audit_rows(master) == []
 
     @pytest.mark.asyncio
-    async def test_hc_hlt_018_403_when_wrong_profile(self, real_profile_db):
-        from fastapi import HTTPException
-
+    async def test_hc_hlt_018_403_when_wrong_profile(self, real_profile_db, master, monkeypatch):
+        route_denials_to(monkeypatch, master)
         db = real_profile_db
         doc_id = str(uuid.uuid4())
         db.add(_make_document(doc_id, profile_id="other-profile"))
+        db.add(_make_observation(doc_id, profile_id="other-profile", is_abnormal=True))
         await db.commit()
 
-        with pytest.raises(HTTPException) as exc_info:
-            await get_document_highlights(
-                doc_id, _make_session("test-profile"), db, AsyncMock()
-            )
-        assert exc_info.value.status_code == 403
+        with _documents_client(db, master, "test-profile") as client:
+            response = client.get(f"/documents/{doc_id}/highlights")
+
+        assert response.status_code == 403, response.text
+        assert response.json()["detail"] == "Access denied to this document"
+        # Nothing of the other profile's document is served, and nothing is audited as viewed:
+        # the refusal's own denial row is the only row.
+        assert "abnormal_value" not in response.text
+        assert [(r.event_type, r.profile_id, r.entity_type, r.entity_id)
+                for r in audit_rows(master)] == [
+            ("denial.cross_profile", "test-profile", "document", None)
+        ]
+
+    @pytest.mark.asyncio
+    async def test_hc_hlt_018b_400_on_non_uuid_document_id(self, real_profile_db, master):
+        with _documents_client(real_profile_db, master) as client:
+            response = client.get("/documents/not-a-uuid/highlights")
+
+        assert response.status_code == 400, response.text
+        assert response.json()["detail"] == "Invalid document_id format"
+        assert audit_rows(master) == []
 
 
 class TestHighlightsSummaryEndpoint:
     @pytest.mark.asyncio
-    async def test_hc_hlt_019_summary_counts_per_recent_document(
-        self, real_profile_db, monkeypatch
-    ):
+    async def test_hc_hlt_019_summary_counts_per_recent_document(self, real_profile_db, master):
         db = real_profile_db
         doc_a = str(uuid.uuid4())  # newest
         doc_b = str(uuid.uuid4())
@@ -440,31 +468,25 @@ class TestHighlightsSummaryEndpoint:
         db.add(_make_entity(doc_b, entity_type="test_ordered", verified_by_user=False))
         await db.commit()
 
-        master_db = AsyncMock()
-        audit_mock = AsyncMock()
-        monkeypatch.setattr("api.documents.log_document_event", audit_mock)
+        with _documents_client(db, master) as client:
+            response = client.get("/documents/highlights/summary", params={"limit": 20})
 
-        result = await get_highlights_summary(_make_session(), 20, db, master_db)
-
-        assert all(isinstance(s, DocumentHighlightSummary) for s in result)
-        assert [s.doc_id for s in result] == [doc_a]
-        assert result[0].counts == {
+        # response_model=list[DocumentHighlightSummary] covers the old isinstance check.
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert [s["doc_id"] for s in result] == [doc_a]
+        assert result[0]["counts"] == {
             "abnormal_value": 2,
             "referral_created": 1,
             "needs_verification": 1,
         }
 
-        audit_mock.assert_awaited_once()
-        kwargs = audit_mock.await_args.kwargs
-        assert kwargs["event"] == "view"
-        assert kwargs["profile_id"] == "test-profile"
-        assert kwargs["details"]["action"] == "highlights_summary"
-        master_db.commit.assert_awaited()
+        _assert_one_view_audit(
+            master, "all", {"action": "highlights_summary", "limit": 20, "count": 1}
+        )
 
     @pytest.mark.asyncio
-    async def test_hc_hlt_020_summary_is_bounded_by_limit(
-        self, real_profile_db, monkeypatch
-    ):
+    async def test_hc_hlt_020_summary_is_bounded_by_limit(self, real_profile_db, master):
         db = real_profile_db
         doc_ids = []
         for day in (1, 2, 3):
@@ -474,16 +496,15 @@ class TestHighlightsSummaryEndpoint:
             db.add(_make_observation(doc_id, is_abnormal=True))
         await db.commit()
 
-        monkeypatch.setattr("api.documents.log_document_event", AsyncMock())
-        result = await get_highlights_summary(_make_session(), 2, db, AsyncMock())
+        with _documents_client(db, master) as client:
+            response = client.get("/documents/highlights/summary", params={"limit": 2})
 
+        assert response.status_code == 200, response.text
         # Only the 2 most recently imported documents are summarized.
-        assert [s.doc_id for s in result] == [doc_ids[2], doc_ids[1]]
+        assert [s["doc_id"] for s in response.json()] == [doc_ids[2], doc_ids[1]]
 
     @pytest.mark.asyncio
-    async def test_hc_hlt_021_summary_scoped_to_session_profile(
-        self, real_profile_db, monkeypatch
-    ):
+    async def test_hc_hlt_021_summary_scoped_to_session_profile(self, real_profile_db, master):
         db = real_profile_db
         mine = str(uuid.uuid4())
         other = str(uuid.uuid4())
@@ -495,28 +516,38 @@ class TestHighlightsSummaryEndpoint:
         )
         await db.commit()
 
-        monkeypatch.setattr("api.documents.log_document_event", AsyncMock())
-        result = await get_highlights_summary(_make_session(), 20, db, AsyncMock())
+        with _documents_client(db, master) as client:
+            response = client.get("/documents/highlights/summary")
 
-        assert [s.doc_id for s in result] == [mine]
+        assert response.status_code == 200, response.text
+        assert [s["doc_id"] for s in response.json()] == [mine]
+        assert other not in response.text
 
-    def test_hc_hlt_022_summary_limit_is_declared_bounded(self):
-        """The limit query parameter must carry server-side bounds so the
-        summary query stays bounded regardless of client input."""
-        import inspect
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("limit", [0, 51, 101])
+    async def test_hc_hlt_022_summary_limit_is_declared_bounded(self, real_profile_db, master, limit):
+        """The limit query parameter must carry server-side bounds (ge=1, le=50) so the
+        summary query stays bounded regardless of client input: out-of-range is a 422 and
+        the handler never runs (no audit row)."""
+        with _documents_client(real_profile_db, master) as client:
+            response = client.get("/documents/highlights/summary", params={"limit": limit})
 
-        from annotated_types import Ge, Le
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"][0]["loc"] == ["query", "limit"]
+        assert audit_rows(master) == []
 
-        sig = inspect.signature(get_highlights_summary)
-        limit_default = sig.parameters["limit"].default
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("limit", [1, 50])
+    async def test_hc_hlt_022b_summary_limit_bounds_are_inclusive(
+        self, real_profile_db, master, limit
+    ):
+        """ge=1 and le=50 are the exact bounds: the edge values are served, so a lower
+        bound raised to ge=5 or an upper bound lowered below 50 fails here."""
+        with _documents_client(real_profile_db, master) as client:
+            response = client.get("/documents/highlights/summary", params={"limit": limit})
 
-        ge = getattr(limit_default, "ge", None)
-        le = getattr(limit_default, "le", None)
-        for constraint in getattr(limit_default, "metadata", []):
-            if isinstance(constraint, Ge):
-                ge = constraint.ge
-            if isinstance(constraint, Le):
-                le = constraint.le
-
-        assert le is not None and le <= 100
-        assert ge == 1
+        assert response.status_code == 200, response.text
+        assert response.json() == []
+        _assert_one_view_audit(
+            master, "all", {"action": "highlights_summary", "limit": limit, "count": 0}
+        )

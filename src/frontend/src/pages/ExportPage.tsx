@@ -22,6 +22,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle, Badge } from '@/compo
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Sheet } from '@/components/ui/Sheet';
 import { cn } from '@/utils/cn';
+import { useFlag } from '@/hooks/useFlag';
 import {
   useExportCSV,
   useExportJSON,
@@ -174,7 +175,7 @@ export function ExportPage() {
   const profileId = useAuthStore((state) => state.profileId);
 
   const [sections, setSections] = useState(exportSections);
-  const [copied, setCopied] = useState(false);
+  const [copied, raiseCopied] = useFlag(2000);
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
   // Whether the summary on screen was generated with Questions ticked (the download needs it to honour a later untick).
@@ -249,8 +250,7 @@ export function ExportPage() {
           : []),
       ].join('\n');
       await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      raiseCopied();
     }
   };
 

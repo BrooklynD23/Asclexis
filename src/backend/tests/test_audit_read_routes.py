@@ -57,6 +57,7 @@ from models.audit import AuditLog
 from models.chat_session import ChatSession, ChatTurn
 from models.response_feedback import ResponseFeedback
 from tests.support.callgraph import Graph
+from tests.support.master_db import audit_rows, make_master_db, route_denials_to
 from tests.support.routes import route_client
 
 PROFILE = "profile-a"
@@ -65,7 +66,7 @@ OTHER_PROFILE = "profile-b"
 SESSION_ID = str(uuid.uuid4())
 MED_A = str(uuid.uuid4())  # the medication the detail, schedule and dose routes read
 MED_B = str(uuid.uuid4())
-MED_OTHER = str(uuid.uuid4())  # belongs to another profile: 403, never audited
+MED_OTHER = str(uuid.uuid4())  # belongs to another profile: 403, one denial row, no view row
 MISSING_ID = str(uuid.uuid4())
 
 # Enum-shaped on purpose: each one passes core.audit._ENUM_VALUE_RE, so the
@@ -323,9 +324,10 @@ async def test_hc_arr_008b_doses_date_filter_is_a_boolean_not_the_date(vault):
 
 
 @pytest.mark.asyncio
-async def test_hc_arr_008c_a_404_or_403_writes_no_view_row(vault):
+async def test_hc_arr_008c_a_404_or_403_writes_no_view_row(vault, tmp_path, monkeypatch):
     """The audit comes after the lookup and the access check, so a read that is
-    refused leaves no "viewed" row for data that was never served."""
+    refused leaves no "viewed" row for data that was never served. A 403 writes
+    exactly one denial.cross_profile row (its own master, below) and nothing else."""
     refused = [
         (BY_ID["HC-ARR-002"], f"/assistant/sessions/{MISSING_ID}", 404),
         (BY_ID["HC-ARR-006"], f"/medications/{MISSING_ID}", 404),
@@ -335,11 +337,23 @@ async def test_hc_arr_008c_a_404_or_403_writes_no_view_row(vault):
         (BY_ID["HC-ARR-008"], f"/medications/{MISSING_ID}/doses", 404),
         (BY_ID["HC-ARR-008"], f"/medications/{MED_OTHER}/doses", 403),
     ]
-    for route, url, code in refused:
+    for i, (route, url, code) in enumerate(refused):
         master = _RecordingMasterDb()
+        # The denial row is written through its own session: point it at a fresh test master.
+        denials_dir = tmp_path / f"denials-{i}"
+        denials_dir.mkdir()
+        denials = make_master_db(denials_dir)
+        route_denials_to(monkeypatch, denials)
         resp = _get(route, master, vault, url=url)
         assert resp.status_code == code, (url, resp.status_code, resp.text)
         assert master.audit_rows() == [], f"{url} ({code}) wrote a view row"
+        rows = audit_rows(denials)
+        if code == 403:
+            assert [(r.event_type, r.profile_id, r.entity_type) for r in rows] == [
+                ("denial.cross_profile", PROFILE, "medication")
+            ], f"{url}: expected exactly one denial row and no other row"
+        else:
+            assert rows == [], f"{url} ({code}) wrote an audit row"
 
 
 # --- HC-ARR-009: no patient text in any row or log line --------------------

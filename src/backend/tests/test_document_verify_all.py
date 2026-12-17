@@ -15,7 +15,13 @@ import api.documents as docs_api
 from core.auth import get_profile_db_session
 from core.profile_database import ProfileDatabaseBase
 from models import Document, Observation
-from tests.support.master_db import audit_rows, make_master_db, seed_profile, use_master
+from tests.support.master_db import (
+    audit_rows,
+    make_master_db,
+    route_denials_to,
+    seed_profile,
+    use_master,
+)
 from tests.support.routes import route_client
 
 PROFILE = "profile-a"
@@ -111,7 +117,9 @@ async def test_hc_dva_002_count_in_audit_and_response_is_rows_checked_now(profil
 
 
 @pytest.mark.asyncio
-async def test_hc_dva_003_route_audits_once_scopes_and_hides_filename(profile_db, master):
+async def test_hc_dva_003_route_audits_once_scopes_and_hides_filename(
+    profile_db, master, monkeypatch
+):
     doc_id = await _seed_doc(profile_db)
     await _seed_obs(profile_db, doc_id, verified=False, version=1)
     resp = _post(profile_db, master, doc_id)
@@ -122,8 +130,13 @@ async def test_hc_dva_003_route_audits_once_scopes_and_hides_filename(profile_db
     blob = " ".join(str(getattr(rows[0], c.name)) for c in rows[0].__table__.columns)
     assert SOURCE_NAME not in blob and "secret_lab" not in blob
     assert _post(profile_db, master, str(uuid.uuid4())).status_code == 404
+    # The 403 is audited too: the denial row lands in this same master.
+    route_denials_to(monkeypatch, master)
     other = await _seed_doc(profile_db, owner="profile-b")
     assert _post(profile_db, master, other).status_code == 403
+    rows = audit_rows(master)
+    assert [r.event_type for r in rows] == ["document.verify", "denial.cross_profile"]
+    assert (rows[1].profile_id, rows[1].entity_type, rows[1].entity_id) == (PROFILE, "document", None)
 
 
 @pytest.mark.asyncio

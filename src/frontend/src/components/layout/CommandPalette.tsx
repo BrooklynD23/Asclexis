@@ -6,6 +6,7 @@ import { useObservations } from '@/services/observations';
 import { useSearch, type SearchRecordType } from '@/services/search';
 import type { Observation } from '@/services/types';
 import { useAuthStore } from '@/stores/authStore';
+import { useTimeout } from '@/hooks/useTimeout';
 import { navGroups } from './navConfig';
 import { closePalette, PALETTE_TRIGGER_SELECTOR, usePaletteOpen, usePaletteSession } from './paletteEvents';
 
@@ -81,10 +82,11 @@ function formatLatest(obs: Observation): string | undefined {
 
 function useDebounced<T>(value: T, ms: number): T {
   const [debounced, setDebounced] = useState(value);
+  const { schedule, cancel } = useTimeout(() => setDebounced(value), ms);
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), ms);
-    return () => window.clearTimeout(timer);
-  }, [value, ms]);
+    schedule();
+    return cancel;
+  }, [value, ms, schedule, cancel]);
   return debounced;
 }
 
@@ -108,6 +110,12 @@ export default function CommandPalette() {
   // A pick navigates, and the page the palette was opened from may still be mounted when this effect runs (the route
   // change commits after it), so its button reads as connected and then goes. A pick returns to the trigger instead.
   const picked = useRef(false);
+  const focusTargetRef = useRef<HTMLElement | undefined>(undefined);
+  const { schedule: scheduleFocus } = useTimeout(() => {
+    const target = focusTargetRef.current;
+    focusTargetRef.current = undefined;
+    target?.focus();
+  }, 0);
   useLayoutEffect(() => {
     if (open && !wasOpen.current) {
       const focused = document.activeElement;
@@ -121,10 +129,11 @@ export default function CommandPalette() {
           ? opener.current
           : (triggers.find((el) => el.getClientRects().length > 0) ?? triggers[0]);
       // After Radix's own unmount work, which would otherwise win (DoseLoggingModal does the same).
-      window.setTimeout(() => target?.focus(), 0);
+      focusTargetRef.current = target;
+      scheduleFocus();
     }
     wasOpen.current = open;
-  }, [open]);
+  }, [open, scheduleFocus]);
 
   return (
     <Modal

@@ -1,30 +1,15 @@
 {
-  "e2e/document-import.spec.ts": {
+  "src/components/medication-coach/DoseLoggingModal.tsx": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "e2e/medication-detail.spec.ts": {
+  "src/pages/DocumentInbox.tsx": {
     "no-restricted-syntax": {
       "count": 1
     }
   },
-  "e2e/recovery-code.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "e2e/settings-smoke.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "e2e/ui-review.spec.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "e2e/ui-toast.spec.ts": {
+  "src/pages/ProfileSetup.tsx": {
     "no-restricted-syntax": {
       "count": 1
     }
