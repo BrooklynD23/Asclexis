@@ -324,11 +324,11 @@ describe('refusals before the run', () => {
 });
 
 describe('port check and hooks', () => {
-  it('HC-EVF-028: only a refused connection counts as a free port; a timeout or any other error is "in use"', async () => {
+  it('HC-EVF-028: only a refused connection counts as a free port; any other error is "in use"', async () => {
     const flow = await load();
-    // nothing can answer on a reserved name (lookup error) or a TEST-NET address (timeout or unreachable)
+    // a lookup error (the ".invalid" name never resolves) is not ECONNREFUSED. The timeout branch has no
+    // deterministic test: a sandbox answers TEST-NET addresses with a refusal, and a firewall drop cannot be staged.
     expect(await flow.isPortInUse(3000, 'host.invalid')).toBe(true);
-    expect(await flow.isPortInUse(3000, '192.0.2.1', 100)).toBe(true);
   });
 
   it('HC-EVF-029: the gate-root test hook is ignored outside a vitest worker, and a runFlow env that carries it is refused', async () => {

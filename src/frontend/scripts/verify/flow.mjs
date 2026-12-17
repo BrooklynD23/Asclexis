@@ -4,15 +4,17 @@
 // on a backend whose data folder is a fresh temp folder, and writes ONE text-only bundle through writeBundle.
 //
 // Owner EVIDENCE-TEXT-ONLY (BATCH-1209A section E): a committed bundle holds manifest.json, summary.json and
-// backend.log, nothing else. Playwright traces and screenshots go to a separate artifacts folder (a CI artifact)
-// that this command prints; they never enter the bundle.
+// backend.log, nothing else. Playwright traces (and the screenshots of failed tests, which playwright.config.ts
+// keeps at only-on-failure; the Playwright CLI has no screenshot flag) go to a separate artifacts folder (a CI
+// artifact) that this command prints; they never enter the bundle.
 //
 // Refuses before Playwright runs (exit 2, nothing written) when:
 //   (a) the patient-data gate fails on this repository;
-//   (b) an inherited variable could point the backend at real data or at someone else's servers (REFUSED_ENV,
-//       checked case-insensitively because pydantic reads settings names case-insensitively);
-//   (c) port 8000 or 3000 already accepts a connection: playwright.config.ts would REUSE that server, which
-//       could be a developer's real-data backend.
+//   (b) an inherited variable could point the backend or the specs at real data or at someone else's servers, turn
+//       on an external runner, or redirect a gate (REFUSED_ENV, checked case-insensitively because pydantic reads
+//       settings names case-insensitively);
+//   (c) port 8000 or 3000 does not clearly refuse a connection (it accepts, times out or errors otherwise):
+//       playwright.config.ts would REUSE a server there, which could be a developer's real-data backend.
 //
 // Deviation, on purpose: the backend runs with APP_MODE=server. In the default "local" mode core/config.py
 // puts the data folder at src/backend/data (a patient-data gate hit, and a shared folder). Only server mode
@@ -52,10 +54,16 @@ export const REFUSED_ENV = [
   'HC_E2E_PROFILE_NAME',
   'HC_E2E_PROVIDED_SERVERS',
   'HC_E2E_BASE_URL',
+  'VITE_API_URL', // e2e/support/auth.ts sends every spec API call (profile create, reset, backup, restore) to it
+  'PLAYWRIGHT_ASSISTANT_CATEGORY_PROOF', // drops the backend webServer and the global setup
+  'EXTERNAL_API_PROVIDER', // the run is local-first: no external runner behind the backend
+  'EXTERNAL_API_KEY',
+  'EXTERNAL_API_REDACTION_BREAK_GLASS',
+  'HC_EVB_TEST_GATE_ROOT', // the test hook that redirects the patient-data gates; never inherited into a real run
 ];
 const SYNTHETIC_PROFILES = ['Playwright E2E Profile'];
 const SYNTHETIC_PDF = join(FRONTEND, 'e2e/fixtures/synthetic-lab.pdf');
-const USAGE = 'usage: npm run verify:flow -- --row <ID> [--out <dir> | --commit]';
+const USAGE = 'usage: npm run verify:flow -- --row <ID> [--out <dir> | --commit]   (a relative --out is relative to the folder you ran npm in)';
 
 // The writer's backend.log line shape. bundle.mjs does not export these, so they are copied; never loosen them
 // (the writer re-checks every line anyway). Same patterns as bundle.mjs and the evidence guard.
@@ -90,7 +98,8 @@ export function parseArgs(argv) {
         row = value;
       } else {
         if (out !== null) return { ok: false, error: '--out given twice' };
-        out = resolve(value);
+        // npm run starts the script in src/frontend; INIT_CWD is where the user typed the command
+        out = resolve(process.env.INIT_CWD ?? process.cwd(), value);
       }
     } else {
       return { ok: false, error: `unknown argument '${arg}'` };
@@ -118,17 +127,20 @@ export function sanitizeName(file, title) {
   return RESULT_NAME.test(name) ? name : 'unnamed test';
 }
 
-/** True when something accepts a TCP connection on host:port. */
-export function isPortInUse(port, host = '127.0.0.1') {
+/**
+ * True unless the connection is clearly refused. A connection that is accepted, times out or fails any other way
+ * (EPERM, unreachable) counts as in use: a run that cannot tell must not go ahead and reuse a server.
+ */
+export function isPortInUse(port, host = '127.0.0.1', timeoutMs = 1000) {
   return new Promise((done) => {
     const socket = connect({ port, host });
     const finish = (inUse) => {
       socket.destroy();
       done(inUse);
     };
-    socket.setTimeout(1000, () => finish(false));
+    socket.setTimeout(timeoutMs, () => finish(true));
     socket.once('connect', () => finish(true));
-    socket.once('error', () => finish(false));
+    socket.once('error', (err) => finish(err.code !== 'ECONNREFUSED'));
   });
 }
 
@@ -244,14 +256,14 @@ export async function runFlow({
   if (inherited.length) {
     return refuse(
       `refused, ${inherited.join(', ')} is set in the environment. This command sets the backend data folder to a ` +
-        'fresh temp folder itself and starts its own servers; unset the variable and run again.'
+        'fresh temp folder itself and starts its own local servers; unset the variable and run again.'
     );
   }
   // (c) a server already listening would be reused by playwright.config.ts (reuseExistingServer)
   for (const port of ports) {
     if (await isPortInUse(port)) {
       return refuse(
-        `refused, port ${port} already accepts connections. Playwright would reuse that server, which could hold real data. Stop it and run again.`
+        `refused, port ${port} is in use or could not be checked. Playwright would reuse a server there, which could hold real data. Stop it and run again.`
       );
     }
   }
