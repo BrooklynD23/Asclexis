@@ -238,6 +238,27 @@ describe('InterpretedResultCard', () => {
   });
 });
 
+describe('InterpretedResultCard inverted range (HC-ROS-007, RANGE-ORDER-SINGLE)', () => {
+  // Blind spot: it renders the card, not ResultsPage. ResultsPage passes the stored pair through unchanged
+  // (ResultsPage.tsx:803-804), so the fix sits in ReferenceRangeComparison. The interpretation text comes from the
+  // backend, which still reads the raw pair (R8 in the plan); only the card's range block is checked here.
+  it('HC-ROS-007: the card at 99/70 shows the interpretation text and no range block', () => {
+    const { container } = render(
+      <InterpretedResultCard
+        interpretation={makeInterpretation({ interpretation_text: 'Plain text.' })}
+        value={80}
+        refLow={99}
+        refHigh={70}
+        unit="mg/dL"
+      />
+    );
+    expect(screen.getByText('Plain text.')).toBeInTheDocument();
+    expect(screen.queryByText('Reference Range')).toBeNull();
+    expect(screen.queryByText(/\(Low\)|\(High\)|\(Normal\)/)).toBeNull();
+    expect(container.querySelector('[data-range-tick]')).toBeNull();
+  });
+});
+
 describe('citations with an empty id do not collide on React keys', () => {
   afterEach(() => {
     vi.restoreAllMocks();

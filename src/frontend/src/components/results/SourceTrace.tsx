@@ -32,6 +32,7 @@ import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { ease } from '@/motion/tokens';
 import { useDocument, useDocumentPages } from '@/services/documents';
 import { useVerifyObservation } from '@/services/observations';
+import { orderedRange } from '@/components/results/RangeTick';
 import type { DocumentPage, Observation } from '@/services/types';
 import { cn } from '@/utils/cn';
 
@@ -128,10 +129,11 @@ function formatCollected(collectedAt: string | null): string | null {
 }
 
 function formatRange(observation: Observation): string | null {
-  const { ref_low, ref_high, unit, ref_range_text } = observation;
-  if (ref_low !== null && ref_high !== null) {
+  const { unit, ref_range_text } = observation;
+  const { low, high } = orderedRange(observation.ref_low, observation.ref_high);
+  if (low !== null && high !== null) {
     // "to", not a dash: a negative low ("-2 to 2") reads apart from a hyphen range.
-    return `${ref_low} to ${ref_high}${unit ? ` ${unit}` : ''}`;
+    return `${low} to ${high}${unit ? ` ${unit}` : ''}`;
   }
   return ref_range_text || null;
 }
