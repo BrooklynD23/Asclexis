@@ -1,7 +1,7 @@
 export const meta = {
   name: 'build-item',
   description: 'Run one build-program queue item: explore, Task 0 + claim, implement test-first (sonnet), haiku test run, review (max 3), verify + PR',
-  whenToUse: 'L0 runs one queue item from docs/plans/2026-10-15-build-program/queue.md; args {id: "E-1", resume_pr?: 157, fast?: true, pack?: {...}}. resume_pr resumes the item\'s own [blocked:claude] / [escalated:claude] draft instead of claiming anew. fast skips Explore (Task 0 reads the row; owner SPEEDUP-1-3 #3). pack is a ticket pack shaped like the Explore result (found, repo_root, kind, runtime, files, spec_paths, acceptance_commands, architectural, security_sensitive; optional ask_first, contracts, gates, est_h, notes): it replaces Explore and the row-reading half of Task 0, the refusals and the no-slot check run on it before any claim, and Task 0 runs on Haiku (xhigh) unless the pack is ask-first or safety (ask_first set, security_sensitive, architectural, or a file on the safety list), which keeps the Opus Task 0 (ORCH-BUILD-ITEM-V2). Start each item as its own top-level Workflow; queue rule 1 caps slot holders at 12.',
+  whenToUse: 'L0 runs one queue item from docs/plans/2026-10-15-build-program/queue.md; args {id: "E-1", resume_pr?: 157, resume?: {worktree, head_sha, ruling}, fast?: true, pack?: {...}}. resume_pr resumes the item\'s own [blocked:claude] / [escalated:claude] draft instead of claiming anew. fast skips Explore (Task 0 reads the row; owner SPEEDUP-1-3 #3). pack is a ticket pack shaped like the Explore result (found, repo_root, kind, runtime, files, spec_paths, acceptance_commands, architectural, security_sensitive; optional ask_first, contracts, gates, est_h, notes): it replaces Explore and the row-reading half of Task 0, the refusals and the no-slot check run on it before any claim, and Task 0 runs on Haiku (xhigh) unless the pack is ask-first or safety (ask_first set, security_sensitive, architectural, or a file on the safety list), which keeps the Opus Task 0 (ORCH-BUILD-ITEM-V2). resume (needs resume_pr) continues after an L0 ruling: worktree is the item\'s hc-<id> worktree, head_sha is the 7 to 40 hex HEAD L0 expects, ruling is L0\'s text (up to 2000 characters, put in the builder brief); Explore and the full Task 0 do not rerun, one short Opus check confirms the PR identity, the PR branch, a clean worktree and HEAD, and any mismatch stops through block() without resetting anything. Start each item as its own top-level Workflow; queue rule 1 caps slot holders at 12.',
   phases: [
     { title: 'Explore', detail: 'haiku (xhigh) reads the queue row, lane doc, plan', model: 'haiku', effort: 'xhigh' },
     { title: 'Plan check', detail: 'opus runs Task 0 and claims the item on GitHub', model: 'opus' },
@@ -30,6 +30,13 @@ if (RAW_RESUME != null && !((Number.isInteger(RAW_RESUME) && RAW_RESUME > 0) || 
   throw new Error(`args.resume_pr must be a positive PR number; got ${JSON.stringify(RAW_RESUME)}`)
 }
 const RESUME_PR = RAW_RESUME == null ? 0 : Number(RAW_RESUME)
+// ORCH-BUILD-ITEM-V2: resume after an L0 ruling. Continue at the builder, after one short Opus check of the PR, the worktree and HEAD.
+const RAW_RESUME_CTX = args ? args.resume : undefined
+if (RAW_RESUME_CTX != null) {
+  const why = resumeError(RAW_RESUME_CTX, RESUME_PR, ID)
+  if (why) throw new Error(`args.resume ${why}`)
+}
+const RESUME = RAW_RESUME_CTX == null ? null : { worktree: RAW_RESUME_CTX.worktree, head_sha: RAW_RESUME_CTX.head_sha, ruling: RAW_RESUME_CTX.ruling.slice(0, 2000) }
 // HARNESS-SPEEDUP (owner SPEEDUP-1-3 #3): fast lane. L0 opts in per run; it skips Explore only (Task 0 reads the row).
 const RAW_FAST = args ? args.fast : undefined
 if (RAW_FAST != null && typeof RAW_FAST !== 'boolean') {
@@ -43,6 +50,8 @@ if (RAW_PACK != null) {
 }
 const PACK = RAW_PACK == null ? null : RAW_PACK
 const FAST = RAW_FAST === true && !PACK
+// fast and resume (without a pack) have no Explore stage: the spec is the row that the Task 0 / resume-check agent reads (plan.row).
+const SPEC_FROM_PLAN = (FAST || RESUME !== null) && !PACK
 
 // HARNESS-SPEEDUP pure helpers. Each is self-contained (no outer constants) so a scratch node fixture can
 // extract it with sed -n '/^function NAME/,/^}/p'.
@@ -134,6 +143,30 @@ function packNeedsOpus(pack) {
   return pack.security_sensitive !== false || pack.architectural !== false || fastLane(pack).safety
 }
 
+// '' when args.resume is {worktree, head_sha, ruling} for this item and args.resume_pr is set, else why not.
+function resumeError(resume, resumePr, id) {
+  if (!resume || typeof resume !== 'object' || Array.isArray(resume)) return 'must be an object {worktree, head_sha, ruling}'
+  if (!resumePr) return 'needs args.resume_pr (the PR number of the item\'s own stopped draft)'
+  if (!worktreeOk(resume.worktree, id)) return `worktree must be an absolute path ending in hc-${String(id).toLowerCase()} (or hc-${String(id).toLowerCase()}-<suffix>); got ${JSON.stringify(resume.worktree)}`
+  if (typeof resume.head_sha !== 'string' || !/^[0-9a-f]{7,40}$/.test(resume.head_sha)) return `head_sha must be 7 to 40 lower-case hex characters; got ${JSON.stringify(resume.head_sha)}`
+  if (typeof resume.ruling !== 'string' || resume.ruling.trim() === '') return 'ruling must be a non-empty string'
+  return ''
+}
+
+// '' when the resume check found PR, worktree, branch, cleanliness and HEAD exactly as args.resume says, else the first mismatch. Fails closed.
+function resumeMismatch(chk, resume, resumePr) {
+  if (!chk || typeof chk !== 'object') return 'the resume check returned nothing'
+  if (chk.pr_number !== resumePr) return `the check returned PR #${chk.pr_number}, expected #${resumePr}`
+  const trim = (p) => String(p == null ? '' : p).replace(/\/+$/, '')
+  if (trim(chk.worktree) !== trim(resume.worktree)) return `the check reported worktree ${JSON.stringify(chk.worktree)}, args.resume.worktree is ${JSON.stringify(resume.worktree)}`
+  if (chk.on_branch !== true) return `worktree ${resume.worktree} is not on the PR branch (on_branch=${JSON.stringify(chk.on_branch)}); nothing was reset`
+  if (chk.clean !== true) return `worktree ${resume.worktree} is not clean (clean=${JSON.stringify(chk.clean)}); nothing was reset`
+  const head = typeof chk.head_sha === 'string' ? chk.head_sha.trim() : ''
+  if (!/^[0-9a-f]{40,64}$/.test(head)) return `the check did not return a full git rev-parse HEAD (got ${JSON.stringify(chk.head_sha)})`
+  if (!head.startsWith(resume.head_sha)) return `git rev-parse HEAD is ${head}, args.resume.head_sha is ${resume.head_sha}; nothing was reset`
+  return ''
+}
+
 const EXPLORE_SCHEMA = {
   type: 'object',
   properties: {
@@ -221,7 +254,7 @@ const ROW_READ = `2. Read its row with \`cd <repo_root> && python3 scripts/queue
 
 phase('Explore')
 // pack: the pack is the spec. fast: Explore is skipped; spec comes from Task 0 (plan.row) after the claim, and the refusals below are re-applied then.
-let spec = PACK ? PACK : FAST ? null : await agent(
+let spec = PACK ? PACK : SPEC_FROM_PLAN ? null : await agent(
   `Read-only. Find build-program queue item ${ID}.
 1. Run \`git rev-parse --show-toplevel\` from your cwd; that is repo_root. Run \`git -C <repo_root> fetch origin\`.
 ${ROW_READ}
@@ -245,7 +278,7 @@ const refusalOf = (sp) => {
   return ''
 }
 const isNoSlot = (sp) => { const k = (sp.kind || '').toUpperCase(); return k.startsWith('DOCS') || k.includes('NO SLOT') }
-if (!FAST) {
+if (!SPEC_FROM_PLAN) {
   const refusal = refusalOf(spec)
   if (refusal) return `STOPPED ${ID}: ${refusal}`
 }
@@ -262,6 +295,30 @@ const L0_NOTE = args && typeof args.l0_note === 'string' ? args.l0_note.slice(0,
 const STYLE_TASK0 = STYLE
 if (L0_NOTE) STYLE = `${STYLE}\nL0 note (binding; verify the evidence it points to): ${L0_NOTE}`
 
+// The RESUME identity checks (a)-(e) and the worktree rule, shared by Task 0 (resume_pr) and the short resume check (args.resume).
+const resumeIdentity = () => `RESUME, do not claim anew. PR #${RESUME_PR} must be this item's own stopped draft. Identity checks (any failure: go=false, resume_verified=false, change nothing): head branch matches ^[a-z]+/${ID.toLowerCase()}- (for G-C5, never g-c5-plan-); not merged; title starts with "[blocked:claude]", or "[escalated:claude]" with an "L0 ruling:" comment posted after the escalation comment, or it starts "[claim:claude" and the newest comment after the stop or escalation comment has a first line starting "L0 ruling: preflight retitle" (L0 retitled it because auto mode denied the retitle inside the subagent; then SKIP step (d) and its retitle, keep (a), (c) and (e), and still set resume_verified=true), or it is CLOSED with a "[claim:claude" / "[blocked:claude" title, or "[escalated:claude" plus an "L0 ruling:" comment after the escalation (L0 closed it, branch kept). Then: (a) RUNBOOK §3 lock check: no OTHER open PR matches the prefix, else go=false. (b) If CLOSED: retitle it "[blocked:claude] ${ID} <slug>" first, then gh pr reopen. (c) ${byNoSlot('No-slot row: skip the slot check.', 'RUNBOOK §3 slot check (11 or less); if it fails leave it "[blocked:claude]" (re-close it if you reopened it) and go=false.')} (d) Retitle to "[claim:claude${byNoSlot(':noslot', '')}] ${ID} <keep the current slug>" and set resume_verified=true, pr_number=${RESUME_PR}. (e) Race re-check per RUNBOOK §3 step 4: ${byNoSlot('lock only', 'if the slot count is now above 12 and this PR is the highest-numbered [claim:] PR, retitle it back to "[blocked:claude] …" and go=false')}.`
+const resumeWorktree = () => `Worktree = ~/wt/hc-${ID.toLowerCase()}: reuse it only if it is on that branch and clean; if the path exists dirty or on another branch, go=false and never remove, reset or clean anything; if absent, git fetch origin and git worktree add "$WT" -B "$BR" origin/"$BR". Read the stop comment ("blocked: tell L0" / "escalation: owner") and every comment after it; a comment whose first line starts with "L0 ruling:" is binding. git log origin/main..HEAD shows what is already built.`
+const RESUME_SCHEMA = {
+  type: 'object',
+  properties: {
+    ...PLANCHECK_SCHEMA.properties,
+    on_branch: { type: 'boolean', description: 'the worktree is on the PR head branch' },
+    clean: { type: 'boolean', description: 'git status --porcelain printed nothing' },
+    head_sha: { type: 'string', description: 'the full output of git rev-parse HEAD in the worktree' },
+  },
+  required: ['go', 'stop_reasons'],
+}
+// ORCH-BUILD-ITEM-V2: the one short Opus check before the builder when L0 resumes after a ruling. The script judges its facts (resumeMismatch).
+const resumePrompt = () => `You are L1 (Opus) running the short resume check for build-program item ${ID} (ORCH-BUILD-ITEM-V2). L0 ruled on the item's stopped draft PR #${RESUME_PR} and passed args.resume; Explore and the full Task 0 do not run again. Follow ${RUNBOOK} §3 for the claim rules; repo_root = the output of \`git rev-parse --show-toplevel\` from your cwd. Do not edit product code.
+${L0_NOTE ? `L0 note (binding; verify the evidence it points to): ${L0_NOTE}\n` : ''}${PACK ? '' : `0. Run \`git -C <repo_root> fetch origin\`, then read the row for ${ID}:
+${ROW_READ}
+   Return it as \`row\` (found, repo_root, kind, runtime, depends_on, gates, ask_first, est_h, files, spec_paths, acceptance_commands, contracts, architectural, security_sensitive). BEFORE you retitle or change anything, refuse: if no row has id ${ID}, or its runtime is a literal "(model machine)" (or mentions "model machine" without starting with "claude"), or its kind starts with OWNER, or its runtime does not start with "claude" or "any": go=false, say which in stop_reasons, change nothing.
+`}1. ${resumeIdentity()}
+2. Worktree and HEAD. The caller's worktree is ${RESUME.worktree} and the head it expects is ${RESUME.head_sha}. Only report facts here: a mismatch is not go=false, the script decides. Return worktree = ${RESUME.worktree} exactly as given, branch = the PR head branch (\`gh pr view ${RESUME_PR} --json headRefName\`), on_branch = true only if \`git -C ${RESUME.worktree} branch --show-current\` prints that branch, clean = true only if \`git -C ${RESUME.worktree} status --porcelain\` prints nothing, head_sha = the full output of \`git rev-parse HEAD\` run inside ${RESUME.worktree}. If the path is missing or is not a worktree: on_branch=false, clean=false, head_sha="". In that worktree never remove, reset or clean anything, and never checkout, pull, merge or rebase.
+3. brief = a short L2 implementer brief for the work that is left: read the stop comment ("blocked: tell L0" / "escalation: owner") and every comment after it, and \`git log origin/main..HEAD\` for what is already built; list the plan tasks still to do (minus tasks already committed), the exact file list, ask-first files with the signed gate naming each allowed edit (or "none — do not edit"), contracts to honour, the RED-first rule and the commit plan. Do not paste the L0 ruling; the script appends it.
+Return go, stop_reasons, worktree, branch, pr_number, resume_verified, on_branch, clean, head_sha, brief, gates_quoted, skipped_tasks${PACK ? '' : ', row'}.
+${STYLE_TASK0}`
+
 // ---------------------------------------------------------------------------
 phase('Plan check')
 const task0Prompt = () => `You are ${TASK0_OPUS ? 'L1 (Opus)' : 'the Task 0 checker (Haiku)'} for build-program item ${ID}. Follow ${RUNBOOK} exactly; ${FAST ? 'repo_root = the output of `git rev-parse --show-toplevel` from your cwd' : `repo_root = ${spec.repo_root}`}.
@@ -276,16 +333,18 @@ ${specText}
 ${specText}
 `}
 1. ${PACK ? "Read the spec paths yourself and check the pack's file list and gates against them." : `Read the spec paths yourself and check ${FAST ? "your row's" : "the explorer's"} file list and gates against the queue row.`}
-${RESUME_PR ? `2. RESUME, do not claim anew. PR #${RESUME_PR} must be this item's own stopped draft. Identity checks (any failure: go=false, resume_verified=false, change nothing): head branch matches ^[a-z]+/${ID.toLowerCase()}- (for G-C5, never g-c5-plan-); not merged; title starts with "[blocked:claude]", or "[escalated:claude]" with an "L0 ruling:" comment posted after the escalation comment, or it starts "[claim:claude" and the newest comment after the stop or escalation comment has a first line starting "L0 ruling: preflight retitle" (L0 retitled it because auto mode denied the retitle inside the subagent; then SKIP step (d) and its retitle, keep (a), (c) and (e), and still set resume_verified=true), or it is CLOSED with a "[claim:claude" / "[blocked:claude" title, or "[escalated:claude" plus an "L0 ruling:" comment after the escalation (L0 closed it, branch kept). Then: (a) RUNBOOK §3 lock check: no OTHER open PR matches the prefix, else go=false. (b) If CLOSED: retitle it "[blocked:claude] ${ID} <slug>" first, then gh pr reopen. (c) ${byNoSlot('No-slot row: skip the slot check.', 'RUNBOOK §3 slot check (11 or less); if it fails leave it "[blocked:claude]" (re-close it if you reopened it) and go=false.')} (d) Retitle to "[claim:claude${byNoSlot(':noslot', '')}] ${ID} <keep the current slug>" and set resume_verified=true, pr_number=${RESUME_PR}. (e) Race re-check per RUNBOOK §3 step 4: ${byNoSlot('lock only', 'if the slot count is now above 12 and this PR is the highest-numbered [claim:] PR, retitle it back to "[blocked:claude] …" and go=false')}. Worktree = ~/wt/hc-${ID.toLowerCase()}: reuse it only if it is on that branch and clean; if the path exists dirty or on another branch, go=false and never remove, reset or clean anything; if absent, git fetch origin and git worktree add "$WT" -B "$BR" origin/"$BR". Read the stop comment ("blocked: tell L0" / "escalation: owner") and every comment after it; a comment whose first line starts with "L0 ruling:" is binding. git log origin/main..HEAD shows what is already built.` : `2. Claim the item per RUNBOOK §3 with RT=claude${byNoSlot(' and NOSLOT=":noslot"', '')}. Pick TYPE and a short SLUG. Run the lock check and the slot check first. If either fails, do not claim: go=false.`}
+${RESUME_PR ? `2. ${resumeIdentity()} ${resumeWorktree()}` : `2. Claim the item per RUNBOOK §3 with RT=claude${byNoSlot(' and NOSLOT=":noslot"', '')}. Pick TYPE and a short SLUG. Run the lock check and the slot check first. If either fails, do not claim: go=false.`}
 3. Embedding bundle (gitignored, handoff 2026-10-20 §4): if "$WT/src/backend/models/embeddings/all-MiniLM-L6-v2" is absent, run \`mkdir -p "$WT/src/backend/models/embeddings" && cp -r ~/asclexis-models/embeddings/all-MiniLM-L6-v2 "$WT/src/backend/models/embeddings/"\`, or \`python scripts/download_models.py embedding\` from "$WT/src/backend". If neither works, continue: the 5 CLAUDE.md §4 baseline tests then fail as environmental, not as a Task 0 check. Then run RUNBOOK §4 Task 0 checks 1-7 in the ${RESUME_PR ? 'worktree' : 'new worktree'}. Quote each owner-decisions line you rely on, verbatim. Never infer an approval. A gate that is only "merge only" does not stop work; tasks the row marks blocked go to skipped_tasks.
 4. If a check fails: post the command and output as a comment on your draft PR, keep it draft, go=false.
 5. brief = an L2 implementer brief: worktree, branch, plan path + task list to execute (minus skipped tasks${RESUME_PR ? ', minus tasks already committed on the branch, plus the stop reason and any L0 ruling' : ''}), exact file list, ask-first files with the signed gate naming each allowed edit (or "none — do not edit"), contracts to honour, RED-first rule, commit plan.
 Do not edit product code yourself.
 ${STYLE_TASK0}`
 // Two literal calls so each names its model on its label line (scripts/harness_drift_check.py).
-const plan = TASK0_OPUS
-  ? await agent(task0Prompt(), { label: `task0+claim ${ID}`, phase: 'Plan check', model: 'opus', effort: 'high', schema: PLANCHECK_SCHEMA })
-  : await agent(task0Prompt(), { label: `task0+claim ${ID}`, phase: 'Plan check', model: 'haiku', effort: 'xhigh', schema: PLANCHECK_SCHEMA })
+const plan = RESUME
+  ? await agent(resumePrompt(), { label: `resume-check ${ID}`, phase: 'Plan check', model: 'opus', effort: 'medium', schema: RESUME_SCHEMA })
+  : TASK0_OPUS
+    ? await agent(task0Prompt(), { label: `task0+claim ${ID}`, phase: 'Plan check', model: 'opus', effort: 'high', schema: PLANCHECK_SCHEMA })
+    : await agent(task0Prompt(), { label: `task0+claim ${ID}`, phase: 'Plan check', model: 'haiku', effort: 'xhigh', schema: PLANCHECK_SCHEMA })
 if (RESUME_PR && plan && plan.go && plan.pr_number !== RESUME_PR) {
   throw new Error(`${ID}: resume of PR #${RESUME_PR} returned PR #${plan.pr_number}; refusing to continue`)
 }
@@ -336,15 +395,23 @@ ${STYLE}`,
   return `STOPPED ${ID} (PR #${plan.pr_number}, retitled [blocked:claude]): ${why}${retitleAsk(out)}`
 }
 
-// Fast lane: Task 0 read the row. Re-apply the refusals here (a refusal after the claim blocks the PR), then check eligibility.
-if (FAST) {
+// ORCH-BUILD-ITEM-V2 resume: the short check must have found the worktree where L0 said it was (path, PR branch, clean, HEAD). Any mismatch stops
+// through block(); nothing is reset. Then the builder's brief is the check's brief plus the ruling, verbatim.
+if (RESUME) {
+  const why = resumeMismatch(plan, RESUME, RESUME_PR)
+  if (why) return await block(`resume check: ${why}`)
+  plan.brief = `${plan.brief || 'The resume check wrote no brief: read the PR stop comment, every comment after it and git log origin/main..HEAD, then continue the plan.'}\n\nRESUME after an L0 ruling (ORCH-BUILD-ITEM-V2): the worktree is clean on the PR branch at HEAD ${plan.head_sha}. Do not redo committed work.\nL0 ruling (binding; verify the evidence it points to): ${RESUME.ruling}`
+}
+
+// Fast lane or resume without a pack: the agent read the row. Re-apply the refusals here (a refusal after the claim blocks the PR), then check eligibility.
+if (SPEC_FROM_PLAN) {
   const refusal = refusalOf(plan.row)
   if (refusal) return await block(refusal)
   spec = plan.row
   noSlot = isNoSlot(spec)
   const lane = fastLane(spec)
-  log(`${ID}: fast lane: ${lane.ok ? 'eligible' : `not eligible (${lane.why})`}`)
-  // Explore never ran, so keep the security lens whenever Task 0 or the safety list says so.
+  if (FAST) log(`${ID}: fast lane: ${lane.ok ? 'eligible' : `not eligible (${lane.why})`}`)
+  // Explore never ran, so keep the security lens whenever the agent or the safety list says so.
   if (lane.safety) spec = { ...spec, security_sensitive: true }
 }
 
