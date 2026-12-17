@@ -9,12 +9,12 @@ from __future__ import annotations
 import io
 import sys
 import uuid
-from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import UploadFile
 
 # Add backend to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import modules
 from api import documents as documents_api
 from api.documents import router as documents_router
-from core.auth import Session, get_profile_db_session
+from core.auth import get_profile_db_session
 from core.time import utcnow
 from models import CarePlanTask, Document
 from modules.ingest import ImportResult
@@ -98,13 +98,31 @@ class _FakeIngestModule:
         )
 
 
-@pytest.mark.asyncio
-async def test_HC_DUP_006_duplicate_returns_201_with_warning(monkeypatch):
+@contextmanager
+def _documents_client(profile_db, profile_id: str, master_db=None, **route_kwargs):
+    """`route_client` for the documents router with `profile_db` as the profile vault
+    (AGU-W1-VISIT-DOCS). The same object is handed to every request, so a fake or a
+    shared in-memory session can be read back after the call."""
+    with route_client(
+        documents_router, "/documents", profile_id=profile_id, master_db=master_db, **route_kwargs
+    ) as client:
+
+        async def _override_profile_db():
+            return profile_db
+
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        yield client
+
+
+def test_HC_DUP_006_duplicate_returns_201_with_warning(monkeypatch, tmp_path):
     """
     API-IMPORT-DEDUP-HTTP-001
 
     Exact duplicate content warns but still creates the new document.
     """
+    monkeypatch.setattr(
+        type(documents_api.settings), "app_data_path", property(lambda self: tmp_path)
+    )
     profile_id = str(uuid.uuid4())
     existing_doc = Document(
         id=str(uuid.uuid4()),
@@ -140,21 +158,16 @@ async def test_HC_DUP_006_duplicate_returns_201_with_warning(monkeypatch):
     monkeypatch.setattr(documents_api, "_classify_and_extract_entities", _mock_classify)
     monkeypatch.setattr(documents_api, "_document_extraction_confidences", _mock_confidences)
 
-    response = await documents_api.import_document(
-        session=Session(
-            profile_id=profile_id,
-            profile_name="Test Profile",
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-        ),
-        file=UploadFile(filename="duplicate.pdf", file=io.BytesIO(b"%PDF-1.4\n%fake\n")),
-        profile_db=profile_db,
-        master_db=_FakeMasterDb(),
-    )
+    with _documents_client(profile_db, profile_id, master_db=_FakeMasterDb()) as client:
+        response = client.post(
+            "/documents/import",
+            files={"file": ("duplicate.pdf", b"%PDF-1.4\n%fake\n", "application/pdf")},
+        )
 
-    import_route = next(route for route in documents_router.routes if route.path == "/import")
-    assert import_route.status_code == 201
-    body = response.model_dump(mode="json")
+    assert response.status_code == 201, response.text
+    body = response.json()
     assert body["document"]["id"] != existing_doc.id
+    assert body["document"]["profile_id"] == profile_id
     assert body["duplicate_warning"] == {
         "match_type": "content_hash",
         "document_id": existing_doc.id,
@@ -181,13 +194,15 @@ class _FakeNewImportProfileDb:
         self._added.append(obj)
 
 
-@pytest.mark.asyncio
-async def test_api_import_dedup_http_002_new_import_returns_201(monkeypatch):
+def test_api_import_dedup_http_002_new_import_returns_201(monkeypatch, tmp_path):
     """
     API-IMPORT-DEDUP-HTTP-002
 
     New (non-duplicate) import should return 201 with the created document.
     """
+    monkeypatch.setattr(
+        type(documents_api.settings), "app_data_path", property(lambda self: tmp_path)
+    )
     profile_id = str(uuid.uuid4())
     profile_db = _FakeNewImportProfileDb()
 
@@ -229,18 +244,17 @@ async def test_api_import_dedup_http_002_new_import_returns_201(monkeypatch):
         lambda _pid, _did: b"fake-pdf",
     )
 
-    response = await documents_api.import_document(
-        session=Session(
-            profile_id=profile_id,
-            profile_name="Test Profile",
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-        ),
-        file=UploadFile(filename="new_report.pdf", file=io.BytesIO(b"%PDF-1.4\n%fake\n")),
-        profile_db=profile_db,
-        master_db=_FakeMasterDb(),
-    )
+    with _documents_client(profile_db, profile_id, master_db=_FakeMasterDb()) as client:
+        response = client.post(
+            "/documents/import",
+            files={"file": ("new_report.pdf", b"%PDF-1.4\n%fake\n", "application/pdf")},
+        )
 
-    assert response.duplicate_warning is None
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["duplicate_warning"] is None
+    assert body["document"]["source"] == "new_report.pdf"
+    assert len(profile_db._added) == 1
 
 
 def test_document_text_pages_split_helper_handles_ocr_formfeed():
@@ -260,8 +274,7 @@ class _FakeSingleDocProfileDb:
         return _ScalarResult(one=self._document)
 
 
-@pytest.mark.asyncio
-async def test_hc_documents_101_get_document_creates_view_audit_log():
+def test_hc_documents_101_get_document_creates_view_audit_log():
     """
     HC-DOCUMENTS-101
 
@@ -286,18 +299,11 @@ async def test_hc_documents_101_get_document_creates_view_audit_log():
     profile_db = _FakeSingleDocProfileDb(document)
     master_db = _FakeMasterDb()
 
-    response = await documents_api.get_document(
-        document_id=document_id,
-        session=Session(
-            profile_id=profile_id,
-            profile_name="Test Profile",
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-        ),
-        profile_db=profile_db,
-        master_db=master_db,
-    )
+    with _documents_client(profile_db, profile_id, master_db=master_db) as client:
+        response = client.get(f"/documents/{document_id}")
 
-    assert response.id == document_id
+    assert response.status_code == 200, response.text
+    assert response.json()["id"] == document_id
     assert len(master_db.added) == 1
     audit_log = master_db.added[0]
     assert audit_log.event_type == "document.view"
@@ -305,8 +311,7 @@ async def test_hc_documents_101_get_document_creates_view_audit_log():
     assert audit_log.profile_id == profile_id
 
 
-@pytest.mark.asyncio
-async def test_hc_documents_103_get_document_fails_closed_on_audit_failure():
+def test_hc_documents_103_get_document_fails_closed_on_audit_failure():
     """
     HC-DOCUMENTS-103
 
@@ -329,23 +334,24 @@ async def test_hc_documents_103_get_document_fails_closed_on_audit_failure():
     profile_db = _FakeSingleDocProfileDb(document)
     master_db = _FailingMasterDb()
 
-    with pytest.raises(RuntimeError):
-        await documents_api.get_document(
-            document_id=document_id,
-            session=Session(
-                profile_id=profile_id,
-                profile_name="Test Profile",
-                expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-            ),
-            profile_db=profile_db,
-            master_db=master_db,
-        )
+    # The handler's own error reaches the server unhandled ...
+    with _documents_client(profile_db, profile_id, master_db=master_db) as client:
+        with pytest.raises(RuntimeError, match="audit commit failed"):
+            client.get(f"/documents/{document_id}")
 
     assert len(master_db.added) == 1
 
+    # ... and what the caller gets for it is a 500 with nothing of the document in it.
+    with _documents_client(
+        profile_db, profile_id, master_db=_FailingMasterDb(), raise_server_exceptions=False
+    ) as client:
+        response = client.get(f"/documents/{document_id}")
+    assert response.status_code == 500, response.text
+    assert document_id not in response.text
+    assert "report.pdf" not in response.text
 
-@pytest.mark.asyncio
-async def test_hc_documents_104_list_documents_fails_closed_on_audit_failure(monkeypatch):
+
+def test_hc_documents_104_list_documents_fails_closed_on_audit_failure(monkeypatch):
     """
     HC-DOCUMENTS-104
 
@@ -377,24 +383,22 @@ async def test_hc_documents_104_list_documents_fails_closed_on_audit_failure(mon
         "_document_extraction_confidences",
         AsyncMock(return_value={}),
     )
-    with pytest.raises(RuntimeError):
-        await documents_api.list_documents(
-            session=Session(
-                profile_id=profile_id,
-                profile_name="Test Profile",
-                expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-            ),
-            doc_status=None,
-            doc_type=None,
-            profile_db=profile_db,
-            master_db=master_db,
-        )
+    with _documents_client(profile_db, profile_id, master_db=master_db) as client:
+        with pytest.raises(RuntimeError, match="audit commit failed"):
+            client.get("/documents/")
 
     assert len(master_db.added) == 1
 
+    with _documents_client(
+        profile_db, profile_id, master_db=_FailingMasterDb(), raise_server_exceptions=False
+    ) as client:
+        response = client.get("/documents/")
+    assert response.status_code == 500, response.text
+    assert document.id not in response.text
+    assert "report2.pdf" not in response.text
 
-@pytest.mark.asyncio
-async def test_hc_documents_102_list_documents_creates_view_audit_log(monkeypatch):
+
+def test_hc_documents_102_list_documents_creates_view_audit_log(monkeypatch):
     """
     HC-DOCUMENTS-102
 
@@ -427,23 +431,102 @@ async def test_hc_documents_102_list_documents_creates_view_audit_log(monkeypatc
         "_document_extraction_confidences",
         AsyncMock(return_value={}),
     )
-    response = await documents_api.list_documents(
-        session=Session(
-            profile_id=profile_id,
-            profile_name="Test Profile",
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-        ),
-        doc_status=None,
-        doc_type=None,
-        profile_db=profile_db,
-        master_db=master_db,
-    )
+    with _documents_client(profile_db, profile_id, master_db=master_db) as client:
+        response = client.get("/documents/")
 
-    assert len(response) == 1
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()] == [document.id]
     assert len(master_db.added) == 1
     audit_log = master_db.added[0]
     assert audit_log.event_type == "document.view"
     assert audit_log.profile_id == profile_id
+
+
+def _owned_document(profile_id: str) -> Document:
+    return Document(
+        id=str(uuid.uuid4()),
+        profile_id=profile_id,
+        path_hash="d" * 64,
+        content_hash="e" * 64,
+        doc_type="lab_pdf",
+        source="report.pdf",
+        status="parsed",
+        page_count=1,
+        metadata_json="{}",
+        imported_at=utcnow(),
+    )
+
+
+_DOCUMENT_ROUTES = [
+    ("GET", "/documents/"),
+    ("GET", "/documents/{id}"),
+    ("POST", "/documents/{id}/reprocess"),
+    ("DELETE", "/documents/{id}"),
+    ("POST", "/documents/import"),
+]
+
+
+@pytest.mark.parametrize(("method", "path"), _DOCUMENT_ROUTES)
+def test_hc_documents_105_routes_answer_401_without_a_token(method, path):
+    """
+    HC-DOCUMENTS-105 (AGU-W1-VISIT-DOCS)
+
+    With the real `require_auth` and no token, every document route converted in this
+    file answers 401, writes no audit row and returns nothing of the document. A
+    direct handler call is handed a Session and cannot see a route that lost its
+    auth dependency.
+    """
+    document = _owned_document("profile-a")
+    master_db = _FakeMasterDb()
+    files = (
+        {"file": ("x.pdf", b"%PDF-1.4\n%fake\n", "application/pdf")}
+        if path.endswith("/import")
+        else None
+    )
+
+    with _documents_client(
+        _FakeSingleDocProfileDb(document), "profile-a", master_db=master_db, real_auth=True
+    ) as client:
+        response = client.request(method, path.format(id=document.id), files=files)
+
+    assert response.status_code == 401, response.text
+    assert document.id not in response.text
+    assert master_db.added == []
+
+
+@pytest.mark.parametrize(
+    ("method", "path"), [route for route in _DOCUMENT_ROUTES if "{id}" in route[1]]
+)
+def test_hc_documents_106_other_profiles_document_answers_403(method, path, monkeypatch):
+    """
+    HC-DOCUMENTS-106 (AGU-W1-VISIT-DOCS)
+
+    A document that belongs to another profile answers 403 over HTTP on view,
+    reprocess and delete, with no audit row and no vault write. Positive control:
+    the owner's GET of the same document is 200.
+    """
+    document = _owned_document("profile-a")
+    cleanup = AsyncMock()
+    monkeypatch.setattr(documents_api, "_prune_document_pin_targets", cleanup)
+    profile_db = AsyncMock()
+    profile_db.execute.return_value = _ScalarResult(one=document)
+    master_db = _FakeMasterDb()
+
+    with _documents_client(profile_db, "profile-b", master_db=master_db) as client:
+        response = client.request(method, path.format(id=document.id))
+
+    assert response.status_code == 403, response.text
+    assert document.id not in response.text
+    assert "report.pdf" not in response.text
+    assert master_db.added == []
+    cleanup.assert_not_awaited()
+    profile_db.delete.assert_not_awaited()
+    profile_db.commit.assert_not_awaited()
+
+    with _documents_client(profile_db, "profile-a", master_db=_FakeMasterDb()) as client:
+        owner = client.get(f"/documents/{document.id}")
+    assert owner.status_code == 200, owner.text
+    assert owner.json()["id"] == document.id
 
 
 def _pin_cleanup_document(profile_id: str, *, doc_type: str = "visit_note_pdf") -> Document:
@@ -461,8 +544,7 @@ def _pin_cleanup_document(profile_id: str, *, doc_type: str = "visit_note_pdf") 
     )
 
 
-@pytest.mark.asyncio
-async def test_HC_PIN_011_document_delete_prunes_pin_targets_before_commit(
+def test_HC_PIN_011_document_delete_prunes_pin_targets_before_commit(
     monkeypatch,
 ):
     profile_id = str(uuid.uuid4())
@@ -473,25 +555,17 @@ async def test_HC_PIN_011_document_delete_prunes_pin_targets_before_commit(
     monkeypatch.setattr(documents_api, "_prune_document_pin_targets", cleanup)
     monkeypatch.setattr(documents_api, "log_document_event", AsyncMock())
 
-    await documents_api.delete_document(
-        document.id,
-        Session(
-            profile_id=profile_id,
-            profile_name="Test Profile",
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-        ),
-        profile_db,
-        AsyncMock(),
-    )
+    with _documents_client(profile_db, profile_id) as client:
+        response = client.delete(f"/documents/{document.id}")
 
+    assert response.status_code == 204, response.text
     cleanup.assert_awaited_once_with(
         profile_db, document.id, include_document=True
     )
     profile_db.commit.assert_awaited_once()
 
 
-@pytest.mark.asyncio
-async def test_HC_PIN_012_reprocess_prunes_recreated_targets_before_extraction(
+def test_HC_PIN_012_reprocess_prunes_recreated_targets_before_extraction(
     monkeypatch,
 ):
     profile_id = str(uuid.uuid4())
@@ -518,18 +592,11 @@ async def test_HC_PIN_012_reprocess_prunes_recreated_targets_before_extraction(
     )
     monkeypatch.setattr(documents_api, "log_document_event", AsyncMock())
 
-    await documents_api.reprocess_document(
-        document.id,
-        Session(
-            profile_id=profile_id,
-            profile_name="Test Profile",
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-        ),
-        False,
-        profile_db,
-        AsyncMock(),
-    )
+    with _documents_client(profile_db, profile_id) as client:
+        response = client.post(f"/documents/{document.id}/reprocess")
 
+    assert response.status_code == 200, response.text
+    assert response.json()["document"]["id"] == document.id
     assert call_order == ["cleanup", "pipeline"]
     profile_db.commit.assert_awaited_once()
 
@@ -580,12 +647,13 @@ def _entity_row(
     )
 
 
-def _real_db_session(profile_id: str) -> Session:
-    return Session(
-        profile_id=profile_id,
-        profile_name="Test Profile",
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-    )
+def _delete_over_http(profile_db, profile_id: str, document_id: str):
+    """DELETE /documents/{id} over HTTP, then drop the session's cached rows so the
+    selects that follow read what the route committed, not identity-mapped objects."""
+    with _documents_client(profile_db, profile_id) as client:
+        response = client.delete(f"/documents/{document_id}")
+    profile_db.expire_all()
+    return response
 
 
 @pytest.mark.asyncio
@@ -608,22 +676,23 @@ async def test_HC_ENT_030_delete_document_removes_entities_and_categories(
     ))
     await entity_profile_db.commit()
     monkeypatch.setattr(documents_api, "log_document_event", AsyncMock())
+    doc_id = document.id  # plain string: the row is gone after the delete
 
-    await documents_api.delete_document(
-        document.id,
-        _real_db_session(profile_id),
-        entity_profile_db,
-        AsyncMock(),
-    )
+    response = _delete_over_http(entity_profile_db, profile_id, doc_id)
+    assert response.status_code == 204, response.text
 
     remaining_entities = await entity_profile_db.execute(
-        select(DocumentEntity).where(DocumentEntity.doc_id == document.id)
+        select(DocumentEntity).where(DocumentEntity.doc_id == doc_id)
     )
     assert remaining_entities.scalars().all() == []
     remaining_categories = await entity_profile_db.execute(
-        select(DocumentCategory).where(DocumentCategory.doc_id == document.id)
+        select(DocumentCategory).where(DocumentCategory.doc_id == doc_id)
     )
     assert remaining_categories.scalars().all() == []
+    remaining_documents = await entity_profile_db.execute(
+        select(Document).where(Document.id == doc_id)
+    )
+    assert remaining_documents.scalars().all() == []
 
 
 def _care_task(
@@ -663,12 +732,8 @@ async def test_HC_CAREQ_001_delete_document_clears_care_task_quote_and_provenanc
     await entity_profile_db.commit()
     monkeypatch.setattr(documents_api, "log_document_event", AsyncMock())
 
-    await documents_api.delete_document(
-        document.id,
-        _real_db_session(profile_id),
-        entity_profile_db,
-        AsyncMock(),
-    )
+    response = _delete_over_http(entity_profile_db, profile_id, document.id)
+    assert response.status_code == 204, response.text
 
     result = await entity_profile_db.execute(select(CarePlanTask))
     tasks = result.scalars().all()
@@ -696,12 +761,8 @@ async def test_HC_CAREQ_002_delete_document_preserves_the_rest_of_the_task(
     await entity_profile_db.commit()
     monkeypatch.setattr(documents_api, "log_document_event", AsyncMock())
 
-    await documents_api.delete_document(
-        document.id,
-        _real_db_session(profile_id),
-        entity_profile_db,
-        AsyncMock(),
-    )
+    response = _delete_over_http(entity_profile_db, profile_id, document.id)
+    assert response.status_code == 204, response.text
 
     result = await entity_profile_db.execute(select(CarePlanTask))
     task = result.scalars().one()
@@ -726,20 +787,17 @@ async def test_HC_CAREQ_003_delete_document_leaves_other_documents_tasks_alone(
     entity_profile_db.add(_care_task(survivor.id, quote="Book eye exam"))
     await entity_profile_db.commit()
     monkeypatch.setattr(documents_api, "log_document_event", AsyncMock())
+    survivor_id = survivor.id  # plain string: read before the session is expired
 
-    await documents_api.delete_document(
-        doomed.id,
-        _real_db_session(profile_id),
-        entity_profile_db,
-        AsyncMock(),
-    )
+    response = _delete_over_http(entity_profile_db, profile_id, doomed.id)
+    assert response.status_code == 204, response.text
 
     result = await entity_profile_db.execute(
-        select(CarePlanTask).where(CarePlanTask.source_document_id == survivor.id)
+        select(CarePlanTask).where(CarePlanTask.source_document_id == survivor_id)
     )
     kept = result.scalars().one()
     assert kept.source_quote == "Book eye exam"
-    assert kept.source_document_id == survivor.id
+    assert kept.source_document_id == survivor_id
 
 
 class _CommitTrackingMasterDb(_FakeMasterDb):
@@ -761,8 +819,8 @@ class _CommitTrackingMasterDb(_FakeMasterDb):
 async def test_HC_DUP_007_duplicate_import_audit_row_keeps_match_type_over_http(
     monkeypatch, tmp_path
 ):
-    """C-DUPAUD. HC-DUP-006 calls `import_document` as a plain function and
-    cannot see `Depends(...)` or the real audit scrub on the way to the row.
+    """C-DUPAUD. HC-DUP-006 uses a master DB double that does not record commits,
+    so it cannot see the real audit scrub on the way to the committed row.
     Drive the duplicate import over HTTP and read the committed AuditLog row:
     the match_type string must survive `_scrub_details`."""
     import json
@@ -834,11 +892,9 @@ async def test_HC_DUP_007_duplicate_import_audit_row_keeps_match_type_over_http(
 async def test_HC_CAREQ_004_delete_document_over_http_clears_care_task_quote(
     entity_profile_db, monkeypatch, tmp_path
 ):
-    """P1-CAREQ-HTTP. HC-CAREQ-001..003 above call `delete_document` directly
-    as a plain function with `log_document_event` monkeypatched out — that
-    cannot see a broken `Depends(...)` and never exercises the real audit
-    write (CLAUDE.md: "a test that calls a route function directly cannot
-    see a broken Depends(...)"). Drive the same DELETE over HTTP through
+    """P1-CAREQ-HTTP. HC-CAREQ-001..003 above go over HTTP too (AGU-W1-VISIT-DOCS)
+    but with `log_document_event` monkeypatched out, so they never exercise the
+    real audit write. Drive the same DELETE over HTTP through
     `route_client` with a real in-memory profile DB and a recording master
     DB, so the FastAPI dependency graph and the CARE-QUOTE-001 audit path
     both run for real."""
@@ -949,16 +1005,14 @@ async def test_HC_ENT_031_reprocess_reapplies_rejections_by_quote(
     monkeypatch.setattr(documents_api, "_classify_and_extract_entities", classify)
     monkeypatch.setattr(documents_api, "log_document_event", AsyncMock())
 
-    await documents_api.reprocess_document(
-        document.id,
-        _real_db_session(profile_id),
-        False,
-        entity_profile_db,
-        AsyncMock(),
-    )
+    doc_id = document.id
+    with _documents_client(entity_profile_db, profile_id) as client:
+        response = client.post(f"/documents/{doc_id}/reprocess")
+    assert response.status_code == 200, response.text
+    entity_profile_db.expire_all()
 
     rows = (await entity_profile_db.execute(
-        select(DocumentEntity).where(DocumentEntity.doc_id == document.id)
+        select(DocumentEntity).where(DocumentEntity.doc_id == doc_id)
     )).scalars().all()
     by_quote = {row.quote: row.verified_by_user for row in rows}
     assert by_quote == {"Stop aspirin": False, "Repeat CBC": None}

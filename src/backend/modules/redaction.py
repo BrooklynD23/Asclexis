@@ -58,6 +58,22 @@ class RedactionResult:
 # Built-in rule definitions (consistent with extract.py regex style)
 # ---------------------------------------------------------------------------
 
+# REDACT-NAME-GAPS: pieces shared by the NG rules below. A word is a letter
+# run with optional combining marks, an optional O'/D' prefix and one hyphen
+# part, as in single_name_after_label; _NG_CAP_WORD must start with a capital.
+_NG_STOP = (
+    r"(?!(?i:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms)"
+    r"(?![\w\u0300-\u036f-]))"
+)
+_NG_CAP_WORD = (
+    r"(?:[^\W\d_]['\u2019])?[^\W\d_a-z\u00df-\u00f6\u00f8-\u00ff](?:[^\W\d_]|[\u0300-\u036f])+"
+    r"(?:-(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?"
+)
+_NG_ANY_WORD = (
+    r"(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+"
+    r"(?:-(?:[^\W\d_]['\u2019])?[^\W\d_](?:[^\W\d_]|[\u0300-\u036f])+)?"
+)
+
 _RULES: tuple[RedactionRule, ...] = (
     RedactionRule(
         name="ssn",
@@ -232,6 +248,22 @@ _RULES: tuple[RedactionRule, ...] = (
         replacement="[NAME-REDACTED]",
         policy_levels=frozenset({"strict", "standard"}),
     ),
+    # REDACT-NAME-GAPS NG-2: a snake_case person-name label (patient_name,
+    # first_name, last_name, full_name, given_name, family_name, middle_name,
+    # legal_name, preferred_name), optionally quoted as in JSON, then ":", "="
+    # or a spaced dash, then up to four words in any case. The label is
+    # unambiguous, so a lowercase value is taken too. "patient_name:_doe" stays
+    # with underscore_labelled_id (the value may not start with "_").
+    RedactionRule(
+        name="name_snake_label",
+        pattern=re.compile(
+            r"(?i:(?<![^\W_])(?:patient|first|last|full|given|family|middle|legal|preferred)_name)"
+            r"[\"']?(?:[^\S\n]*[:=]|[^\S\n]+[-\u2013\u2014])[^\S\n]*[\"']?" + _NG_STOP + _NG_ANY_WORD
+            + r"(?:[^\S\n]+" + _NG_STOP + _NG_ANY_WORD + r"){0,3}"
+        ),
+        replacement="[NAME-REDACTED]",
+        policy_levels=frozenset({"strict", "standard"}),
+    ),
     RedactionRule(
         name="numeric_date",
         pattern=re.compile(r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b"),
@@ -281,6 +313,21 @@ _RULES: tuple[RedactionRule, ...] = (
         pattern=re.compile(r"(?<=_)\d{1,2}[/-]\d{1,2}[/-]\d{2,4}(?!\d)"),
         replacement="[DATE-REDACTED]",
         policy_levels=frozenset({"strict"}),
+    ),
+    # REDACT-NAME-GAPS NG-3: a label word that is the last word of a name
+    # ("Patient: Jane Date", "Dr. Anil Date"). Earlier name rules stop before a
+    # label word so they do not eat the next field; when that word ends the
+    # field (comma, semicolon, full stop, line end or text end) no field
+    # follows, so it is the surname. A label word followed by a value is left
+    # to name_guard_tail below.
+    RedactionRule(
+        name="name_label_word_surname",
+        pattern=re.compile(
+            r"\[(?:NAME|ID)-REDACTED\][^\S\n]+(?i:mrn|medical|patient|name|id|dob|date|ssn|address|phone|dr|mr|mrs|ms)"
+            r"(?![\w\u0300-\u036f-])(?=[^\S\n]*(?:[,;]|\.(?!\w)|\n|\Z))"
+        ),
+        replacement="[NAME-REDACTED]",
+        policy_levels=frozenset({"strict", "standard"}),
     ),
     # Last on purpose: (?!\[) then defers to every other rule that hid the value.
     RedactionRule(

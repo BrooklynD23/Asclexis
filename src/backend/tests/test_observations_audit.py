@@ -10,10 +10,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import api.observations as observations_api
-from api.observations import get_analyte_trend
 from api.observations import router as observations_router
 from core.auth import Session, get_profile_db_session, require_auth
 from core.database import get_db
+from tests.support.routes import route_client
 
 
 class _Scalars:
@@ -71,8 +71,7 @@ def _observation(*, analyte: str, value: float, unit: str, collected_at: datetim
     )
 
 
-@pytest.mark.asyncio
-async def test_HC_OBS_AUDIT_001_trend_view_fails_closed(monkeypatch):
+def test_HC_OBS_AUDIT_001_trend_view_fails_closed(monkeypatch):
     profile_id = str(uuid.uuid4())
     rows = [
         _observation(
@@ -92,15 +91,32 @@ async def test_HC_OBS_AUDIT_001_trend_view_fails_closed(monkeypatch):
         AsyncMock(return_value=object()),
     )
 
-    with pytest.raises(RuntimeError, match="audit commit failed"):
-        await get_analyte_trend(
-            analyte="glucose",
-            session=_session(profile_id),
-            profile_db=profile_db,
-            master_db=master_db,
-        )
+    async def _override_profile_db():
+        return profile_db
 
+    # The audit failure propagates out of the app (the view is not served).
+    with route_client(
+        observations_router, "/observations", profile_id=profile_id, master_db=master_db
+    ) as client:
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        with pytest.raises(RuntimeError, match="audit commit failed"):
+            client.get("/observations/trends/glucose")
     master_db.commit.assert_awaited_once()
+
+    # As a real server answers it: a 500 whose body carries none of the trend data.
+    with route_client(
+        observations_router,
+        "/observations",
+        profile_id=profile_id,
+        master_db=master_db,
+        raise_server_exceptions=False,
+    ) as client:
+        client.app.dependency_overrides[get_profile_db_session] = _override_profile_db
+        response = client.get("/observations/trends/glucose")
+    assert response.status_code == 500
+    assert "glucose" not in response.text
+    assert "94" not in response.text
+    assert master_db.commit.await_count == 2
 
 
 def test_HC_OBS_AUDIT_002_list_writes_view_row(monkeypatch):
