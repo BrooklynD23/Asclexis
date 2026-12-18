@@ -3,8 +3,9 @@ Model selector module for tiered LLM inference.
 
 Phase 0.3: Tiered Hardware Model System
 
-Manages model loading, selection, and async-safe inference using
-asyncio.to_thread() for synchronous llama-cpp operations.
+Manages tier selection, model downloads, and async-safe inference using
+asyncio.to_thread(). Local model loading was removed (owner TID251-PREREQ-Q);
+the LLM path moves to ModelRunner in B-5 (D7).
 """
 
 import asyncio
@@ -188,9 +189,12 @@ class ModelSelector:
     Handles:
     - Hardware detection and tier recommendation
     - User preference storage (UserModelSettings table)
-    - Model loading via llama-cpp
+    - Model downloads
     - Async-safe inference using asyncio.to_thread()
     - Fallback chain when model unavailable
+
+    It does not load models: get_model_for_inference returns the template
+    fallback until B-5 routes the path through ModelRunner (D7).
     """
 
     def __init__(self, models_path: Optional[str] = None):
@@ -203,12 +207,7 @@ class ModelSelector:
         self._models_path = Path(models_path or settings.models_path)
         self._models_path.mkdir(parents=True, exist_ok=True)
 
-        self._loaded_model: Optional[Any] = None  # Llama instance
-        self._current_tier: Optional[str] = None
         self._hardware_profile: Optional[HardwareProfile] = None
-
-        # Lock for thread-safe model loading
-        self._load_lock = asyncio.Lock()
 
     @property
     def models_path(self) -> Path:
@@ -434,105 +433,25 @@ class ModelSelector:
         except ValueError:
             return ["low", "template"]
 
-    def load_model(self, tier: str) -> Optional[Any]:
-        """
-        Load model synchronously (called via to_thread).
-
-        Args:
-            tier: Tier to load
-
-        Returns:
-            Llama model instance or None if unavailable.
-        """
-        if tier == "template":
-            return None
-
-        model_path = self.get_model_path(tier)
-        if not model_path:
-            logger.warning(f"Model not found for tier {tier}")
-            return None
-
-        try:
-            from llama_cpp import Llama
-
-            config = TIER_MODEL_CONFIG[tier]
-            context_size = config.get("context_size", 2048)
-            n_gpu_layers = config.get("n_gpu_layers", 0)
-
-            logger.info(f"Loading model from {model_path.name}")
-            model = Llama(
-                model_path=str(model_path),
-                n_ctx=context_size,
-                n_gpu_layers=n_gpu_layers,
-                verbose=False,
-            )
-
-            logger.info(f"Model loaded successfully for tier {tier}")
-            return model
-
-        except ImportError:
-            logger.error("llama-cpp-python not installed")
-            return None
-        except Exception as e:
-            logger.error(f"Failed to load model for tier {tier}: {type(e).__name__}")
-            return None
-
-    async def load_model_async(self, tier: str) -> Optional[Any]:
-        """
-        Async wrapper for model loading using asyncio.to_thread().
-
-        Args:
-            tier: Tier to load
-
-        Returns:
-            Llama model instance or None.
-        """
-        async with self._load_lock:
-            # Check if already loaded
-            if self._current_tier == tier and self._loaded_model is not None:
-                return self._loaded_model
-
-            # Unload previous model
-            if self._loaded_model is not None:
-                del self._loaded_model
-                self._loaded_model = None
-
-            # Load new model in thread pool
-            self._loaded_model = await asyncio.to_thread(self.load_model, tier)
-            self._current_tier = tier if self._loaded_model else None
-
-            return self._loaded_model
-
     async def get_model_for_inference(
         self,
         profile_id: str,
         db: AsyncSession,
     ) -> tuple[Optional[Any], str]:
         """
-        Get the appropriate model for inference with fallback.
+        Return the model for inference. Always ``(None, "template")`` for now.
 
-        Tries the active tier, then falls back through the chain
-        until a model is found or template mode is reached.
+        Local model loading was removed (owner TID251-PREREQ-Q). B-5 routes
+        this path through ModelRunner (D7). Callers fall back to the template
+        interpretation.
 
         Args:
-            profile_id: User profile ID
-            db: Database session
+            profile_id: User profile ID (unused until B-5)
+            db: Database session (unused until B-5)
 
         Returns:
-            Tuple of (model or None, active_tier)
+            Tuple of (None, "template").
         """
-        active_tier = await self.get_active_tier(profile_id, db)
-        fallback_chain = self.get_fallback_chain(active_tier)
-
-        for tier in fallback_chain:
-            if tier == "template":
-                return None, "template"
-
-            if self.is_model_available(tier):
-                model = await self.load_model_async(tier)
-                if model is not None:
-                    return model, tier
-
         return None, "template"
 
     async def run_inference(
