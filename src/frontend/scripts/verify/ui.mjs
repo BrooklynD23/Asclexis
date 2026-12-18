@@ -19,8 +19,8 @@
 // Exit code: the specs' exit code when the bundle is written (failed specs included). 2 = refused or bad usage.
 // 3 = no bundle was written (writeBundle refused, or Playwright produced no results). Never 0 without a bundle.
 
-import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +35,7 @@ import {
   parseArgs,
   sanitizeName,
 } from './flow.mjs';
-import { phiGate } from './phi-gate.mjs';
+import { preflight, withScratch } from './runner.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FRONTEND = resolve(HERE, '../..');
@@ -197,45 +197,21 @@ export async function runUi({
   const outDir = parsed.out ?? join(tmpdir(), `evf-bundle-${row}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   if (existsSync(outDir)) return refuse(`${outDir} already exists; write the bundle to a new folder.`);
 
-  // (a) the patient-data gate, on this repository
-  const gate = phiGate(gateRoot());
-  if (!gate.pass) {
-    return refuse(
-      `refused, the patient-data gate did not pass (${[...gate.hits, gate.error].filter(Boolean).join(', ')}). ` +
-        'Evidence may come from synthetic profiles only; run from a fresh source-only worktree.'
-    );
-  }
-  // (b) inherited variables that could aim the run at real data or at someone else's servers (lists: flow.mjs)
-  const inherited = [];
-  for (const key of Object.keys(env)) {
-    if (env[key] === undefined) continue;
-    const upper = key.toUpperCase();
-    const prefix = REFUSED_ENV_PREFIXES.find((p) => upper.startsWith(p));
-    // printed as spelled, so the user can `unset` it; its own reason, never another variable's
-    if (REFUSED_ENV.includes(upper)) inherited.push([key, REFUSED_ENV_WHY[upper]]);
-    else if (prefix) inherited.push([key, REFUSED_ENV_WHY[prefix]]);
-  }
-  if (inherited.length) {
-    return refuse(
-      `refused, set in the environment:\n${inherited.map(([name, why]) => `  ${name}: ${why}`).join('\n')}\nUnset them and run again.`
-    );
-  }
-  // (c) a server already listening would be reused by playwright.config.ts (reuseExistingServer)
-  for (const port of ports) {
-    if (await isPortInUse(port)) {
-      return refuse(
-        `refused, port ${port} is in use or could not be checked. Playwright would reuse a server there, which could hold real data. Stop it and run again.`
-      );
-    }
-  }
-  const git = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' });
-  const sha = (git.stdout ?? '').trim();
-  if (git.status !== 0 || !/^[0-9a-f]{7,40}$/.test(sha)) return refuse('refused, could not read the git commit (git rev-parse HEAD).');
+  // (a) the patient-data gate, (b) the refused environment, (c) ports, (d) the git commit: runner.mjs (lists: flow.mjs)
+  const check = await preflight({
+    gateRoot,
+    env,
+    ports,
+    isPortInUse,
+    refused: { names: REFUSED_ENV, prefixes: REFUSED_ENV_PREFIXES, why: REFUSED_ENV_WHY },
+  });
+  if (!check.ok) return refuse(check.text);
+  const { sha } = check;
 
   // Everything below writes only to temp folders, until writeBundle copies the checked bundle to outDir.
-  const scratch = mkdtempSync(join(tmpdir(), 'evf-data-')); // the backend data folder and the staged bundle files; always removed
-  const artifacts = mkdtempSync(join(tmpdir(), 'evf-artifacts-')); // failure screenshots and the json report; a CI artifact, kept
-  try {
+  // (e) the scratch folder (backend data folder and staged bundle files) is always removed: runner.mjs
+  return withScratch(async (scratch) => {
+    const artifacts = mkdtempSync(join(tmpdir(), 'evf-artifacts-')); // failure screenshots and the json report; a CI artifact, kept
     mkdirSync(join(scratch, 'data', 'vaults'), { recursive: true }); // server mode does not create these
     mkdirSync(join(scratch, 'stage'));
     const resultsFile = join(artifacts, 'results.json');
@@ -326,7 +302,5 @@ export async function runUi({
     say(`artifacts: ${artifacts}`);
     say(`screenshots: ${SCREENSHOTS}${shotsBefore ? ` (also holds ${shotsBefore} item${shotsBefore === 1 ? '' : 's'} from before this run)` : ''}`);
     return run.status;
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
+  });
 }
