@@ -1177,6 +1177,10 @@ describe('verify:ui result names', () => {
       'a 30 ms: Jane Doe check',
       'a 30 ms. Jane Doe check',
       'a 30 ms: jane doe check',
+      'a 30 ms with Jane Doe',
+      'a 30 ms block Jane Doe check',
+      'a 30 ms route Smith',
+      'a 30 ms with Mary',
     ]) {
       const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: report(title) }));
       expect(code, title).toBe(3);
