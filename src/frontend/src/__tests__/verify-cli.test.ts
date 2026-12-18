@@ -990,7 +990,7 @@ describe('verify:ui bundle', () => {
     expect(summary.git_sha).toMatch(/^[0-9a-f]{40}$/);
     expect(summary.results).toEqual([
       { name: 'ui-gates.spec.ts: HC-UIG-001 noHorizontalScroll fails a 600 px block', status: 'pass', duration_ms: 801 },
-      { name: 'ui-gates-sampler.spec.ts: HC-UIG-007 (a) a 30 ms block is not a sampling gap', status: 'pass', duration_ms: 801 },
+      { name: 'ui-gates-sampler.spec.ts: HC-UIG-007 (a) a 30ms block is not a sampling gap', status: 'pass', duration_ms: 801 }, // "30 ms" is written "30ms", see HC-EVU-020
       { name: 'accessibility.spec.ts: E2E-A11Y /inbox has no serious axe violations', status: 'fail', duration_ms: 90 },
       { name: 'tailwind4-styles.spec.ts: TW4-001 the inbox keeps its styles', status: 'skipped', duration_ms: 0 },
     ]);
@@ -1110,6 +1110,56 @@ describe('verify:ui bundle', () => {
     expect(summary.results).toHaveLength(89);
     expect(summary.counts).toEqual({ passed: 89, failed: 0, skipped: 0, total: 89 });
     expect(summary.results.every((r: { name: string }) => r.name.length === 120)).toBe(true);
+  });
+});
+
+describe('verify:ui result names', () => {
+  it('HC-EVU-020: "<N> ms <word>" is written "<N>ms", because the writer reads "ms <word>" as Ms <Name> and refuses the whole bundle', async () => {
+    // Seen in the first real run: 18 of the 89 titles hold e.g. "a 30 ms block"; the evidence guard (name_context) refused the bundle, exit 3.
+    // The guard is not loosened; the unit is glued to its number. Nothing else in a name changes and no result is dropped.
+    const titles = [
+      'HC-UIG-007 (a) a 30 ms block inside one sampler read is not a sampling gap',
+      'HC-UIG-005 maxEventDuration reports a 120 ms busy click as 100 ms and ignores earlier events',
+      'HC-UIG-010 (d) work that blocks the main thread after the trigger still fails the 70 ms gap bound',
+      'HC-UIG-006 (h2) the route container re-fades inside the 240 ms window after it',
+      'HC-UIG-009 an overlay open at 70 ms with its own text keeps 40 ms elsewhere and the list items stay',
+    ];
+    const rep = {
+      suites: [
+        {
+          title: 'ui-gates.spec.ts',
+          file: 'ui-gates.spec.ts',
+          specs: titles.map((title) => ({ title, file: 'ui-gates.spec.ts', tests: [{ status: 'expected', results: [{ status: 'passed', duration: 5 }] }] })),
+        },
+      ],
+    };
+    const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: rep }));
+    expect(err).not.toMatch(/refused/);
+    expect(code).toBe(0);
+    const names = JSON.parse(read(join(freshOut(), 'summary.json'))).results.map((r: { name: string }) => r.name);
+    expect(names).toEqual([
+      'ui-gates.spec.ts: HC-UIG-007 (a) a 30ms block inside one sampler read is not a sampling gap',
+      'ui-gates.spec.ts: HC-UIG-005 maxEventDuration reports a 120ms busy click as 100ms and ignores earlier events',
+      'ui-gates.spec.ts: HC-UIG-010 (d) work that blocks the main thread after the trigger still fails the 70ms gap bound',
+      'ui-gates.spec.ts: HC-UIG-006 (h2) the route container re-fades inside the 240ms window after it',
+      'ui-gates.spec.ts: HC-UIG-009 an overlay open at 70ms with its own text keeps 40ms elsewhere and the list items stay',
+    ]);
+  });
+
+  it('HC-EVU-021: a title the guard still reads as a name is refused with exit 3 and no bundle (the guard is never bypassed)', async () => {
+    const rep = {
+      suites: [
+        {
+          title: 'a.spec.ts',
+          file: 'a.spec.ts',
+          specs: [{ title: 'shows the Patient Name Jane Doe', file: 'a.spec.ts', tests: [{ status: 'expected', results: [{ status: 'passed', duration: 5 }] }] }],
+        },
+      ],
+    };
+    const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: rep }));
+    expect(code).toBe(3);
+    expect(err).toMatch(/evidence guard refused/);
+    expect(existsSync(freshOut())).toBe(false);
   });
 });
 
