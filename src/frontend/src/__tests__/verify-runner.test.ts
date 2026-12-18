@@ -9,27 +9,24 @@
 
 import { describe, it, expect, afterAll, beforeEach, afterEach } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-interface Refused {
-  names: string[];
-  prefixes: string[];
-  why: Record<string, string>;
-}
 interface PreflightOpts {
-  gateRoot: () => string;
   env: Record<string, string | undefined>;
-  ports: number[];
-  isPortInUse: (port: number) => Promise<boolean> | boolean;
-  refused: Refused;
+  ports?: number[];
   readGitSha?: () => { status: number | null; stdout?: string };
-  phiGate?: (root: string) => { pass: boolean; hits: string[]; error?: string | null };
 }
 type Preflight = { ok: true; sha: string } | { ok: false; text: string };
 interface RunnerModule {
   preflight: (opts: PreflightOpts) => Promise<Preflight>;
   withScratch: <T>(fn: (scratch: string) => Promise<T> | T) => Promise<T>;
+  REFUSED_ENV: string[];
+  REFUSED_ENV_PREFIXES: string[];
+  REFUSED_ENV_WHY: Record<string, string>;
+  DEFAULT_PORTS: number[];
+  isPortInUse: (port: number) => Promise<boolean>;
 }
 interface PlaywrightCall {
   args: string[];
@@ -47,7 +44,8 @@ interface RunOpts {
 }
 interface FlowModule {
   runFlow: (opts: RunOpts) => Promise<number>;
-  isPortInUse: PreflightOpts['isPortInUse'];
+  isPortInUse: (port: number) => Promise<boolean>;
+  DEFAULT_PORTS: number[];
   REFUSED_ENV: string[];
   REFUSED_ENV_PREFIXES: string[];
   REFUSED_ENV_WHY: Record<string, string>;
@@ -71,6 +69,8 @@ afterAll(() => {
 const SCRIPTS = resolve(__dirname, '../../scripts/verify');
 const loadRunner = async (): Promise<RunnerModule> => (await import(/* @vite-ignore */ join(SCRIPTS, 'runner.mjs'))) as RunnerModule;
 const loadFlow = async (): Promise<FlowModule> => (await import(/* @vite-ignore */ join(SCRIPTS, 'flow.mjs'))) as FlowModule;
+const loadPhiGate = async () =>
+  ((await import(/* @vite-ignore */ join(SCRIPTS, 'phi-gate.mjs'))) as { phiGate: (root: string) => { pass: boolean; hits: string[]; error?: string | null } }).phiGate;
 const loadUi = async (): Promise<UiModule> => (await import(/* @vite-ignore */ join(SCRIPTS, 'ui.mjs'))) as UiModule;
 
 // Texts copied from main (flow.mjs and ui.mjs before this change). Do not edit them to match the code.
@@ -87,27 +87,15 @@ const WHY_UVICORN =
   'uvicorn reads every UVICORN_* variable as a command line option, and UVICORN_ENV_FILE loads a settings file from outside the repository that would get round the other refusals';
 
 const SHA = 'abc1234def5678abc1234def5678abc1234def56';
-const passGate = () => ({ pass: true, hits: [] as string[] });
 
-// Every check passes unless a test overrides it. calls records which fakes ran, in order.
+// Every check passes unless a test overrides it. calls records which fakes ran. The patient-data gate, the refusal lists
+// and the port probe are the real ones (preflight takes no argument for them); the gate is aimed at the clean tree of
+// the beforeEach below through HC_EVB_TEST_GATE_ROOT, the same hook the other verify tests use.
 function fakes(over: Partial<PreflightOpts> = {}) {
   const calls: string[] = [];
   const opts: PreflightOpts = {
-    gateRoot: () => {
-      calls.push('gateRoot');
-      return '/gate/root';
-    },
-    phiGate: (root) => {
-      calls.push(`gate:${root}`);
-      return passGate();
-    },
     env: { PATH: '/bin' },
-    ports: [8000, 3000],
-    isPortInUse: (port) => {
-      calls.push(`port:${port}`);
-      return false;
-    },
-    refused: { names: ['SQL_ECHO', 'AUDIT_LOG_ENABLED'], prefixes: ['UVICORN_'], why: { SQL_ECHO: 'why sql', AUDIT_LOG_ENABLED: 'why audit', UVICORN_: 'why uvicorn' } },
+    ports: [],
     readGitSha: () => {
       calls.push('git');
       return { status: 0, stdout: `${SHA}\n` };
@@ -117,30 +105,58 @@ function fakes(over: Partial<PreflightOpts> = {}) {
   return { opts, calls };
 }
 
+// A listening server on a free local port, and a port nobody listens on.
+async function listen() {
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  return { port: (server.address() as { port: number }).port, close: () => new Promise((done) => server.close(done)) };
+}
+async function freePort() {
+  const one = await listen();
+  await one.close();
+  return one.port;
+}
+const plant = (name = 'zz-planted.db') => writeFileSync(join(clean, name), 'x');
+
 describe('preflight (a) the patient-data gate', () => {
-  it('HC-EVR-001: a failing gate refuses with its hits and error, and the gate is run on gateRoot()', async () => {
+  it('HC-EVR-001: a failing gate refuses with its hits (sorted), and nothing after it runs', async () => {
     const { preflight } = await loadRunner();
-    const roots: string[] = [];
-    const { opts, calls } = fakes({ phiGate: (root) => (roots.push(root), { pass: false, hits: ['a.db', 'b.pdf'], error: 'walk failed' }) });
-    const result = await preflight(opts);
-    expect(result).toEqual({ ok: false, text: `refused, the patient-data gate did not pass (a.db, b.pdf, walk failed). ${GATE_TAIL}` });
-    expect(roots).toEqual(['/gate/root']);
-    expect(calls).toEqual(['gateRoot']); // nothing after the gate ran
+    plant('zz-planted.db');
+    plant('a-planted.db');
+    const busy = await listen();
+    try {
+      const { opts, calls } = fakes({ ports: [busy.port], env: { SQL_ECHO: '1' } });
+      expect(await preflight(opts)).toEqual({ ok: false, text: `refused, the patient-data gate did not pass (a-planted.db, zz-planted.db). ${GATE_TAIL}` });
+      expect(calls).toEqual([]); // git was not read
+    } finally {
+      await busy.close();
+    }
   });
 
-  it('HC-EVR-002: a failing gate with no hits prints only its error, and one with only hits prints only the hits', async () => {
+  it('HC-EVR-002: the gate root cannot be moved by a test hook outside a vitest worker: the real repository is gated instead', async () => {
     const { preflight } = await loadRunner();
-    const onlyError = await preflight(fakes({ phiGate: () => ({ pass: false, hits: [], error: 'no such folder' }) }).opts);
-    expect(onlyError).toEqual({ ok: false, text: `refused, the patient-data gate did not pass (no such folder). ${GATE_TAIL}` });
-    const onlyHits = await preflight(fakes({ phiGate: () => ({ pass: false, hits: ['x.db'] }) }).opts);
-    expect(onlyHits).toEqual({ ok: false, text: `refused, the patient-data gate did not pass (x.db). ${GATE_TAIL}` });
+    const phiGate = await loadPhiGate();
+    plant('zz-planted.db');
+    const real = phiGate(resolve(SCRIPTS, '../../../..'));
+    const worker = process.env.VITEST_WORKER_ID;
+    expect(worker, 'vitest sets a worker id in every test worker').toBeDefined();
+    delete process.env.VITEST_WORKER_ID;
+    let result;
+    try {
+      result = await preflight(fakes().opts);
+    } finally {
+      process.env.VITEST_WORKER_ID = worker;
+    }
+    if (real.pass) expect(result).toEqual({ ok: true, sha: SHA });
+    else expect(result).toEqual({ ok: false, text: expect.stringContaining(real.hits[0]) });
+    expect(JSON.stringify(result)).not.toContain('zz-planted.db'); // the planted tree was never looked at
   });
 
   it('HC-EVR-003: a passing gate lets the run go on and returns the git sha', async () => {
     const { preflight } = await loadRunner();
     const { opts, calls } = fakes();
     expect(await preflight(opts)).toEqual({ ok: true, sha: SHA });
-    expect(calls).toEqual(['gateRoot', 'gate:/gate/root', 'port:8000', 'port:3000', 'git']);
+    expect(calls).toEqual(['git']);
   });
 });
 
@@ -149,7 +165,7 @@ describe('preflight (b) the refused environment', () => {
     const { preflight } = await loadRunner();
     for (const spelled of ['SQL_ECHO', 'sql_echo', 'Sql_Echo']) {
       const result = await preflight(fakes({ env: { PATH: '/bin', [spelled]: 'true' } }).opts);
-      expect(result, spelled).toEqual({ ok: false, text: envText([`  ${spelled}: why sql`]) });
+      expect(result, spelled).toEqual({ ok: false, text: envText([`  ${spelled}: ${WHY_SQL_ECHO}`]) });
     }
   });
 
@@ -157,7 +173,7 @@ describe('preflight (b) the refused environment', () => {
     const { preflight } = await loadRunner();
     for (const spelled of ['UVICORN_ENV_FILE', 'uvicorn_port', 'Uvicorn_X']) {
       const result = await preflight(fakes({ env: { [spelled]: '1' } }).opts);
-      expect(result, spelled).toEqual({ ok: false, text: envText([`  ${spelled}: why uvicorn`]) });
+      expect(result, spelled).toEqual({ ok: false, text: envText([`  ${spelled}: ${WHY_UVICORN}`]) });
     }
     const near = await preflight(fakes({ env: { UVICORN: '1', MY_UVICORN_X: '1', SQL_ECHOES: '1', XSQL_ECHO: '1' } }).opts);
     expect(near).toEqual({ ok: true, sha: SHA });
@@ -168,40 +184,36 @@ describe('preflight (b) the refused environment', () => {
     const result = await preflight(fakes({ env: { AUDIT_LOG_ENABLED: 'false', PATH: '/bin', SQL_ECHO: '1', UVICORN_ENV_FILE: '/x' } }).opts);
     expect(result).toEqual({
       ok: false,
-      text: envText(['  AUDIT_LOG_ENABLED: why audit', '  SQL_ECHO: why sql', '  UVICORN_ENV_FILE: why uvicorn']),
+      text: envText([`  AUDIT_LOG_ENABLED: ${WHY_PROTECTION}`, `  SQL_ECHO: ${WHY_SQL_ECHO}`, `  UVICORN_ENV_FILE: ${WHY_UVICORN}`]),
     });
   });
 
   it('HC-EVR-007: a refused name that is set to undefined is ignored, a refused name set to an empty string is not', async () => {
     const { preflight } = await loadRunner();
     expect(await preflight(fakes({ env: { SQL_ECHO: undefined } }).opts)).toEqual({ ok: true, sha: SHA });
-    expect(await preflight(fakes({ env: { SQL_ECHO: '' } }).opts)).toEqual({ ok: false, text: envText(['  SQL_ECHO: why sql']) });
+    expect(await preflight(fakes({ env: { SQL_ECHO: '' } }).opts)).toEqual({ ok: false, text: envText([`  SQL_ECHO: ${WHY_SQL_ECHO}`]) });
   });
 
-  it('HC-EVR-008: every real refused name and prefix from flow.mjs refuses with its own reason, in upper, lower and mixed case', async () => {
-    const { preflight } = await loadRunner();
-    const flow = await loadFlow();
-    expect(flow.REFUSED_ENV.length).toBeGreaterThan(20);
-    const refused: Refused = { names: flow.REFUSED_ENV, prefixes: flow.REFUSED_ENV_PREFIXES, why: flow.REFUSED_ENV_WHY };
+  it('HC-EVR-008: every refused name and prefix refuses with its own reason, in upper, lower and mixed case', async () => {
+    const { preflight, REFUSED_ENV, REFUSED_ENV_PREFIXES, REFUSED_ENV_WHY } = await loadRunner();
+    expect(REFUSED_ENV.length).toBeGreaterThan(20);
     const cases: Array<[string, string]> = [
-      ...flow.REFUSED_ENV.map((name): [string, string] => [name, name]),
-      ...flow.REFUSED_ENV_PREFIXES.map((prefix): [string, string] => [`${prefix}SOMETHING`, prefix]),
+      ...REFUSED_ENV.map((name): [string, string] => [name, name]),
+      ...REFUSED_ENV_PREFIXES.map((prefix): [string, string] => [`${prefix}SOMETHING`, prefix]),
     ];
     for (const [name, reasonKey] of cases) {
+      expect(REFUSED_ENV_WHY[reasonKey], `${reasonKey} has a reason`).toMatch(/\S{4,}/);
       const mixed = [...name].map((c, i) => (i % 2 ? c.toLowerCase() : c.toUpperCase())).join('');
       for (const spelled of [name, name.toLowerCase(), mixed]) {
-        const result = await preflight(fakes({ env: { [spelled]: 'x' }, refused }).opts);
-        expect(result, spelled).toEqual({ ok: false, text: envText([`  ${spelled}: ${flow.REFUSED_ENV_WHY[reasonKey]}`]) });
-        expect(flow.REFUSED_ENV_WHY[reasonKey], `${reasonKey} has a reason`).toBeTruthy();
+        const result = await preflight(fakes({ env: { [spelled]: 'x' } }).opts);
+        expect(result, spelled).toEqual({ ok: false, text: envText([`  ${spelled}: ${REFUSED_ENV_WHY[reasonKey]}`]) });
       }
     }
   });
 
-  it('HC-EVR-009: the reasons for three real refusals are the texts from main', async () => {
+  it('HC-EVR-009: the reasons for three refusals are the texts from main', async () => {
     const { preflight } = await loadRunner();
-    const flow = await loadFlow();
-    const refused: Refused = { names: flow.REFUSED_ENV, prefixes: flow.REFUSED_ENV_PREFIXES, why: flow.REFUSED_ENV_WHY };
-    const text = async (env: Record<string, string>) => ((await preflight(fakes({ env, refused }).opts)) as { text: string }).text;
+    const text = async (env: Record<string, string>) => ((await preflight(fakes({ env }).opts)) as { text: string }).text;
     expect(await text({ SQL_ECHO: '1' })).toBe(envText([`  SQL_ECHO: ${WHY_SQL_ECHO}`]));
     expect(await text({ AUDIT_LOG_ENABLED: 'false' })).toBe(envText([`  AUDIT_LOG_ENABLED: ${WHY_PROTECTION}`]));
     expect(await text({ UVICORN_ENV_FILE: '/x' })).toBe(envText([`  UVICORN_ENV_FILE: ${WHY_UVICORN}`]));
@@ -209,35 +221,50 @@ describe('preflight (b) the refused environment', () => {
 
   it('HC-EVR-010: a bad environment stops the run before any port is probed or git is read', async () => {
     const { preflight } = await loadRunner();
-    const { opts, calls } = fakes({ env: { SQL_ECHO: '1' } });
-    expect((await preflight(opts)).ok).toBe(false);
-    expect(calls).toEqual(['gateRoot', 'gate:/gate/root']);
+    const busy = await listen();
+    try {
+      const { opts, calls } = fakes({ env: { SQL_ECHO: '1' }, ports: [busy.port] });
+      const result = (await preflight(opts)) as { text: string };
+      expect(result.text).toContain('refused, set in the environment');
+      expect(result.text).not.toContain('is in use');
+      expect(calls).toEqual([]);
+    } finally {
+      await busy.close();
+    }
   });
 });
 
 describe('preflight (c) ports', () => {
-  it('HC-EVR-011: a busy port refuses with that port in the text, and the ports after it are not probed', async () => {
+  it('HC-EVR-011: a busy port refuses with that port in the text, and git is not read', async () => {
     const { preflight } = await loadRunner();
-    const probed: number[] = [];
-    const { opts, calls } = fakes({ isPortInUse: async (port) => (probed.push(port), port === 8000) });
-    expect(await preflight(opts)).toEqual({ ok: false, text: portText(8000) });
-    expect(probed).toEqual([8000]);
-    expect(calls).not.toContain('git');
+    const busy = await listen();
+    try {
+      const { opts, calls } = fakes({ ports: [busy.port] });
+      expect(await preflight(opts)).toEqual({ ok: false, text: portText(busy.port) });
+      expect(calls).toEqual([]);
+    } finally {
+      await busy.close();
+    }
   });
 
-  it('HC-EVR-012: the second port busy refuses with the second port, after the first was probed', async () => {
+  it('HC-EVR-012: the second port busy refuses with the second port; both busy names the first', async () => {
     const { preflight } = await loadRunner();
-    const probed: number[] = [];
-    const { opts } = fakes({ isPortInUse: async (port) => (probed.push(port), port === 3000) });
-    expect(await preflight(opts)).toEqual({ ok: false, text: portText(3000) });
-    expect(probed).toEqual([8000, 3000]);
+    const free = await freePort();
+    const one = await listen();
+    const two = await listen();
+    try {
+      expect(await preflight(fakes({ ports: [free, two.port] }).opts)).toEqual({ ok: false, text: portText(two.port) });
+      expect(await preflight(fakes({ ports: [one.port, two.port] }).opts)).toEqual({ ok: false, text: portText(one.port) });
+    } finally {
+      await one.close();
+      await two.close();
+    }
   });
 
-  it('HC-EVR-013: no ports means no probe, and a synchronous answer works the same as a promise', async () => {
+  it('HC-EVR-013: free ports pass, and no ports means no probe', async () => {
     const { preflight } = await loadRunner();
-    const none = fakes({ ports: [], isPortInUse: () => { throw new Error('must not be called'); } });
-    expect(await preflight(none.opts)).toEqual({ ok: true, sha: SHA });
-    expect(await preflight(fakes({ isPortInUse: () => true }).opts)).toEqual({ ok: false, text: portText(8000) });
+    expect(await preflight(fakes({ ports: [await freePort(), await freePort()] }).opts)).toEqual({ ok: true, sha: SHA });
+    expect(await preflight(fakes({ ports: [] }).opts)).toEqual({ ok: true, sha: SHA });
   });
 });
 
@@ -278,28 +305,37 @@ describe('preflight (d) the git commit', () => {
 describe('preflight order', () => {
   it('HC-EVR-018: the gate wins over a bad environment, a busy port and a bad sha, all failing together', async () => {
     const { preflight } = await loadRunner();
-    const { opts, calls } = fakes({
-      phiGate: () => ({ pass: false, hits: ['x.db'] }),
-      env: { SQL_ECHO: '1' },
-      isPortInUse: () => true,
-      readGitSha: () => ({ status: 1, stdout: '' }),
-    });
-    const result = (await preflight(opts)) as { text: string };
-    expect(result.text).toContain('the patient-data gate did not pass');
-    expect(calls).toEqual(['gateRoot']);
+    plant();
+    const busy = await listen();
+    try {
+      const { opts } = fakes({ env: { SQL_ECHO: '1' }, ports: [busy.port], readGitSha: () => ({ status: 1, stdout: '' }) });
+      const result = (await preflight(opts)) as { text: string };
+      expect(result.text).toContain('the patient-data gate did not pass');
+      expect(result.text).not.toContain('SQL_ECHO');
+    } finally {
+      await busy.close();
+    }
   });
 
   it('HC-EVR-019: the environment wins over a busy port and a bad sha', async () => {
     const { preflight } = await loadRunner();
-    const { opts, calls } = fakes({ env: { SQL_ECHO: '1' }, isPortInUse: () => true, readGitSha: () => ({ status: 1, stdout: '' }) });
-    expect(await preflight(opts)).toEqual({ ok: false, text: envText(['  SQL_ECHO: why sql']) });
-    expect(calls).toEqual(['gateRoot', 'gate:/gate/root']);
+    const busy = await listen();
+    try {
+      const { opts } = fakes({ env: { SQL_ECHO: '1' }, ports: [busy.port], readGitSha: () => ({ status: 1, stdout: '' }) });
+      expect(await preflight(opts)).toEqual({ ok: false, text: envText([`  SQL_ECHO: ${WHY_SQL_ECHO}`]) });
+    } finally {
+      await busy.close();
+    }
   });
 
   it('HC-EVR-020: a busy port wins over a bad sha, and git is read last', async () => {
     const { preflight } = await loadRunner();
-    const { opts } = fakes({ isPortInUse: () => true, readGitSha: () => ({ status: 1, stdout: '' }) });
-    expect(await preflight(opts)).toEqual({ ok: false, text: portText(8000) });
+    const busy = await listen();
+    try {
+      expect(await preflight(fakes({ ports: [busy.port], readGitSha: () => ({ status: 1, stdout: '' }) }).opts)).toEqual({ ok: false, text: portText(busy.port) });
+    } finally {
+      await busy.close();
+    }
     expect(await preflight(fakes({ readGitSha: () => ({ status: 1, stdout: '' }) }).opts)).toEqual({ ok: false, text: GIT_TEXT });
   });
 });
@@ -550,5 +586,18 @@ describe.each<Which>(['flow', 'ui'])('verify:%s calls the shared runner', (which
     expect(seen.existedDuring).toEqual([true]);
     expect(existsSync(seen.scratch[0])).toBe(false);
     expect(existsSync(join(work, 'bundle-out'))).toBe(false);
+  });
+});
+
+describe('the lists stay where the other runners and tests read them', () => {
+  it('HC-EVR-033: flow.mjs re-exports the very lists, ports and probe that runner.mjs checks', async () => {
+    const runner = await loadRunner();
+    const flow = await loadFlow();
+    expect(flow.REFUSED_ENV).toBe(runner.REFUSED_ENV);
+    expect(flow.REFUSED_ENV_PREFIXES).toBe(runner.REFUSED_ENV_PREFIXES);
+    expect(flow.REFUSED_ENV_WHY).toBe(runner.REFUSED_ENV_WHY);
+    expect(flow.DEFAULT_PORTS).toBe(runner.DEFAULT_PORTS);
+    expect(flow.isPortInUse).toBe(runner.isPortInUse);
+    expect(runner.DEFAULT_PORTS).toEqual([8000, 3000]);
   });
 });
