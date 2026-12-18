@@ -76,6 +76,8 @@
       "docs/plans/2026-09-08-sql-fk-001-foreign-key-audit.md",
       "docs/plans/2026-09-27-P04-doc-drift-sweep-amendment.md",
       "docs/plans/2026-09-27-W01-harness-agents-branch-a.md",
+      "docs/plans/2026-10-15-build-program/AGENTS.md",
+      "docs/plans/2026-10-15-build-program/CLAUDE.md",
       "docs/plans/2026-10-15-build-program/RUNBOOK.md",
       "docs/plans/2026-10-22-session-handoff.md",
       "docs/plans/2026-10-24-session-handoff.md",
@@ -1284,6 +1286,8 @@
       "docs/archive/plans/2026-10-21-session-handoff.md",
       "docs/archive/plans/2026-10-21b-session-handoff.md",
       "docs/archive/plans/2026-10-21c-session-handoff.md",
+      "docs/plans/2026-10-15-build-program/AGENTS.md",
+      "docs/plans/2026-10-15-build-program/CLAUDE.md",
       "docs/plans/2026-10-15-build-program/queue.md",
       "docs/plans/2026-10-22-mvp-rows-plan.md",
       "docs/plans/2026-10-22-session-handoff.md",
@@ -4103,6 +4107,14 @@
     "docs/plans/2026-10-14-wearables-15-symptom-journal.md": [
       "docs/plans/2026-10-13-wearables-00-program.md",
       "docs/plans/2026-10-13-wearables-09-packet.md"
+    ],
+    "docs/plans/2026-10-15-build-program/AGENTS.md": [
+      "docs/plans/2026-10-15-build-program/RUNBOOK.md",
+      "CLAUDE.md"
+    ],
+    "docs/plans/2026-10-15-build-program/CLAUDE.md": [
+      "docs/plans/2026-10-15-build-program/RUNBOOK.md",
+      "CLAUDE.md"
     ],
     "docs/plans/2026-10-15-build-program/RUNBOOK.md": [
       "docs/plans/2026-11-01-harness-speedup-plan.md",
