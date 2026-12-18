@@ -719,9 +719,9 @@ describe('cli.mjs', () => {
     expect(pkg.scripts['verify:flow']).toBe('node scripts/verify/cli.mjs flow');
     const text = read(cli);
     expect(text).toMatch(/runFlow/);
-    // the only things it imports are the runners (AGU-VERIFY-UI added ./ui.mjs)
+    // the only things it imports are the runners (AGU-VERIFY-UI added ./ui.mjs, AGU-VERIFY-PERF ./perf.mjs)
     const imports = [...text.matchAll(/^\s*import\b[^;]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
-    expect(imports).toEqual(['./flow.mjs', './ui.mjs']);
+    expect(imports).toEqual(['./flow.mjs', './ui.mjs', './perf.mjs']);
     expect(text).not.toMatch(/\bimport\s*\(|\brequire\s*\(|^\s*import\s+['"]/m);
   });
 });
@@ -1288,5 +1288,651 @@ describe('verify:ui cli.mjs and package.json', () => {
       expect(text, `${file} imports preflight from runner.mjs`).toMatch(/import\s*\{[^}]*\bpreflight\b[^}]*\}\s*from '\.\/runner\.mjs'/);
       expect(text, `${file} has no gateRoot copy`).not.toMatch(/^(?:export )?(?:async )?function gateRoot\b/m);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// AGU-VERIFY-PERF (HC-EVP-001..): `npm run verify:perf [-- --repeat <N>]` runs the mocked G3 timing specs N times
+// (default 5) against a production build served by `vite preview`, then summarises the miss rate with
+// scripts/gate_miss_rate.py (the nightly's own script). It writes NO evidence bundle: its output is the miss-rate
+// markdown on stdout plus the report and the markdown in a printed temp artifacts folder.
+// Same stub rule as above: the build, the preview, Playwright and the miss-rate call are injected functions, so no
+// browser, build or server starts. startPreview's own process handling is tested for real with a fake server command.
+
+interface PerfOpts {
+  argv: string[];
+  env?: Record<string, string | undefined>;
+  runBuild?: (call: PlaywrightCall) => Promise<{ status: number }> | { status: number };
+  startPreview?: (call: { outDir: string; env: Record<string, string>; cwd: string }) => Promise<{ stop: () => Promise<void> | void }>;
+  runPlaywright?: RunPlaywright;
+  runMissRate?: (call: { report: string; out: string }) => Promise<{ status: number }> | { status: number };
+  ports?: number[];
+  stdout?: { write: (s: string) => unknown };
+  stderr?: { write: (s: string) => unknown };
+}
+interface PerfModule {
+  runPerf: (opts: PerfOpts) => Promise<number>;
+  parsePerfArgs: (argv: string[]) => { ok: boolean; repeat?: number; error?: string };
+  runNode: (script: string, args: string[], opts: { env: Record<string, string | undefined>; cwd: string }) => Promise<{ status: number }>;
+  startPreview: (opts: {
+    outDir?: string;
+    env?: Record<string, string>;
+    cwd?: string;
+    command?: string;
+    args?: string[];
+    url?: string;
+    timeoutMs?: number;
+  }) => Promise<{ stop: () => Promise<void> }>;
+  runMissRate: (call: { report: string; out: string }) => { status: number } | Promise<{ status: number }>;
+  PERF_PORTS: number[];
+  PREVIEW_PORT: number;
+  DEFAULT_REPEAT: number;
+  MAX_REPEAT: number;
+}
+const loadPerf = async (): Promise<PerfModule> => (await import(/* @vite-ignore */ join(SCRIPTS, 'perf.mjs'))) as PerfModule;
+
+const MISS_MD = '## Nightly timing gates: miss rate\n\n1 misses in 4 runs across 2 tests. Recording only; this job never fails on a miss.\n';
+
+// Two G3 tests, each run twice (--repeat-each 2); one miss.
+function perfReport(): object {
+  const test = (results: string[]) => ({
+    projectName: 'chromium',
+    status: results.includes('failed') ? 'unexpected' : 'expected',
+    results: results.map((status) => ({ status, duration: 40 })),
+  });
+  return {
+    suites: [
+      {
+        title: 'ui-shell.spec.ts',
+        file: 'ui-shell.spec.ts',
+        specs: [
+          { title: 'UI-SHELL gate G3 the shell paints inside 70 ms', file: 'ui-shell.spec.ts', tests: [test(['passed']), test(['failed'])] },
+          { title: 'UI-SHELL gate G3 the nav opens inside 70 ms', file: 'ui-shell.spec.ts', tests: [test(['passed']), test(['passed'])] },
+        ],
+      },
+    ],
+  };
+}
+
+const argAfter = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+const scratchDirs = () => readdirSync(tmpdir()).filter((n) => n.startsWith('evf-data-')).sort();
+
+interface PerfStub {
+  events: string[];
+  builds: PlaywrightCall[];
+  previews: { outDir: string; env: Record<string, string>; cwd: string }[];
+  pws: PlaywrightCall[];
+  misses: { report: string; out: string }[];
+  distExistedAtPreview: boolean[];
+  distExistedAtPlaywright: boolean[];
+  opts: Pick<PerfOpts, 'runBuild' | 'startPreview' | 'runPlaywright' | 'runMissRate'>;
+}
+function perfStub(
+  o: {
+    buildStatus?: number;
+    buildThrows?: boolean;
+    previewThrows?: boolean;
+    pwStatus?: number;
+    pwThrows?: boolean;
+    report?: object | string | null;
+    markdown?: string | null;
+    missStatus?: number;
+    missThrows?: boolean;
+  } = {},
+): PerfStub {
+  const st: PerfStub = { events: [], builds: [], previews: [], pws: [], misses: [], distExistedAtPreview: [], distExistedAtPlaywright: [], opts: {} };
+  st.opts.runBuild = (call) => {
+    st.events.push('build');
+    st.builds.push(call);
+    if (o.buildThrows) throw new Error('build could not start');
+    const dist = argAfter(call.args, '--outDir');
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(join(dist, 'index.html'), '<html></html>');
+    return { status: o.buildStatus ?? 0 };
+  };
+  st.opts.startPreview = async (call) => {
+    st.events.push('preview');
+    st.previews.push(call);
+    st.distExistedAtPreview.push(existsSync(call.outDir));
+    if (o.previewThrows) throw new Error('vite preview never answered');
+    return {
+      stop: async () => {
+        st.events.push('stop');
+      },
+    };
+  };
+  st.opts.runPlaywright = (call) => {
+    st.events.push('playwright');
+    st.pws.push(call);
+    st.distExistedAtPlaywright.push(existsSync(st.previews[0]?.outDir ?? '/nonexistent'));
+    if (o.pwThrows) throw new Error('playwright could not start');
+    if (o.report !== null) {
+      const body = typeof o.report === 'string' ? o.report : JSON.stringify(o.report ?? perfReport());
+      writeFileSync(call.env.PLAYWRIGHT_JSON_OUTPUT_NAME, body);
+    }
+    return { status: o.pwStatus ?? 0, output: '' };
+  };
+  st.opts.runMissRate = (call) => {
+    st.events.push('missrate');
+    st.misses.push(call);
+    if (o.missThrows) throw new Error('python3 not found');
+    if (o.markdown !== null) writeFileSync(call.out, o.markdown ?? MISS_MD);
+    return { status: o.missStatus ?? 0 };
+  };
+  return st;
+}
+
+async function runPerfCli(argv: string[], s: PerfStub, extra: { env?: Record<string, string | undefined>; ports?: number[] } = {}) {
+  const perf = await loadPerf();
+  const out = collector();
+  const err = collector();
+  const code = await perf.runPerf({
+    argv,
+    env: extra.env ?? flowEnv(),
+    ...s.opts,
+    ports: extra.ports ?? [],
+    stdout: out,
+    stderr: err,
+  });
+  return { code, out: out.text(), err: err.text() };
+}
+const nothingRan = (s: PerfStub) => expect(s.events).toEqual([]);
+
+describe('verify:perf argument parsing', () => {
+  it('HC-EVP-001: no argument is the default of 5 repeats; --repeat <N> takes a positive integer up to the cap', async () => {
+    const perf = await loadPerf();
+    expect(perf.DEFAULT_REPEAT).toBe(5);
+    expect(perf.MAX_REPEAT).toBeGreaterThanOrEqual(10); // the nightly's own default is 10
+    expect(perf.MAX_REPEAT).toBeLessThanOrEqual(100);
+    expect(perf.parsePerfArgs([])).toEqual({ ok: true, repeat: 5 });
+    expect(perf.parsePerfArgs(['--repeat', '1'])).toEqual({ ok: true, repeat: 1 });
+    expect(perf.parsePerfArgs(['--repeat', '12'])).toEqual({ ok: true, repeat: 12 });
+    expect(perf.parsePerfArgs(['--repeat', String(perf.MAX_REPEAT)])).toEqual({ ok: true, repeat: perf.MAX_REPEAT });
+    const s = perfStub();
+    const { code } = await runPerfCli(['--repeat', '3'], s);
+    expect(code).toBe(0);
+    expect(s.pws[0].args).toContain('--repeat-each=3');
+    const d = perfStub();
+    await runPerfCli([], d);
+    expect(d.pws[0].args).toContain('--repeat-each=5');
+  });
+
+  it('HC-EVP-002: anything else is a usage error: exit 2, usage on stderr, nothing run, no temp folder made', async () => {
+    const perf = await loadPerf();
+    const bad = [
+      ['--repeat'],
+      ['--repeat', '0'],
+      ['--repeat', '-1'],
+      ['--repeat', '2.5'],
+      ['--repeat', '1e1'],
+      ['--repeat', '05'],
+      ['--repeat', ' 3'],
+      ['--repeat', 'abc'],
+      ['--repeat', ''],
+      ['--repeat', String(perf.MAX_REPEAT + 1)],
+      ['--repeat', '99999999999999999999'],
+      ['--repeat', '3', '--repeat', '4'],
+      ['--repeat=3'],
+      ['3'],
+      ['--row', 'X1'],
+      ['--out', '/tmp/x'],
+      ['--commit'],
+    ];
+    for (const argv of bad) {
+      const s = perfStub();
+      const before = evfTemps();
+      const { code, out, err } = await runPerfCli(argv, s);
+      expect(code, JSON.stringify(argv)).toBe(2);
+      expect(err, JSON.stringify(argv)).toMatch(/^verify:perf: /);
+      expect(err, JSON.stringify(argv)).toMatch(/usage: .*verify:perf/);
+      expect(out, JSON.stringify(argv)).toBe('');
+      nothingRan(s);
+      expect(evfTemps(), JSON.stringify(argv)).toEqual(before);
+      expect(perf.parsePerfArgs(argv).ok, JSON.stringify(argv)).toBe(false);
+    }
+  });
+});
+
+describe('verify:perf refusals before the run', () => {
+  it('HC-EVP-003: (a) a failing patient-data gate exits 2 with the shared text and runs and writes nothing', async () => {
+    mkdirSync(join(clean, 'data')); // a data folder at the root is a gate hit
+    const s = perfStub();
+    const before = evfTemps();
+    const { code, err } = await runPerfCli([], s);
+    expect(code).toBe(2);
+    expect(err).toMatch(/^verify:perf: refused, the patient-data gate did not pass/);
+    nothingRan(s);
+    expect(evfTemps()).toEqual(before);
+  });
+
+  it('HC-EVP-004: (b) every refused variable of flow.mjs is refused in any letter case, with its own reason, never its value', async () => {
+    const flow = await load();
+    expect(flow.REFUSED_ENV.length).toBeGreaterThan(30);
+    for (const name of flow.REFUSED_ENV) {
+      for (const spelled of [name, name.toLowerCase()]) {
+        const s = perfStub();
+        const before = evfTemps();
+        const value = 'planted-value-9f3c1e7a';
+        const { code, err } = await runPerfCli([], s, { env: { ...flowEnv(), [spelled]: value } });
+        expect(code, spelled).toBe(2);
+        expect(err, spelled).toContain(`${spelled}: ${flow.REFUSED_ENV_WHY[name]}`);
+        expect(err, spelled).not.toContain(value);
+        nothingRan(s);
+        expect(evfTemps(), spelled).toEqual(before);
+      }
+    }
+  });
+
+  it('HC-EVP-005: (b) any UVICORN_* variable is refused in any letter case; the variables perf sets for its own child are still refused when inherited', async () => {
+    const flow = await load();
+    for (const spelled of ['UVICORN_ENV_FILE', 'uvicorn_app_dir', 'Uvicorn_Log_Config']) {
+      const s = perfStub();
+      const { code, err } = await runPerfCli([], s, { env: { ...flowEnv(), [spelled]: '/somewhere/else/planted-9f3c' } });
+      expect(code, spelled).toBe(2);
+      expect(err, spelled).toContain(`${spelled}: ${flow.REFUSED_ENV_WHY.UVICORN_}`);
+      expect(err, spelled).not.toContain('planted-9f3c');
+      nothingRan(s);
+    }
+    // perf sets these in the CHILD env only; an inherited one is somebody else's server or a switched-off backend
+    for (const name of ['HC_E2E_BASE_URL', 'HC_E2E_PROVIDED_SERVERS', 'PLAYWRIGHT_ASSISTANT_CATEGORY_PROOF', 'VITE_API_URL']) {
+      const s = perfStub();
+      const { code, err } = await runPerfCli([], s, { env: { ...flowEnv(), [name]: 'http://127.0.0.1:9999' } });
+      expect(code, name).toBe(2);
+      expect(err, name).toContain(`${name}: `);
+      nothingRan(s);
+    }
+    const s = perfStub();
+    const { code } = await runPerfCli([], s, { env: { ...flowEnv(), NOT_UVICORN_ENV_FILE: 'x' } });
+    expect(code).toBe(0);
+  });
+
+  it('HC-EVP-006: (c) a busy port is refused (an injected port bound here); the default ports are the flow ones plus the preview port, never fewer', async () => {
+    const server = createServer();
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    const port = (server.address() as { port: number }).port;
+    try {
+      const s = perfStub();
+      const before = evfTemps();
+      const { code, err } = await runPerfCli([], s, { ports: [port] });
+      expect(code).toBe(2);
+      expect(err).toContain(`port ${port} is in use`);
+      nothingRan(s);
+      expect(evfTemps()).toEqual(before);
+    } finally {
+      await new Promise<void>((ok) => server.close(() => ok()));
+    }
+    const flow = await load();
+    const perf = await loadPerf();
+    expect(perf.PREVIEW_PORT).toBe(4173);
+    expect(perf.PERF_PORTS).toEqual([...flow.DEFAULT_PORTS, 4173]);
+    expect(read(join(SCRIPTS, 'perf.mjs'))).toMatch(/ports = PERF_PORTS\b/); // the default of runPerf, not a shorter list
+  });
+});
+
+describe('verify:perf what runs', () => {
+  it('HC-EVP-007: Playwright gets exactly the nightly\'s mocked G3 selection, N times, no retries, one worker, with test output in a temp folder', async () => {
+    const s = perfStub();
+    const { code } = await runPerfCli(['--repeat', '4'], s);
+    expect(code).toBe(0);
+    expect(s.pws).toHaveLength(1);
+    const { args, cwd } = s.pws[0];
+    expect(cwd).toBe(FRONTEND);
+    expect(args.slice(0, -2)).toEqual([
+      '--project=chromium',
+      '--retries=0', // a retried miss would exit 0 and hide the miss
+      '--workers=1',
+      '--repeat-each=4',
+      '--grep',
+      '\\bG3\\b',
+      '--grep-invert',
+      'UI-PG-AUTH gate G on',
+      '--reporter=line,json',
+    ]);
+    expect(args[args.length - 2]).toBe('--output');
+    const output = resolve(args[args.length - 1]);
+    expect(output.startsWith(resolve(tmpdir()) + sep)).toBe(true);
+    expect(output.startsWith(REPO + sep)).toBe(false);
+    // the same selection as the workflow it mirrors, so a change there shows up here
+    const nightly = read(join(REPO, '.github/workflows/nightly-gates.yml'));
+    expect(nightly).toContain("--grep '\\bG3\\b' --grep-invert 'UI-PG-AUTH gate G on'");
+    expect(nightly).toContain('--retries=0 --workers=1');
+    expect(nightly).toContain('--project chromium');
+    expect(nightly).toContain('--port 4173');
+    expect(nightly).toContain('python3 scripts/gate_miss_rate.py');
+  });
+
+  it('HC-EVP-008: the child env sets the preview, provided-servers, category-proof and CI variables and the report file; the build env only the API url', async () => {
+    const perf = await loadPerf();
+    const s = perfStub();
+    await runPerfCli([], s, { env: { ...flowEnv(), SOME_UNRELATED: 'kept' } });
+    const { env } = s.pws[0];
+    expect(env.HC_E2E_BASE_URL).toBe(`http://127.0.0.1:${perf.PREVIEW_PORT}`);
+    expect(env.HC_E2E_PROVIDED_SERVERS).toBe('1');
+    expect(env.PLAYWRIGHT_ASSISTANT_CATEGORY_PROOF).toBe('1');
+    expect(env.CI).toBe('true');
+    expect(resolve(env.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(resolve(tmpdir()) + sep)).toBe(true);
+    expect(resolve(env.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(REPO + sep)).toBe(false);
+    expect(env.SOME_UNRELATED).toBe('kept');
+    expect(env.HC_EVB_TEST_GATE_ROOT).toBeUndefined(); // only what runPerf was given (the injected env) is passed on
+    // the build gets the API url the nightly builds with, and none of the run variables
+    const build = s.builds[0];
+    expect(build.cwd).toBe(FRONTEND);
+    expect(build.env.VITE_API_URL).toBe('http://127.0.0.1:8000/api/v1');
+    for (const key of ['HC_E2E_BASE_URL', 'HC_E2E_PROVIDED_SERVERS', 'PLAYWRIGHT_ASSISTANT_CATEGORY_PROOF', 'PLAYWRIGHT_JSON_OUTPUT_NAME']) {
+      expect(build.env[key], key).toBeUndefined();
+    }
+    for (const key of ['VITE_API_URL', 'HC_E2E_BASE_URL', 'HC_E2E_PROVIDED_SERVERS', 'PLAYWRIGHT_ASSISTANT_CATEGORY_PROOF']) {
+      expect(s.previews[0].env[key], `preview ${key}`).toBeUndefined();
+    }
+  });
+
+  it('HC-EVP-009: the order is build, preview up, Playwright, preview stopped, then the miss rate; the preview serves the build folder', async () => {
+    const s = perfStub();
+    await runPerfCli([], s);
+    expect(s.events).toEqual(['build', 'preview', 'playwright', 'stop', 'missrate']);
+    expect(argAfter(s.builds[0].args, '--outDir')).toBe(s.previews[0].outDir);
+    expect(s.builds[0].args).toContain('--emptyOutDir');
+    expect(s.distExistedAtPreview).toEqual([true]);
+    expect(s.distExistedAtPlaywright).toEqual([true]);
+    expect(s.previews[0].cwd).toBe(FRONTEND);
+  });
+
+  it('HC-EVP-010: the build, the report and the test output are in temp folders, never in the repository tree; the scratch folder is removed after the run', async () => {
+    const s = perfStub();
+    const scratchBefore = scratchDirs();
+    const { code, out } = await runPerfCli([], s);
+    expect(code).toBe(0);
+    const inTemp = (p: string) => resolve(p).startsWith(resolve(tmpdir()) + sep) && !resolve(p).startsWith(REPO + sep);
+    expect(inTemp(s.previews[0].outDir)).toBe(true);
+    expect(inTemp(s.pws[0].env.PLAYWRIGHT_JSON_OUTPUT_NAME)).toBe(true);
+    expect(inTemp(s.misses[0].report)).toBe(true);
+    expect(inTemp(s.misses[0].out)).toBe(true);
+    expect(existsSync(s.previews[0].outDir)).toBe(false); // the scratch (build folder) is gone
+    expect(scratchDirs()).toEqual(scratchBefore);
+    // the report and the markdown are kept (a CI artifact), in the printed folder
+    const folder = out.match(/^artifacts: (.+)$/m)?.[1] as string;
+    expect(inTemp(folder)).toBe(true);
+    expect(resolve(s.misses[0].report).startsWith(resolve(folder) + sep)).toBe(true);
+    expect(resolve(s.misses[0].out).startsWith(resolve(folder) + sep)).toBe(true);
+    expect(existsSync(s.misses[0].report)).toBe(true);
+    expect(existsSync(s.misses[0].out)).toBe(true);
+  });
+
+  it('HC-EVP-011: the scratch folder is removed and the preview is stopped when any step throws or fails (exit 3, nothing else left)', async () => {
+    const cases: [string, Parameters<typeof perfStub>[0], string[]][] = [
+      ['build throws', { buildThrows: true }, ['build']],
+      ['build fails', { buildStatus: 1 }, ['build']],
+      ['preview throws', { previewThrows: true }, ['build', 'preview']],
+      ['playwright throws', { pwThrows: true }, ['build', 'preview', 'playwright', 'stop']],
+      ['no report', { report: null }, ['build', 'preview', 'playwright', 'stop']],
+      ['miss-rate throws', { missThrows: true }, ['build', 'preview', 'playwright', 'stop', 'missrate']],
+    ];
+    for (const [name, opts, events] of cases) {
+      const s = perfStub(opts);
+      const scratchBefore = scratchDirs();
+      const { code, err, out } = await runPerfCli([], s);
+      expect(code, name).toBe(3);
+      expect(s.events, name).toEqual(events);
+      expect(scratchDirs(), name).toEqual(scratchBefore);
+      expect(err, name).toMatch(/^verify:perf: /m);
+      expect(out, name).toMatch(/^artifacts: /m);
+      expect(out, name).not.toContain('Nightly timing gates');
+    }
+  });
+});
+
+describe('verify:perf result and exit code', () => {
+  it('HC-EVP-012: a missing, empty, unreadable or result-less report exits 3, never 0, even when Playwright exited 0, and the miss rate is not run', async () => {
+    const noTests = { suites: [{ title: 'ui-shell.spec.ts', file: 'ui-shell.spec.ts', specs: [] }] };
+    const noResults = { suites: [{ title: 'a.spec.ts', specs: [{ title: 'G3 x', file: 'a.spec.ts', tests: [{ projectName: 'chromium', status: 'skipped', results: [] }] }] }] };
+    const skippedTest = { projectName: 'chromium', status: 'skipped', results: [{ status: 'skipped', duration: 0 }] };
+    const allSkipped = { suites: [{ title: 'ui-shell.spec.ts', specs: [{ title: 'G3 a', file: 'ui-shell.spec.ts', tests: [skippedTest] }, { title: 'G3 b', file: 'ui-shell.spec.ts', tests: [skippedTest] }] }] };
+    const cases: [string, object | string | null][] = [
+      ['missing', null],
+      ['empty file', ''],
+      ['not json', 'not json {'],
+      ['json null', 'null'],
+      ['empty object', {}],
+      ['no suites', { suites: [] }],
+      ['suites without tests', noTests],
+      ['tests without results', noResults],
+      // The shape Playwright really writes for a skipped test: one result with status 'skipped' (gate_miss_rate.py's NOT_RUN).
+      ['every test skipped', allSkipped],
+      ['skipped, the last attempt of every test', { suites: [{ title: 'a.spec.ts', specs: [{ title: 'G3 x', file: 'a.spec.ts', tests: [skippedTest, skippedTest] }] }] }],
+    ];
+    for (const [name, report] of cases) {
+      for (const pwStatus of [0, 1]) {
+        const s = perfStub({ report, pwStatus });
+        const { code, err, out } = await runPerfCli([], s);
+        expect(code, `${name} ${pwStatus}`).toBe(3);
+        expect(err, name).toMatch(/^verify:perf: .*no (usable )?(Playwright )?(results|report|tests)/im);
+        expect(s.events, name).toEqual(['build', 'preview', 'playwright', 'stop']);
+        expect(out, name).toMatch(/^artifacts: /m);
+      }
+    }
+  });
+
+  it('HC-EVP-013: the exit code is the specs\' exit code once a summary was produced (0 clean, 1 with a miss), and 3 when the summary is missing or empty', async () => {
+    for (const pwStatus of [0, 1, 2]) {
+      const s = perfStub({ pwStatus });
+      const { code } = await runPerfCli([], s);
+      expect(code, String(pwStatus)).toBe(pwStatus);
+    }
+    for (const opts of [{ markdown: null }, { markdown: '' }, { markdown: '   \n' }, { missStatus: 1 }, { missStatus: 2, markdown: MISS_MD }]) {
+      const s = perfStub(opts);
+      const { code, err, out } = await runPerfCli([], s);
+      expect(code, JSON.stringify(opts)).toBe(3);
+      expect(err, JSON.stringify(opts)).toMatch(/^verify:perf: .*miss.rate/im);
+      expect(out, JSON.stringify(opts)).toMatch(/^artifacts: /m);
+    }
+  });
+
+  it('HC-EVP-021: skipped tests are not runs: a report with some skipped and some run tests still gets its summary; the exit code is Playwright\'s', async () => {
+    const skipped = { projectName: 'chromium', status: 'skipped', results: [{ status: 'skipped', duration: 0 }] };
+    const report = perfReport() as { suites: { specs: { tests: object[] }[] }[] };
+    report.suites[0].specs[0].tests.push(skipped);
+    const s = perfStub({ report });
+    const { code, err } = await runPerfCli([], s);
+    expect(code, err).toBe(0);
+    expect(s.events).toEqual(['build', 'preview', 'playwright', 'stop', 'missrate']);
+  });
+
+  it('HC-EVP-022: the exit-code line does not call every non-zero a timing miss: 1 means a G3 test failed, for a miss or for another reason', async () => {
+    const s = perfStub({ pwStatus: 1 });
+    const { code, out } = await runPerfCli([], s);
+    expect(code).toBe(1);
+    const line = out.match(/^playwright exit code: .*$/m)?.[0] ?? '';
+    expect(line).toMatch(/1 = at least one G3 test failed/);
+    expect(line).toMatch(/another failure/);
+    expect(line).toMatch(/report/);
+    const text = read(join(SCRIPTS, 'perf.mjs'));
+    expect(text).not.toMatch(/1 when a timing missed|1 a timing missed/);
+  });
+
+  it('HC-EVP-014: the miss-rate markdown and the artifacts folder are printed; nothing is written under docs/evidence', async () => {
+    const evidenceBefore = evidenceEntries();
+    const s = perfStub({ pwStatus: 1 });
+    const { code, out } = await runPerfCli(['--repeat', '2'], s);
+    expect(code).toBe(1);
+    expect(out).toContain(MISS_MD.trimEnd());
+    const folder = out.match(/^artifacts: (.+)$/m)?.[1] as string;
+    expect(folder).toBeTruthy();
+    expect(readFileSync(s.misses[0].out, 'utf8')).toBe(MISS_MD);
+    expect(readdirSync(folder)).toEqual(expect.arrayContaining([resolve(s.misses[0].report).split(sep).pop(), resolve(s.misses[0].out).split(sep).pop()]));
+    expect(out).not.toMatch(/bundle/i);
+    expect(evidenceEntries()).toEqual(evidenceBefore);
+    // verify:perf has no --row / --commit and imports no bundle writer
+    const text = read(join(SCRIPTS, 'perf.mjs'));
+    expect(text).not.toMatch(/\bwriteBundle\b|from '\.\/bundle\.mjs'|EVIDENCE_DIR|['"]--row['"]|['"]--commit['"]/);
+  });
+
+  it('HC-EVP-015: the default miss-rate call runs the repository\'s gate_miss_rate.py on the report and writes the markdown', async () => {
+    const perf = await loadPerf();
+    const report = join(work, 'report.json');
+    const out = join(work, 'miss.md');
+    writeFileSync(report, JSON.stringify(perfReport()));
+    const r = await perf.runMissRate({ report, out });
+    expect(r.status).toBe(0);
+    const md = readFileSync(out, 'utf8');
+    expect(md).toContain('## Nightly timing gates: miss rate');
+    expect(md).toContain('1 misses in 4 runs across 2 tests');
+    expect(md).toContain('| 1 / 2 | 50.0% |');
+    // gate_miss_rate.py exits 0 for a missing report too (recording policy): perf must not trust that status alone
+    const missing = join(work, 'nope.json');
+    const out2 = join(work, 'miss2.md');
+    expect((await perf.runMissRate({ report: missing, out: out2 })).status).toBe(0);
+    expect(readFileSync(out2, 'utf8')).toMatch(/No report to aggregate/);
+  });
+});
+
+const procAlive = (pid: number): boolean => {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3) !== 'Z'; // a zombie is dead
+  } catch {
+    return false;
+  }
+};
+const dies = async (pid: number): Promise<boolean> => {
+  for (let i = 0; i < 30 && procAlive(pid); i += 1) await new Promise((ok) => setTimeout(ok, 100)); // the kill is a signal; allow the process a moment to go
+  return !procAlive(pid);
+};
+const FAKE_SERVER = [
+  "const http = require('node:http'); const { spawn } = require('node:child_process'); const fs = require('node:fs');",
+  'const [port, pidFile] = process.argv.slice(1);',
+  "const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+  'fs.writeFileSync(pidFile, String(g.pid));',
+  "http.createServer((q, r) => r.end('ok')).listen(Number(port), '127.0.0.1');",
+].join('\n');
+const freePort = async (): Promise<number> => {
+  const server = createServer();
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const port = (server.address() as { port: number }).port;
+  await new Promise<void>((ok) => server.close(() => ok()));
+  return port;
+};
+
+describe.skipIf(process.platform !== 'linux')('verify:perf the preview process', () => {
+  it('HC-EVP-016: stop() ends the preview and everything it started (its process group), and the port is free again', async () => {
+    const perf = await loadPerf();
+    const port = await freePort();
+    const pidFile = join(work, 'grandchild.pid');
+    const preview = await perf.startPreview({
+      command: process.execPath,
+      args: ['-e', FAKE_SERVER, String(port), pidFile],
+      url: `http://127.0.0.1:${port}/`,
+      timeoutMs: 15000,
+    });
+    const grandchild = Number(read(pidFile));
+    expect(procAlive(grandchild)).toBe(true);
+    expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBe(200);
+    await preview.stop();
+    expect(await dies(grandchild)).toBe(true);
+    await expect(fetch(`http://127.0.0.1:${port}/`)).rejects.toThrow();
+    await preview.stop(); // a second stop is harmless
+  });
+
+  it('HC-EVP-017: a preview that never answers (or exits) rejects and leaves nothing running, grandchild included', async () => {
+    const perf = await loadPerf();
+    const port = await freePort();
+    const pidFile = join(work, 'never.pid');
+    const never = ["const { spawn } = require('node:child_process'); const fs = require('node:fs');", "const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });", 'fs.writeFileSync(process.argv[1], String(g.pid)); setInterval(() => {}, 1000);'].join('\n');
+    await expect(perf.startPreview({ command: process.execPath, args: ['-e', never, pidFile], url: `http://127.0.0.1:${port}/`, timeoutMs: 1500 })).rejects.toThrow(/never answered|did not answer/i);
+    expect(await dies(Number(read(pidFile)))).toBe(true);
+    // exits at once: rejects without waiting for the timeout
+    const t0 = Date.now();
+    await expect(perf.startPreview({ command: process.execPath, args: ['-e', 'process.exit(1)'], url: `http://127.0.0.1:${port}/`, timeoutMs: 15000 })).rejects.toThrow(/exited/i);
+    expect(Date.now() - t0).toBeLessThan(10000);
+  });
+});
+
+// A signal (^C, timeout, kill) skips withScratch's finally, so perf's own handler must remove the scratch and stop what it
+// started. The child here is the real perf.mjs in its own process, with a stub build that creates the scratch dist and
+// then runs a long-lived child through perf's own runNode.
+describe.skipIf(process.platform !== 'linux')('verify:perf signals', () => {
+  for (const [signal, expected] of [['SIGTERM', 143], ['SIGINT', 130]] as const) {
+    it(`HC-EVP-023: ${signal} while building removes the scratch folder, stops the build child and exits ${expected}`, async () => {
+      const marker = join(work, `marker-${signal}.json`);
+      const sleeper = join(work, 'sleeper.mjs');
+      writeFileSync(sleeper, "import { writeFileSync } from 'node:fs'; writeFileSync(process.argv[2], String(process.pid)); setInterval(() => {}, 1000);");
+      const driver = join(work, 'driver.mjs');
+      writeFileSync(
+        driver,
+        [
+          "import { mkdirSync, writeFileSync } from 'node:fs';",
+          "import { join } from 'node:path';",
+          `const perf = await import(${JSON.stringify(join(SCRIPTS, 'perf.mjs'))});`,
+          'const childPidFile = process.argv[3];',
+          'perf.runPerf({',
+          "  argv: [], env: { PATH: process.env.PATH ?? '' }, ports: [],",
+          '  runBuild: async (call) => {',
+          "    const dist = call.args[call.args.indexOf('--outDir') + 1];",
+          "    mkdirSync(dist, { recursive: true }); writeFileSync(join(dist, 'index.html'), 'x');",
+          '    writeFileSync(process.argv[2], JSON.stringify({ dist }));',
+          `    return perf.runNode(${JSON.stringify(sleeper)}, [childPidFile], { env: process.env, cwd: process.cwd() });`,
+          '  },',
+          '}).then((code) => process.exit(code));',
+        ].join('\n'),
+      );
+      const childPidFile = join(work, `child-${signal}.pid`);
+      const { spawn } = await import('node:child_process');
+      const proc = spawn(process.execPath, [driver, marker, childPidFile], { env: { ...process.env }, stdio: 'ignore' });
+      const exited = new Promise<number | null>((ok) => proc.on('exit', (c) => ok(c)));
+      let dist = '';
+      let childPid = 0;
+      for (let i = 0; i < 150 && !(dist && childPid); i += 1) {
+        await new Promise((ok) => setTimeout(ok, 100));
+        if (!dist && existsSync(marker)) dist = JSON.parse(readFileSync(marker, 'utf8')).dist;
+        if (!childPid && existsSync(childPidFile)) childPid = Number(readFileSync(childPidFile, 'utf8'));
+      }
+      expect(dist, 'the stub build never started').toBeTruthy();
+      expect(childPid, 'the build child never started').toBeGreaterThan(0);
+      expect(existsSync(dist)).toBe(true);
+      proc.kill(signal);
+      expect(await exited).toBe(expected);
+      expect(existsSync(dirname(dist))).toBe(false); // the scratch folder is gone
+      expect(await dies(childPid)).toBe(true);
+    }, 30000);
+  }
+});
+
+describe('verify:perf cli.mjs and package.json', () => {
+  const cli = join(SCRIPTS, 'cli.mjs');
+  const node = (args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', cwd: FRONTEND });
+
+  it('HC-EVP-018: "perf" with a bad --repeat exits 2 with the verify:perf usage, and the unknown-command usage names flow, ui and perf', () => {
+    for (const args of [['perf', '--repeat', '0'], ['perf', '--repeat'], ['perf', '--row', 'X1'], ['perf', 'extra']]) {
+      const r = node(args);
+      expect(r.status, args.join(' ')).toBe(2);
+      expect(r.stderr, args.join(' ')).toMatch(/usage/i);
+      expect(r.stderr, args.join(' ')).toMatch(/verify:perf/);
+    }
+    const r = node(['nope']);
+    expect(r.status).toBe(2);
+    for (const name of ['flow', 'ui', 'perf']) expect(r.stderr, name).toMatch(new RegExp(`\\b${name}\\b`));
+  });
+
+  it('HC-EVP-019: package.json has the verify:perf script; flow and ui are unchanged; cli.mjs dispatches "perf" to runPerf from ./perf.mjs with no dynamic import', () => {
+    const pkg = JSON.parse(read(join(FRONTEND, 'package.json')));
+    expect(pkg.scripts['verify:perf']).toBe('node scripts/verify/cli.mjs perf');
+    expect(pkg.scripts['verify:flow']).toBe('node scripts/verify/cli.mjs flow');
+    expect(pkg.scripts['verify:ui']).toBe('node scripts/verify/cli.mjs ui');
+    const text = read(cli);
+    expect(text).toMatch(/runPerf/);
+    expect(text).toMatch(/command === 'perf'/);
+    expect(text).toMatch(/from '\.\/perf\.mjs'/);
+    expect(text).not.toMatch(/\bimport\s*\(|\brequire\s*\(|^\s*import\s+['"]/m);
+  });
+
+  it('HC-EVP-020: perf.mjs takes preflight and withScratch from runner.mjs and carries no copy of the refusal lists, the port probe or the gate root', () => {
+    const text = read(join(SCRIPTS, 'perf.mjs'));
+    expect(text).toMatch(/import\s*\{[^}]*\bpreflight\b[^}]*\}\s*from '\.\/runner\.mjs'/);
+    expect(text).toMatch(/import\s*\{[^}]*\bwithScratch\b[^}]*\}\s*from '\.\/runner\.mjs'/);
+    for (const name of ['REFUSED_ENV', 'REFUSED_ENV_PREFIXES', 'REFUSED_ENV_WHY', 'isPortInUse', 'gateRoot', 'phiGate', 'HC_EVB_TEST_GATE_ROOT']) {
+      expect(text, name).not.toMatch(new RegExp(`\\b${name}\\b`));
+    }
+    expect(text).not.toMatch(/\bAUDIT_LOG_ENABLED\b|\bSQL_ECHO\b|\bUVICORN_ENV_FILE\b/);
+    expect(text).not.toMatch(/function (?:async )?preflight\b|function (?:async )?withScratch\b/);
+    expect(text).not.toMatch(/\bimport\s*\(|\brequire\s*\(/);
   });
 });
