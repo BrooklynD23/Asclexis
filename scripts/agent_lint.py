@@ -4,16 +4,21 @@
 AGU-LINT-PY. Stdlib only, Python 3.11. AGU-LINT-E722 adds E722 (bare `except:`), which BLE001
 does not flag. AGU-LINT-E712 adds E712 (`column == True` / `== False` in SQLAlchemy filters).
 E712 ignores noqa entirely: no comment hides it, only a baseline entry or the `.is_()` fix.
+AGU-LINT-TID251 adds TID251 (banned-api: llama_cpp outside core/llm; httpx, requests, aiohttp and
+urllib.request outside core/llm/ollama_provider.py and core/external_runner.py). The banned modules
+come from pyproject.toml; the exact module -> allowed-path mapping lives here (ruff's per-file-ignores
+are per code, so they would let httpx into all of core/llm). Like E712, no noqa hides it.
 
 Two ruff runs over the backend tree (default src/backend):
 
 1. The project config over the whole tree, exactly what the old CI step
    (`ruff check .` in src/backend) did. Every finding fails; there is no baseline
    for these (the project selects F/I/W and passes today).
-2. The agent codes (BLE001, S110, E722, E712) over all of the backend tree except its
+2. The agent codes (BLE001, S110, E722, E712, TID251) over all of the backend tree except its
    top-level tests, migrations and data directories (ruff's own defaults already
    skip virtualenv, cache and node_modules dirs), with `--isolated`, so no
-   per-file-ignores or global ignore in pyproject.toml can hide a site. A
+   per-file-ignores or global ignore in pyproject.toml can hide a site (the TID251 banned-api table is
+   read from pyproject.toml and passed in with `--config`). A
    `# noqa: BLE001 - <reason>` comment is still honoured (E712 excepted: no noqa hides it). Findings are matched
    against scripts/baselines/ruff.json by (path, code, stripped source line)
    with a count; line numbers are not part of the key.
@@ -36,6 +41,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from collections import Counter
 from pathlib import Path
 
@@ -46,9 +52,9 @@ DEFAULT_BASELINE = Path(__file__).resolve().parent / "baselines" / "ruff.json"
 # Top-level directories of the backend tree that are not product code. Anchored to the root so a
 # product package that happens to contain a "tests" directory is still linted.
 NON_PRODUCT_DIRS = ("tests", "migrations", "data")
-AGENT_CODES = ("BLE001", "S110", "E722", "E712")
-# Codes a reasoned noqa may exempt. E712 is deliberately absent: the fix is column.is_(True), so
-# no reason justifies "# noqa: E712".
+AGENT_CODES = ("BLE001", "S110", "E722", "E712", "TID251")
+# Codes a reasoned noqa may exempt. E712 and TID251 are deliberately absent: the fix for E712 is
+# column.is_(True), and a banned import is a decision for the owner, not for a comment.
 NOQA_EXEMPTABLE = frozenset({"BLE001", "S110", "E722"})
 RUFF_ENV = "AGENT_LINT_RUFF"
 # A site is exempt only when its own line names the code in a noqa comment and gives a reason:
@@ -56,6 +62,37 @@ RUFF_ENV = "AGENT_LINT_RUFF"
 _REASONED_NOQA = (
     r"#\s*noqa:\s*(?:[A-Z]+\d+\s*,\s*)*{code}\b(?:\s*,\s*[A-Z]+\d+)*\s+-\s*\S"
 )
+
+# TID251: banned module -> paths (relative to the backend root) where importing it is allowed. A path
+# ending in "/**" is a directory prefix. pyproject.toml must carry the same modules in its banned-api
+# table and the union of these paths as TID251 per-file-ignores (load_tid251_table checks both).
+_NETWORK_ALLOWED = ("core/llm/ollama_provider.py", "core/external_runner.py")  # owner D12
+TID251_ALLOWED = {
+    "llama_cpp": ("core/llm/**",),
+    "httpx": _NETWORK_ALLOWED,
+    "requests": _NETWORK_ALLOWED,
+    "aiohttp": _NETWORK_ALLOWED,
+    "urllib.request": _NETWORK_ALLOWED,
+}
+_TID251_MODULE = re.compile(r"^`([^`]+)` is banned")
+_TID251_NO_BASELINE = (
+    " Do not add the file to per-file-ignores, do not add a baseline entry, and a noqa comment does "
+    "not hide it."
+)
+TID251_TEXT = {
+    "llama_cpp": (
+        "llama_cpp is banned outside core/llm. Why: CLAUDE.md requires every LLM call to go "
+        "through the ModelRunner facade (tier routing, timing, safety). Fix: call "
+        "core.model_runner.get_model_runner(). Adding a provider? Put it in core/llm/ and "
+        "register it in core/llm/factory.py." + _TID251_NO_BASELINE
+    ),
+    "network": (
+        "httpx, requests, aiohttp and urllib.request are banned in product code. Why: Asclexis is "
+        "local-first; no network calls in product paths. Fix: for the local Ollama server use "
+        "core.llm.ollama_provider; the opt-in cloud runner is core.external_runner (owner decision "
+        "D12, strict redaction). Anything else needs an owner decision." + _TID251_NO_BASELINE
+    ),
+}
 
 _COMMON_FIX = (
     'If degrading really is the product decision, write "# noqa: {code} - <reason degrading is '
@@ -92,6 +129,14 @@ AGENT_TEXT = {
         "Do not add the file to per-file-ignores and do not add a baseline entry."
     ),
 }
+
+
+def agent_text(finding: dict) -> str | None:
+    if finding["code"] != "TID251":
+        return AGENT_TEXT.get(finding["code"])
+    match = _TID251_MODULE.match(finding["message"])
+    module = match.group(1) if match else ""
+    return TID251_TEXT["llama_cpp" if module == "llama_cpp" else "network"]
 
 
 STALE_TEXT = (
@@ -159,12 +204,60 @@ def _normalise(raw: list[dict], root: Path) -> list[dict]:
     return out
 
 
+def load_tid251_table(root: Path) -> dict[str, dict]:
+    """The banned-api table from <root>/pyproject.toml, checked against TID251_ALLOWED (fail closed)."""
+    try:
+        lint = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]
+        table = lint["flake8-tidy-imports"]["banned-api"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise LintError(
+            f"{root / 'pyproject.toml'} has no [tool.ruff.lint.flake8-tidy-imports.banned-api] table "
+            f"({exc!r}); TID251 would silently check nothing"
+        ) from exc
+    if not isinstance(table, dict) or set(table) != set(TID251_ALLOWED):
+        raise LintError(
+            f"pyproject banned-api modules {sorted(table)} differ from TID251_ALLOWED "
+            f"{sorted(TID251_ALLOWED)} in scripts/agent_lint.py; change both together"
+        )
+    ignores = {
+        pattern for pattern, codes in lint.get("per-file-ignores", {}).items() if "TID251" in codes
+    }
+    wanted = {path for paths in TID251_ALLOWED.values() for path in paths}
+    if ignores != wanted:
+        raise LintError(
+            f"pyproject per-file-ignores for TID251 {sorted(ignores)} differ from TID251_ALLOWED "
+            f"paths {sorted(wanted)} in scripts/agent_lint.py; change both together"
+        )
+    return table
+
+
+def _banned_api_override(table: dict[str, dict]) -> str:
+    """The pyproject table as a ruff inline `--config` override (JSON strings are valid TOML)."""
+    items = ", ".join(
+        f"{json.dumps(module)} = {{msg = {json.dumps(str(entry.get('msg', '')))}}}"
+        for module, entry in table.items()
+    )
+    return f"lint.flake8-tidy-imports.banned-api = {{{items}}}"
+
+
+def _tid251_allowed(finding: dict) -> bool:
+    """True when the banned module in this TID251 finding may be imported in the finding's file."""
+    match = _TID251_MODULE.match(finding["message"])
+    paths = TID251_ALLOWED.get(match.group(1), ()) if match else ()
+    return any(
+        finding["path"].startswith(p[:-3] + "/") if p.endswith("/**") else finding["path"] == p
+        for p in paths
+    )
+
+
 def collect(ruff: str, root: Path) -> tuple[list[dict], list[dict]]:
     """Return (project findings, agent-code findings)."""
+    table = load_tid251_table(root)
     project = _normalise(run_ruff(ruff, root, ["."]), root)
     # --ignore-noqa: ruff must not honour any noqa itself; reasoned ones are filtered below.
     agent_args = ["--isolated", "--ignore-noqa", "--target-version", "py311",
-                  "--select", ",".join(AGENT_CODES)]
+                  "--select", ",".join(AGENT_CODES),
+                  "--config", _banned_api_override(table)]
     for name in NON_PRODUCT_DIRS:  # absolute patterns: a bare "tests" would also match nested dirs
         agent_args += ["--extend-exclude", glob.escape(str(root / name))]
     found = _normalise(run_ruff(ruff, root, [*agent_args, "."]), root)
@@ -172,6 +265,7 @@ def collect(ruff: str, root: Path) -> tuple[list[dict], list[dict]]:
     agent = [
         f for f in found
         if f["code"] in AGENT_CODES
+        and not (f["code"] == "TID251" and _tid251_allowed(f))
         and not (
             f["code"] in NOQA_EXEMPTABLE
             and re.search(_REASONED_NOQA.format(code=f["code"]), f["text"])
@@ -246,12 +340,12 @@ def report(findings: list[dict], root: Path, with_agent_text: bool) -> None:
     gha = bool(os.environ.get("GITHUB_ACTIONS"))
     for f in findings:
         print(f"{f['path']}:{f['line']}:{f['col']} {f['code']} {f['message']}")
-        if with_agent_text and f["code"] in AGENT_TEXT:
-            print(f"    {AGENT_TEXT[f['code']]}")
+        if with_agent_text and agent_text(f):
+            print(f"    {agent_text(f)}")
         if gha:
             text = f"{f['code']} {f['message']}"
-            if with_agent_text and f["code"] in AGENT_TEXT:
-                text += "\n" + AGENT_TEXT[f["code"]]
+            if with_agent_text and agent_text(f):
+                text += "\n" + agent_text(f)
             file = _escape_property(_annotation_path(root, f["path"]))
             print(f"::error file={file},line={f['line']},col={f['col']}::{_escape_data(text)}")
 

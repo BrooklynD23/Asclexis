@@ -413,3 +413,127 @@ def test_hc_agl_033_baselined_e712_passes_and_a_second_copy_fails(tmp_path):
     assert result.returncode == 1, result.stdout + result.stderr
     assert "modules/planted.py:6:" in result.stdout
     assert "E712" in result.stdout
+
+
+# AGU-LINT-TID251: banned-api, with the allow-list enforced per module (not per code).
+LLAMA_TEXT = "llama_cpp is banned outside core/llm."
+NET_TEXT = "httpx, requests, aiohttp and urllib.request are banned in product code."
+NETWORK_FORMS = (
+    "import httpx\n",
+    "import requests.adapters\n",
+    "import aiohttp\n",
+    "import urllib.request\n",
+    "from urllib import request\n",
+    "from urllib.request import urlopen\n",
+)
+
+
+def _tid251(tmp_path: Path, files: dict[str, str]):
+    return _run(_tree(tmp_path, files), _empty_baseline(tmp_path))
+
+
+def _assert_tid251_fails(result, path: str, text: str) -> None:
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert f"{path}:1:" in result.stdout
+    assert "TID251" in result.stdout
+    assert text in result.stdout
+    assert "Why:" in result.stdout and "Fix:" in result.stdout
+
+
+def test_hc_agl_034_planted_llama_cpp_outside_core_llm_fails_with_agent_text(tmp_path):
+    for i, line in enumerate(("import llama_cpp\n", "from llama_cpp import Llama\n")):
+        result = _tid251(tmp_path / str(i), {"modules/planted.py": line})
+        _assert_tid251_fails(result, "modules/planted.py", LLAMA_TEXT)
+        assert "core.model_runner.get_model_runner()" in result.stdout
+        assert "core/llm/factory.py" in result.stdout
+
+
+def test_hc_agl_035_planted_network_import_outside_the_two_files_fails_in_every_form(tmp_path):
+    for i, line in enumerate(NETWORK_FORMS):
+        result = _tid251(tmp_path / str(i), {"modules/planted.py": line})
+        _assert_tid251_fails(result, "modules/planted.py", NET_TEXT)
+        assert "core.llm.ollama_provider" in result.stdout, line
+        assert "core.external_runner" in result.stdout, line
+
+
+def test_hc_agl_036_allow_list_is_per_module_not_per_directory(tmp_path):
+    # httpx is legal in core/llm/ollama_provider.py only, not in the rest of core/llm.
+    result = _tid251(tmp_path / "a", {"core/llm/other.py": "import httpx\n"})
+    _assert_tid251_fails(result, "core/llm/other.py", NET_TEXT)
+    result = _tid251(tmp_path / "b", {"core/llm/sub/deep.py": "import requests\n"})
+    _assert_tid251_fails(result, "core/llm/sub/deep.py", NET_TEXT)
+    # llama_cpp is legal under core/llm only, not in core/external_runner.py.
+    result = _tid251(tmp_path / "c", {"core/external_runner.py": "import llama_cpp\n"})
+    _assert_tid251_fails(result, "core/external_runner.py", LLAMA_TEXT)
+    # A same-named file elsewhere is not the allowed file.
+    result = _tid251(tmp_path / "e", {"modules/ollama_provider.py": "import httpx\n"})
+    _assert_tid251_fails(result, "modules/ollama_provider.py", NET_TEXT)
+
+
+def test_hc_agl_037_the_allowed_places_pass(tmp_path):
+    files = {
+        "core/llm/llama_cpp_provider.py": "import llama_cpp\nfrom llama_cpp import Llama\n\nUSED = (llama_cpp, Llama)\n",
+        "core/llm/sub/more.py": "import llama_cpp\n\nUSED = llama_cpp\n",
+        "core/llm/ollama_provider.py": (
+            "import urllib.request\nfrom urllib import request\n\nimport httpx\n\nUSED = (httpx, urllib, request)\n"
+        ),
+        "core/external_runner.py": "import aiohttp\nimport httpx\nimport requests\n\nUSED = (aiohttp, httpx, requests)\n",
+    }
+    result = _tid251(tmp_path, files)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "TID251" not in result.stdout
+
+
+def _edit_pyproject(root: Path, old: str, new: str) -> None:
+    path = root / "pyproject.toml"
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def test_hc_agl_038_noqa_and_pyproject_ignores_do_not_hide_tid251(tmp_path):
+    for i, suffix in enumerate(("  # noqa: TID251", "  # noqa: TID251 - some reason", "  # noqa")):
+        result = _tid251(tmp_path / str(i), {"modules/planted.py": "import httpx" + suffix + "\n"})
+        _assert_tid251_fails(result, "modules/planted.py", NET_TEXT)
+    for i, ignore in enumerate(
+        ('extend-per-file-ignores = {"modules/planted.py" = ["TID251"]}\n', 'extend-ignore = ["TID251"]\n')
+    ):
+        ignored = _tree(tmp_path / f"ignore{i}", {"modules/planted.py": "import llama_cpp\n"})
+        _edit_pyproject(ignored, "[tool.ruff.lint]\n", "[tool.ruff.lint]\n" + ignore)
+        _assert_tid251_fails(_run(ignored, _empty_baseline(tmp_path)), "modules/planted.py", LLAMA_TEXT)
+    file_level = _tid251(tmp_path / "file", {"modules/planted.py": "# ruff: noqa\nimport httpx\n"})
+    assert file_level.returncode == 1, file_level.stdout + file_level.stderr
+    assert "TID251" in file_level.stdout
+
+
+def test_hc_agl_039_ruffs_own_selection_stays_fiw_and_the_real_tree_has_no_tid251_baseline():
+    import tomllib
+
+    config = tomllib.loads((BACKEND / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["ruff"]
+    assert config["lint"]["select"] == ["F", "I", "W"]  # Q-RUFF-SET: TID251 is the wrapper's, not ruff's
+    banned = config["lint"]["flake8-tidy-imports"]["banned-api"]
+    assert set(banned) == {"llama_cpp", "httpx", "requests", "aiohttp", "urllib.request"}
+    assert '"code": "TID251"' not in BASELINE.read_text(encoding="utf-8")
+    result = _run(BACKEND, BASELINE)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "TID251" not in result.stdout
+
+
+def test_hc_agl_040_pyproject_and_wrapper_allow_lists_must_agree_or_the_wrapper_exits_2(tmp_path):
+    ok = {"modules/ok.py": "X = 1\n"}
+    header = "[tool.ruff.lint.flake8-tidy-imports.banned-api]\n"
+    missing = _tree(tmp_path / "missing", ok)
+    _edit_pyproject(missing, header, "[tool.ruff.lint.flake8-tidy-imports.renamed]\n")
+    result = _run(missing, _empty_baseline(tmp_path))
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "banned-api" in result.stderr
+    extra = _tree(tmp_path / "extra", ok)
+    _edit_pyproject(extra, header, header + '"socket".msg = "x"\n')
+    result = _run(extra, _empty_baseline(tmp_path))
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "socket" in result.stderr
+    narrowed = _tree(tmp_path / "narrowed", ok)
+    _edit_pyproject(narrowed, '"core/external_runner.py" = ["I001", "TID251"]', '"core/external_runner.py" = ["I001"]')
+    result = _run(narrowed, _empty_baseline(tmp_path))
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "per-file-ignores" in result.stderr
