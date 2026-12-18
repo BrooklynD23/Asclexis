@@ -772,7 +772,7 @@ function uiReport(): object {
   return {
     suites: [
       { title: 'ui-gates.spec.ts', file: 'ui-gates.spec.ts', specs: [one('ui-gates.spec.ts', 'HC-UIG-001 noHorizontalScroll fails a 600 px block')] },
-      { title: 'ui-gates-sampler.spec.ts', file: 'ui-gates-sampler.spec.ts', specs: [one('ui-gates-sampler.spec.ts', 'HC-UIG-007 (a) a 30 ms block is not a sampling gap')] },
+      { title: 'ui-gates-sampler.spec.ts', file: 'ui-gates-sampler.spec.ts', specs: [one('ui-gates-sampler.spec.ts', 'HC-UIG-007 (a) a 30 ms block inside one sampler read is not a sampling gap')] },
       {
         title: 'accessibility.spec.ts',
         file: 'accessibility.spec.ts',
@@ -923,7 +923,7 @@ describe('verify:ui run Playwright is given', () => {
     expect(args.filter((a) => a.startsWith('--project'))).toEqual(['--project=chromium']);
     expect(args.filter((a) => a.startsWith('--retries'))).toEqual(['--retries=0']);
     expect(args).toContain('--reporter=line,json');
-    expect(args).not.toContain('--grep-invert'); // verify:flow skips the G gates; verify:ui is where they run
+    expect(args).not.toContain('--grep-invert'); // verify:ui runs the gate SELF-TESTS (UI_SPECS); the GATE G page checks in e2e/ui-*.spec.ts are not in UI_SPECS
     expect(args).not.toContain('--grep');
     const output = args[args.indexOf('--output') + 1];
     expect(resolve(output).startsWith(resolve(tmpdir()) + sep)).toBe(true);
@@ -977,7 +977,7 @@ describe('verify:ui bundle', () => {
     expect(summary.git_sha).toMatch(/^[0-9a-f]{40}$/);
     expect(summary.results).toEqual([
       { name: 'ui-gates.spec.ts: HC-UIG-001 noHorizontalScroll fails a 600 px block', status: 'pass', duration_ms: 801 },
-      { name: 'ui-gates-sampler.spec.ts: HC-UIG-007 (a) a 30ms block is not a sampling gap', status: 'pass', duration_ms: 801 }, // "30 ms" is written "30ms", see HC-EVU-020
+      { name: 'ui-gates-sampler.spec.ts: HC-UIG-007 (a) a 30ms block inside one sampler read is not a sampling gap', status: 'pass', duration_ms: 801 }, // a listed title: "30 ms" is written "30ms", see HC-EVU-020
       { name: 'accessibility.spec.ts: E2E-A11Y /inbox has no serious axe violations', status: 'fail', duration_ms: 90 },
       { name: 'tailwind4-styles.spec.ts: TW4-001 the inbox keeps its styles', status: 'skipped', duration_ms: 0 },
     ]);
@@ -1107,69 +1107,94 @@ describe('verify:ui bundle', () => {
 });
 
 describe('verify:ui result names', () => {
-  it('HC-EVU-020: "<N> ms <word>" is written "<N>ms", because the writer reads "ms <word>" as Ms <Name> and refuses the whole bundle', async () => {
+  // The 18 names verify:ui glues ("<N> ms" -> "<N>ms"), copied from the real `playwright test <4 specs> --project=chromium
+  // --list --reporter=json` run through flow.mjs sanitizeName. Written out here, not imported, so a change to the list in
+  // ui.mjs fails this test.
+  const LISTED = [
+    'ui-gates-sampler.spec.ts: HC-UIG-007 (a) a 30 ms block inside one sampler read is not a sampling gap',
+    'ui-gates-sampler.spec.ts: HC-UIG-007 (b) a 60 ms block inside one sampler read is a sampling gap above 40 ms',
+    'ui-gates-sampler.spec.ts: HC-UIG-007 (c) a 55 ms block inside one sampler read during a navigation passes the 70 ms boun',
+    'ui-gates-sampler.spec.ts: HC-UIG-007 (d) a 90 ms block during a navigation is a sampling gap above 70 ms',
+    'ui-gates-sampler.spec.ts: HC-UIG-007 (e) a 55 ms block inside one sampler read during an overlay open passes the 70 ms b',
+    'ui-gates-sampler.spec.ts: HC-UIG-007 (f) the same 55 ms block with no kind (an interaction) still fails the 40 ms bound',
+    'ui-gates-sampler.spec.ts: HC-UIG-007 (g) a 75 ms block during an overlay open is a sampling gap above 70 ms',
+    'ui-gates.spec.ts: HC-UIG-005 maxEventDuration reports a 120 ms busy click as 100 ms and ignores earlier events',
+    'ui-gates.spec.ts: HC-UIG-006 (h2) stillnessProbe fails: the route container re-fades inside the 240 ms window after it h',
+    'ui-gates.spec.ts: HC-UIG-006 (l) stillnessProbe fails: nested 150 ms translate of a data-t0 node inside the route-fade w',
+    'ui-gates.spec.ts: HC-UIG-006 (n) stillnessProbe fails: the main thread blocks 150 ms during the trigger so the sampler h',
+    'ui-gates.spec.ts: HC-UIG-006 pass-2 stillnessProbe passes: navigation with a 200 ms opacity-only route fade then stillne',
+    'ui-gates.spec.ts: HC-UIG-006 sampling check rejects too few samples and a gap over 40 ms and passes a 20 ms cadence',
+    'ui-gates.spec.ts: HC-UIG-008 sampling check bounds a page change at 70 ms keeps 40 ms elsewhere and keeps the 40 ms mini',
+    'ui-gates.spec.ts: HC-UIG-009 sampling check bounds an overlay open at 70 ms with its own text keeps 40 ms elsewhere and',
+    'ui-gates.spec.ts: HC-UIG-010 (d) work that blocks the main thread after the trigger still fails the 70 ms gap bound',
+    'ui-gates.spec.ts: HC-UIG-010 (f) a settled start page lets a normal 200 ms route fade pass (lazyRoute false)',
+    'ui-gates.spec.ts: HC-UIG-010 (f) a settled start page lets a normal 200 ms route fade pass (lazyRoute true)',
+  ];
+  const glue = (name: string) => name.replace(/(\d) ms\b/g, '$1ms');
+  const oneTest = (file: string, title: string) => ({
+    suites: [
+      {
+        title: file,
+        file,
+        specs: [{ title, file, tests: [{ status: 'expected', results: [{ status: 'passed', duration: 5 }] }] }],
+      },
+    ],
+  });
+
+  it('HC-EVU-020: the 18 real titles that hold "<N> ms <word>" are written "<N>ms" (the writer reads "ms <word>" as Ms <Name>); the other real titles are unchanged', async () => {
     // Seen in the first real run: the evidence guard (name_context) refused the bundle (exit 3) on titles such as "a 30 ms block".
-    // The guard is not loosened; the unit is glued to its number. Nothing else in a name changes and no result is dropped.
-    // These are the exact titles from `playwright test <4 specs> --project=chromium --list` that hold "<N> ms" (the real
-    // titles, not paraphrases: only these prove the guard accepts the rewritten names).
-    const titles = [
-      'HC-UIG-007 (a) a 30 ms block inside one sampler read is not a sampling gap',
-      'HC-UIG-007 (b) a 60 ms block inside one sampler read is a sampling gap above 40 ms',
-      'HC-UIG-007 (c) a ~55 ms block inside one sampler read during a navigation passes the 70 ms bound',
-      'HC-UIG-007 (d) a ~90 ms block during a navigation is a sampling gap above 70 ms',
-      'HC-UIG-007 (e) a ~55 ms block inside one sampler read during an overlay open passes the 70 ms bound',
-      'HC-UIG-007 (f) the same ~55 ms block with no kind (an interaction) still fails the 40 ms bound',
-      'HC-UIG-007 (g) a ~75 ms block during an overlay open is a sampling gap above 70 ms',
-      'HC-UIG-005 maxEventDuration reports a 120 ms busy click as >= 100 ms and ignores earlier events',
-      'HC-UIG-006 (g) stillnessProbe fails: route fade that takes longer than 240 ms',
-      'HC-UIG-006 (h2) stillnessProbe fails: the route container re-fades inside the 240 ms window, after it had settled',
-      'HC-UIG-006 (l) stillnessProbe fails: nested 150 ms translate of a [data-t0] node inside the route-fade window',
-      'HC-UIG-006 (m) stillnessProbe fails: lazy route: a fetch that starts after the trigger returns, then a [data-t0] transform after the 800 ms window',
-      'HC-UIG-006 (n) stillnessProbe fails: the main thread blocks 150 ms during the trigger, so the sampler has a gap',
-      'HC-UIG-006 pass-2 stillnessProbe passes: navigation with a 200 ms opacity-only route fade, then stillness',
-      'HC-UIG-006 pass-3 stillnessProbe passes: lazy route: a fetch that starts after the trigger returns and takes 1200 ms, then stillness',
-      'HC-UIG-006 sampling check rejects too few samples and a gap over 40 ms, and passes a 20 ms cadence',
-      'HC-UIG-008 sampling check bounds a page change at 70 ms, keeps 40 ms elsewhere, and keeps the 40 ms minimum',
-      'HC-UIG-009 sampling check bounds an overlay open at 70 ms with its own text, keeps 40 ms elsewhere, and keeps the 40 ms minimum',
-      'HC-UIG-010 (d) work that blocks the main thread after the trigger still fails the 70 ms gap bound',
-      'HC-UIG-010 (f) a settled start page lets a normal 200 ms route fade pass (lazyRoute false)',
-      'HC-UIG-010 (f) a settled start page lets a normal 200 ms route fade pass (lazyRoute true)',
+    // The guard is not loosened. These are the 21 real (file, title) pairs from `--list` that hold "<N> ms" (89 tests, 19 hold
+    // "<N> ms", 18 of those "<N> ms <word>", plus 3 more used here): only real titles prove the guard accepts the glued names.
+    const sampler = 'ui-gates-sampler.spec.ts';
+    const gates = 'ui-gates.spec.ts';
+    const pairs: [string, string][] = [
+      [sampler, 'HC-UIG-007 (a) a 30 ms block inside one sampler read is not a sampling gap'],
+      [sampler, 'HC-UIG-007 (b) a 60 ms block inside one sampler read is a sampling gap above 40 ms'],
+      [sampler, 'HC-UIG-007 (c) a ~55 ms block inside one sampler read during a navigation passes the 70 ms bound'],
+      [sampler, 'HC-UIG-007 (d) a ~90 ms block during a navigation is a sampling gap above 70 ms'],
+      [sampler, 'HC-UIG-007 (e) a ~55 ms block inside one sampler read during an overlay open passes the 70 ms bound'],
+      [sampler, 'HC-UIG-007 (f) the same ~55 ms block with no kind (an interaction) still fails the 40 ms bound'],
+      [sampler, 'HC-UIG-007 (g) a ~75 ms block during an overlay open is a sampling gap above 70 ms'],
+      [gates, 'HC-UIG-005 maxEventDuration reports a 120 ms busy click as >= 100 ms and ignores earlier events'],
+      [gates, 'HC-UIG-006 (g) stillnessProbe fails: route fade that takes longer than 240 ms'],
+      [gates, 'HC-UIG-006 (h2) stillnessProbe fails: the route container re-fades inside the 240 ms window, after it had settled'],
+      [gates, 'HC-UIG-006 (l) stillnessProbe fails: nested 150 ms translate of a [data-t0] node inside the route-fade window'],
+      [gates, 'HC-UIG-006 (m) stillnessProbe fails: lazy route: a fetch that starts after the trigger returns, then a [data-t0] transform after the 800 ms window'],
+      [gates, 'HC-UIG-006 (n) stillnessProbe fails: the main thread blocks 150 ms during the trigger, so the sampler has a gap'],
+      [gates, 'HC-UIG-006 pass-2 stillnessProbe passes: navigation with a 200 ms opacity-only route fade, then stillness'],
+      [gates, 'HC-UIG-006 pass-3 stillnessProbe passes: lazy route: a fetch that starts after the trigger returns and takes 1200 ms, then stillness'],
+      [gates, 'HC-UIG-006 sampling check rejects too few samples and a gap over 40 ms, and passes a 20 ms cadence'],
+      [gates, 'HC-UIG-008 sampling check bounds a page change at 70 ms, keeps 40 ms elsewhere, and keeps the 40 ms minimum'],
+      [gates, 'HC-UIG-009 sampling check bounds an overlay open at 70 ms with its own text, keeps 40 ms elsewhere, and keeps the 40 ms minimum'],
+      [gates, 'HC-UIG-010 (d) work that blocks the main thread after the trigger still fails the 70 ms gap bound'],
+      [gates, 'HC-UIG-010 (f) a settled start page lets a normal 200 ms route fade pass (lazyRoute false)'],
+      [gates, 'HC-UIG-010 (f) a settled start page lets a normal 200 ms route fade pass (lazyRoute true)'],
     ];
-    const rep = {
-      suites: [
-        {
-          title: 'ui-gates.spec.ts',
-          file: 'ui-gates.spec.ts',
-          specs: titles.map((title) => ({ title, file: 'ui-gates.spec.ts', tests: [{ status: 'expected', results: [{ status: 'passed', duration: 5 }] }] })),
-        },
-      ],
-    };
+    const bySpec = new Map<string, unknown[]>();
+    for (const [file, title] of pairs) {
+      bySpec.set(file, [...(bySpec.get(file) ?? []), { title, file, tests: [{ status: 'expected', results: [{ status: 'passed', duration: 5 }] }] }]);
+    }
+    const rep = { suites: [...bySpec].map(([file, specs]) => ({ title: file, file, specs })) };
     const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: rep }));
     expect(err).not.toMatch(/refused/);
     expect(code).toBe(0);
     const names = JSON.parse(read(join(freshOut(), 'summary.json'))).results.map((r: { name: string }) => r.name);
     const flowMod = await load();
-    // sanitizeName (alphabet, 120 chars) is flow.mjs's and is covered by HC-EVF; the rewrite is the only thing added here
-    // the oracle is the allowlisted rule from ui.mjs (digit, " ms", then a known lowercase unit word), not a looser one
-    const unitRule = /(\d) ms(?= (?:block|bound|busy|cadence|during|elsewhere|gap|minimum|opacity-only|route|translate|window|with|and)\b)/g;
-    expect(names).toEqual(titles.map((t) => flowMod.sanitizeName('ui-gates.spec.ts', t).replace(unitRule, '$1ms')));
-    // "ms," and a trailing "ms" are not followed by a unit word and stay as written (the guard accepts them); no "<N> ms <unit word>" is left
-    expect(names.filter((n: string) => /\d ms (?:block|bound|busy|cadence|during|elsewhere|gap|minimum|opacity-only|route|translate|window|with|and)\b/.test(n))).toEqual([]);
+    const sanitized = pairs.map(([file, title]) => flowMod.sanitizeName(file, title));
+    // every one of the 18 listed names must come out of sanitizeName as listed (the list is real, not paraphrased)
+    expect(sanitized.filter((n: string) => LISTED.includes(n))).toHaveLength(18);
+    expect([...names].sort()).toEqual(sanitized.map((n: string) => (LISTED.includes(n) ? glue(n) : n)).sort());
     expect(names).toHaveLength(21);
+    expect(names.filter((n: string) => LISTED.includes(glue(n)) && n !== glue(n))).toEqual([]); // none left unglued
+    expect(names).toContain(glue(LISTED[0]));
+    // a real title that is not listed is accepted as it is, with its "240 ms" untouched
+    const g = 'ui-gates.spec.ts: HC-UIG-006 (g) stillnessProbe fails: route fade that takes longer than 240 ms';
+    expect(names).toContain(g);
   });
 
-  it('HC-EVU-021: a title the guard still reads as a name is refused with exit 3 and no bundle (the guard is never bypassed): capitalised or lowercase name, "ms:", "ms."', async () => {
-    const report = (title: string) => ({
-      suites: [
-        {
-          title: 'a.spec.ts',
-          file: 'a.spec.ts',
-          specs: [{ title, file: 'a.spec.ts', tests: [{ status: 'expected', results: [{ status: 'passed', duration: 5 }] }] }],
-        },
-      ],
-    });
-    // the second title goes through the "<N> ms" rewrite: a capitalised word after "ms" is a name, so it is left alone and refused
-    // (a lowercase name, "ms:" and "ms." are refused by the guard as they are; a rewrite that glued them would hide them)
+  it('HC-EVU-021: only the exact listed titles are rewritten; any other name after "ms" (any case, "ms:", "ms.", appended) is refused with exit 3 and no bundle', async () => {
+    const report = (title: string, file = 'a.spec.ts') => oneTest(file, title);
+    // None of these is a listed title, so none is rewritten and the guard reads "ms <word>" as "Ms <Name>" and refuses it.
     for (const title of [
       'shows the Patient Name Jane Doe',
       'a 30 ms Jane Doe check',
@@ -1181,16 +1206,29 @@ describe('verify:ui result names', () => {
       'a 30 ms block Jane Doe check',
       'a 30 ms route Smith',
       'a 30 ms with Mary',
+      'a 30 ms with jane doe',
+      'a 30 ms block jane doe',
+      'a 30 ms block check', // looks like a unit, is not a listed title
     ]) {
       const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: report(title) }));
       expect(code, title).toBe(3);
       expect(err, title).toMatch(/evidence guard refused/);
       expect(existsSync(freshOut()), title).toBe(false);
     }
-    // the same unit before a lowercase word is rewritten and accepted (HC-EVU-020)
-    const ok = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: report('a 30 ms block check') }));
+    // a listed title with words appended is a different name: it is not rewritten and is refused
+    // (the listed title is well under 120 characters, so the appended words survive sanitizeName)
+    const listed = 'HC-UIG-007 (a) a 30 ms block inside one sampler read is not a sampling gap';
+    const spec = 'ui-gates-sampler.spec.ts';
+    const bad = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: report(`${listed} jane doe`, spec) }));
+    expect(bad.code).toBe(3);
+    expect(bad.err).toMatch(/evidence guard refused/);
+    expect(existsSync(freshOut())).toBe(false);
+    // the exact listed title is rewritten and accepted
+    const ok = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: report(listed, spec) }));
     expect(ok.code).toBe(0);
-    expect(JSON.parse(read(join(freshOut(), 'summary.json'))).results[0].name).toBe('a.spec.ts: a 30ms block check');
+    expect(JSON.parse(read(join(freshOut(), 'summary.json'))).results[0].name).toBe(
+      'ui-gates-sampler.spec.ts: HC-UIG-007 (a) a 30ms block inside one sampler read is not a sampling gap',
+    );
   });
 });
 
