@@ -727,7 +727,7 @@ describe('cli.mjs', () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// AGU-VERIFY-UI (HC-EVU-001..): `npm run verify:ui` runs the G1-G10 gate self-tests (ui-gates.spec.ts and
+// AGU-VERIFY-UI (HC-EVU-001..): `npm run verify:ui` runs the UI-GATES self-tests (ui-gates.spec.ts and
 // ui-gates-sampler.spec.ts), the axe spec (accessibility.spec.ts) and the styles screenshot spec
 // (tailwind4-styles.spec.ts) once, on a fresh temp backend, into the same kind of text-only bundle as verify:flow.
 // Same stub rule as above: no browser, no backend, no dev server. The refusal lists are the flow.mjs ones, so
@@ -1150,12 +1150,15 @@ describe('verify:ui result names', () => {
     const names = JSON.parse(read(join(freshOut(), 'summary.json'))).results.map((r: { name: string }) => r.name);
     const flowMod = await load();
     // sanitizeName (alphabet, 120 chars) is flow.mjs's and is covered by HC-EVF; the rewrite is the only thing added here
-    expect(names).toEqual(titles.map((t) => flowMod.sanitizeName('ui-gates.spec.ts', t).replace(/ ms\b/g, 'ms')));
-    expect(names.filter((n: string) => /\d ms\b/.test(n))).toEqual([]);
+    // the oracle is the allowlisted rule from ui.mjs (digit, " ms", then a known lowercase unit word), not a looser one
+    const unitRule = /(\d) ms(?= (?:block|bound|busy|cadence|during|elsewhere|gap|minimum|opacity-only|route|translate|window|with|and)\b)/g;
+    expect(names).toEqual(titles.map((t) => flowMod.sanitizeName('ui-gates.spec.ts', t).replace(unitRule, '$1ms')));
+    // "ms," and a trailing "ms" are not followed by a unit word and stay as written (the guard accepts them); no "<N> ms <unit word>" is left
+    expect(names.filter((n: string) => /\d ms (?:block|bound|busy|cadence|during|elsewhere|gap|minimum|opacity-only|route|translate|window|with|and)\b/.test(n))).toEqual([]);
     expect(names).toHaveLength(21);
   });
 
-  it('HC-EVU-021: a title the guard still reads as a name is refused with exit 3 and no bundle (the guard is never bypassed), also when the rewrite sees it', async () => {
+  it('HC-EVU-021: a title the guard still reads as a name is refused with exit 3 and no bundle (the guard is never bypassed): capitalised or lowercase name, "ms:", "ms."', async () => {
     const report = (title: string) => ({
       suites: [
         {
@@ -1166,7 +1169,15 @@ describe('verify:ui result names', () => {
       ],
     });
     // the second title goes through the "<N> ms" rewrite: a capitalised word after "ms" is a name, so it is left alone and refused
-    for (const title of ['shows the Patient Name Jane Doe', 'a 30 ms Jane Doe check']) {
+    // (a lowercase name, "ms:" and "ms." are refused by the guard as they are; a rewrite that glued them would hide them)
+    for (const title of [
+      'shows the Patient Name Jane Doe',
+      'a 30 ms Jane Doe check',
+      'a 30 ms jane doe check',
+      'a 30 ms: Jane Doe check',
+      'a 30 ms. Jane Doe check',
+      'a 30 ms: jane doe check',
+    ]) {
       const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: report(title) }));
       expect(code, title).toBe(3);
       expect(err, title).toMatch(/evidence guard refused/);

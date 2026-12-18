@@ -1,10 +1,11 @@
 // AGU-VERIFY-UI: `npm run verify:ui -- --row <ID> [--out <dir> | --commit]`.
 //
 // Runs the UI-GATES self-tests (e2e/ui-gates.spec.ts HC-UIG-001..006, 008..012 and e2e/ui-gates-sampler.spec.ts
-// HC-UIG-007; each test names the gate helper it checks, and not every gate has a self-test), the axe accessibility spec (e2e/accessibility.spec.ts) and the styles screenshot spec
-// (e2e/tailwind4-styles.spec.ts) once, on a backend whose data folder is a fresh temp folder, and writes ONE text-only
-// bundle through writeBundle. Same contract, refusals and exit codes as flow.mjs (read its header; the refusal lists
-// are imported from there, so there is one copy). The summary lists every gate, axe and styles test by name.
+// HC-UIG-007; each test names the gate helper it checks, and not every gate has a self-test), the axe accessibility
+// spec (e2e/accessibility.spec.ts) and the styles screenshot spec (e2e/tailwind4-styles.spec.ts) once, on a backend
+// whose data folder is a fresh temp folder, and writes ONE text-only bundle through writeBundle. Same contract,
+// refusals and exit codes as flow.mjs (read its header; the refusal lists are imported from there, so there is one
+// copy). The summary lists every gate, axe and styles test by name.
 //
 // Owner EVIDENCE-TEXT-ONLY: a bundle holds manifest.json, summary.json and backend.log, nothing else. Screenshots and
 // traces never enter it. The failed-test screenshots go to the artifacts folder this command prints. The styles spec
@@ -49,6 +50,8 @@ export const UI_SPECS = [
 ];
 // Kept as flow.mjs has it. If the seeding of these specs ever creates another profile name, writeBundle refuses the
 // bundle (exit 3); the allowlist is not widened here.
+// "<N> ms <unit word>" -> "<N>ms <unit word>", only before the lowercase unit words the real titles use (see run()).
+const MS_UNIT_RE = /(\d) ms(?= (?:block|bound|busy|cadence|during|elsewhere|gap|minimum|opacity-only|route|translate|window|with|and)\b)/g;
 const SYNTHETIC_PROFILES = ['Playwright E2E Profile'];
 const SCREENSHOTS = join(FRONTEND, 'test-results', 'tw4-shots'); // SHOTS in e2e/tailwind4-styles.spec.ts, relative to FRONTEND
 const USAGE = 'usage: npm run verify:ui -- --row <ID> [--out <dir> | --commit]   (a relative --out is relative to the folder you ran npm in)';
@@ -251,12 +254,13 @@ export async function runUi({
     let results = [];
     try {
       // The writer's name_context rule reads "ms <word>" as "Ms <Name>" and refuses the whole bundle; some titles
-      // here say e.g. "a 30 ms block". The guard stays as it is; the unit is glued to its number ("30ms"). Only a
-      // lowercase "ms" followed by a lowercase word is rewritten: "30 ms Jane Doe" stays and the guard still refuses
-      // it. Nothing else in a name changes and no result is dropped.
+      // here say e.g. "a 30 ms block". The guard stays as it is; the unit is glued to its number ("30ms"), but only
+      // before one of the unit words the real titles use (MS_UNIT_RE, all lowercase). Any other word after "ms"
+      // (a name, in any case, or punctuation) reaches the guard unchanged and is refused. Nothing else in a name
+      // changes and no result is dropped.
       results = collectResults(JSON.parse(readFileSync(resultsFile, 'utf8')).suites).map((r) => ({
         ...r,
-        name: r.name.replace(/(\d) ms\b(?! [A-Z])/g, '$1ms'),
+        name: r.name.replace(MS_UNIT_RE, '$1ms'),
       }));
     } catch (err) {
       stderr.write(`verify:ui: no usable Playwright results (${err.message}), no bundle written.\n`);
