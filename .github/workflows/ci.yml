@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
+      frontend: ${{ steps.scope.outputs.frontend }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -433,6 +434,90 @@ jobs:
         run: |
           echo "E2E shards: $RESULT"
           case "$RESULT" in success|skipped) exit 0 ;; *) exit 1 ;; esac
+
+  # AGU-VERIFY-CI (owner AGENTIC-UP-Q8): run the real-backend flow specs once and upload the text-only bundle that
+  # `npm run verify:flow` writes. Fails closed like the jobs above: it is skipped only when `changes` SUCCEEDED and
+  # printed frontend=false, so a push event, a failed or a silent `changes` job still runs it. The bundle is the only
+  # upload: Playwright traces carry full response bodies and stay out of it.
+  verify-flow:
+    name: Verify Flow Bundle
+    runs-on: ubuntu-24.04  # Playwright has no chromium build for ubuntu26.04 (ubuntu-latest from 2026-10-23)
+    needs: changes
+    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.frontend == 'false') }}
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: src/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: src/frontend
+        run: npm ci
+
+      - name: Resolve Playwright version
+        id: pw
+        run: |
+          echo "version=$(node -p "require('./src/frontend/package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
+      - name: Install Playwright browsers
+        working-directory: src/frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: src/backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y libsqlcipher-dev
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r src/backend/requirements.txt
+
+      - name: Fetch the embedding model (explicit one-time download; the backend loads it offline)
+        working-directory: src/backend
+        run: python scripts/download_models.py embedding
+
+      # The row id has no long digit run (flow.mjs and the bundle guard refuse 6 or more digits in a row), so it uses
+      # the PR number, never the run id.
+      - name: Run verify:flow (writes the text-only bundle)
+        working-directory: src/frontend
+        run: npm run verify:flow -- --row "$ROW" --out "$RUNNER_TEMP/verify-flow-bundle"
+        env:
+          CI: true
+          ROW: ${{ github.event_name == 'pull_request' && format('CI-PR-{0}', github.event.pull_request.number) || 'CI-MAIN' }}
+
+      - name: Require the verify:flow bundle (fail closed)
+        if: ${{ !cancelled() }}
+        run: |
+          if ! test -s "$RUNNER_TEMP/verify-flow-bundle/manifest.json"; then
+            echo "::error::verify:flow wrote no bundle (no manifest.json). The evidence for this PR is missing, so this job cannot pass. Read the verify:flow refusal or exit-3 line in the step above and fix that cause. Do not skip this job or add continue-on-error."
+            exit 1
+          fi
+
+      - name: Upload the verify:flow bundle
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-flow-bundle
+          path: ${{ runner.temp }}/verify-flow-bundle/
+          if-no-files-found: error
+          retention-days: 14
 
   g3-preview:
     name: G3 on Production Build
