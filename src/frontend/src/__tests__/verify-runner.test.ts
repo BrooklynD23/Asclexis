@@ -148,7 +148,7 @@ describe('preflight (a) the patient-data gate', () => {
       process.env.VITEST_WORKER_ID = worker;
     }
     if (real.pass) expect(result).toEqual({ ok: true, sha: SHA });
-    else expect(result).toEqual({ ok: false, text: expect.stringContaining([...real.hits, real.error].filter(Boolean)[0]) });
+    else expect(result).toEqual({ ok: false, text: expect.stringContaining([...real.hits, real.error].filter(Boolean)[0] as string) });
     expect(JSON.stringify(result)).not.toContain('zz-planted.db'); // the planted tree was never looked at
   });
 
