@@ -28,9 +28,9 @@
 // 3 = no bundle was written (writeBundle refused, or Playwright produced no results). Never 0 without a bundle.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeBundle } from './bundle.mjs';
 import { DEFAULT_PORTS, preflight, withScratch } from './runner.mjs';
@@ -42,7 +42,6 @@ export { DEFAULT_PORTS, REFUSED_ENV, REFUSED_ENV_PREFIXES, REFUSED_ENV_WHY, isPo
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FRONTEND = resolve(HERE, '../..');
 const REPO_ROOT = resolve(FRONTEND, '..', '..');
-const REAL_TMPDIR = realpathSync(tmpdir()); // captured once at load, same as bundle.mjs
 
 export const EVIDENCE_DIR = join(REPO_ROOT, 'docs/evidence');
 export const FLOW_SPECS = [
@@ -116,21 +115,6 @@ export function sanitizeName(file, title) {
     .slice(0, 120)
     .trimEnd();
   return RESULT_NAME.test(name) ? name : 'unnamed test';
-}
-
-// NOT CALLED. The live gate root is the private gateRoot in runner.mjs (preflight calls it; no caller can pass a root).
-// This copy stays only because HC-EVU-022 requires it, identical, in flow.mjs and ui.mjs; delete both with that check.
-// Test hook, never an argument: same rule as bundle.mjs. A vitest worker may point the pre-run gate at a temp tree
-// strictly inside the OS temp folder as it was when this module loaded.
-function gateRoot() {
-  const hook = process.env.HC_EVB_TEST_GATE_ROOT;
-  if (!hook || !process.env.VITEST || !process.env.VITEST_WORKER_ID) return REPO_ROOT;
-  try {
-    const real = realpathSync(resolve(hook));
-    return real.startsWith(REAL_TMPDIR + sep) ? real : REPO_ROOT;
-  } catch {
-    return REPO_ROOT;
-  }
 }
 
 function summaryStatus(test) {

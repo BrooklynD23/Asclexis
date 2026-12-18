@@ -20,9 +20,9 @@
 // 3 = no bundle was written (writeBundle refused, or Playwright produced no results). Never 0 without a bundle.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeBundle } from './bundle.mjs';
 import {
@@ -35,8 +35,6 @@ import { preflight, withScratch } from './runner.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FRONTEND = resolve(HERE, '../..');
-const REPO_ROOT = resolve(FRONTEND, '..', '..');
-const REAL_TMPDIR = realpathSync(tmpdir()); // captured once at load, same as bundle.mjs
 
 export const UI_SPECS = [
   'e2e/ui-gates.spec.ts',
@@ -90,20 +88,6 @@ export function parseUiArgs(argv) {
   const parsed = parseArgs(argv);
   if (parsed.ok && parsed.commit) parsed.out = join(EVIDENCE_DIR, parsed.row, 'ui');
   return parsed;
-}
-
-// NOT CALLED. The live gate root is the private gateRoot in runner.mjs (preflight calls it; no caller can pass a root).
-// This copy stays only because HC-EVU-022 requires it, identical, in flow.mjs and ui.mjs; delete both with that check.
-// Copied from flow.mjs gateRoot. Test hook, never an argument: same rule as bundle.mjs.
-function gateRoot() {
-  const hook = process.env.HC_EVB_TEST_GATE_ROOT;
-  if (!hook || !process.env.VITEST || !process.env.VITEST_WORKER_ID) return REPO_ROOT;
-  try {
-    const real = realpathSync(resolve(hook));
-    return real.startsWith(REAL_TMPDIR + sep) ? real : REPO_ROOT;
-  } catch {
-    return REPO_ROOT;
-  }
 }
 
 // Copied from flow.mjs summaryStatus.
@@ -195,8 +179,6 @@ export async function runUi({
   const outDir = parsed.out ?? join(tmpdir(), `evf-bundle-${row}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   if (existsSync(outDir)) return refuse(`${outDir} already exists; write the bundle to a new folder.`);
 
-  // (a) the patient-data gate, (b) the refused environment, (c) ports, (d) the git commit: runner.mjs preflight. It checks
-  // REFUSED_ENV, REFUSED_ENV_PREFIXES, REFUSED_ENV_WHY and isPortInUse itself; flow.mjs re-exports them (a caller cannot pass a shorter list).
   const check = await preflight({ env, ports });
   if (!check.ok) return refuse(check.text);
   const { sha } = check;
