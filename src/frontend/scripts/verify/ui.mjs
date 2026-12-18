@@ -1,7 +1,7 @@
 // AGU-VERIFY-UI: `npm run verify:ui -- --row <ID> [--out <dir> | --commit]`.
 //
-// Runs the UI gate self-tests (G1-G10: e2e/ui-gates.spec.ts HC-UIG-001..006, 008..012 and e2e/ui-gates-sampler.spec.ts
-// HC-UIG-007, 011), the axe accessibility spec (e2e/accessibility.spec.ts) and the styles screenshot spec
+// Runs the UI-GATES self-tests (e2e/ui-gates.spec.ts HC-UIG-001..006, 008..012 and e2e/ui-gates-sampler.spec.ts
+// HC-UIG-007; each test names the gate helper it checks, and not every gate has a self-test), the axe accessibility spec (e2e/accessibility.spec.ts) and the styles screenshot spec
 // (e2e/tailwind4-styles.spec.ts) once, on a backend whose data folder is a fresh temp folder, and writes ONE text-only
 // bundle through writeBundle. Same contract, refusals and exit codes as flow.mjs (read its header; the refusal lists
 // are imported from there, so there is one copy). The summary lists every gate, axe and styles test by name.
@@ -19,7 +19,7 @@
 // 3 = no bundle was written (writeBundle refused, or Playwright produced no results). Never 0 without a bundle.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -231,6 +231,14 @@ export async function runUi({
       FORCE_COLOR: '0',
     };
 
+    // The shots folder is shared and gitignored: say how many files it held before this run, so none is taken for this run's.
+    let shotsBefore = 0;
+    try {
+      shotsBefore = existsSync(SCREENSHOTS) ? readdirSync(SCREENSHOTS).length : 0;
+    } catch {
+      shotsBefore = 0;
+    }
+
     let run;
     try {
       run = await runPlaywright({ args, env: childEnv, cwd: FRONTEND });
@@ -242,12 +250,13 @@ export async function runUi({
 
     let results = [];
     try {
-      // The writer's name_context rule reads "ms <word>" as "Ms <Name>" and refuses the whole bundle; 18 of the 89 titles
-      // here say e.g. "a 30 ms block". The guard stays as it is; the unit is glued to its number ("30ms"). Nothing
-      // else in a name changes and no result is dropped.
+      // The writer's name_context rule reads "ms <word>" as "Ms <Name>" and refuses the whole bundle; some titles
+      // here say e.g. "a 30 ms block". The guard stays as it is; the unit is glued to its number ("30ms"). Only a
+      // lowercase "ms" followed by a lowercase word is rewritten: "30 ms Jane Doe" stays and the guard still refuses
+      // it. Nothing else in a name changes and no result is dropped.
       results = collectResults(JSON.parse(readFileSync(resultsFile, 'utf8')).suites).map((r) => ({
         ...r,
-        name: r.name.replace(/(\d) ms\b/g, '$1ms'),
+        name: r.name.replace(/(\d) ms\b(?! [A-Z])/g, '$1ms'),
       }));
     } catch (err) {
       stderr.write(`verify:ui: no usable Playwright results (${err.message}), no bundle written.\n`);
@@ -290,7 +299,7 @@ export async function runUi({
     for (const r of results) say(`  ${r.status}: ${r.name}`);
     say(`bundle: ${outDir}${commit ? ' (evidence folder, not committed to git)' : ''}`);
     say(`artifacts: ${artifacts}`);
-    say(`screenshots: ${SCREENSHOTS}`);
+    say(`screenshots: ${SCREENSHOTS}${shotsBefore ? ` (also holds ${shotsBefore} item${shotsBefore === 1 ? '' : 's'} from before this run)` : ''}`);
     return run.status;
   } finally {
     rmSync(scratch, { recursive: true, force: true });

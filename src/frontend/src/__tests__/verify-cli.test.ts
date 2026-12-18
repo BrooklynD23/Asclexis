@@ -747,7 +747,7 @@ const UI_SPECS = [
   'e2e/tailwind4-styles.spec.ts',
 ];
 
-async function runUiCli(argv: string[], s: Stub, extra: { env?: Record<string, string | undefined>; ports?: number[] | 'default' } = {}) {
+async function runUiCli(argv: string[], s: Stub, extra: { env?: Record<string, string | undefined>; ports?: number[] } = {}) {
   const ui = await loadUi();
   const out = collector();
   const err = collector();
@@ -755,7 +755,7 @@ async function runUiCli(argv: string[], s: Stub, extra: { env?: Record<string, s
     argv,
     env: extra.env ?? flowEnv(),
     runPlaywright: s.fn,
-    ...(extra.ports === 'default' ? {} : { ports: extra.ports ?? [] }),
+    ports: extra.ports ?? [],
     stdout: out,
     stderr: err,
   });
@@ -890,7 +890,7 @@ describe('verify:ui refusals before the run', () => {
     expect(code).toBe(0);
   });
 
-  it('HC-EVU-008: (c) a busy port is refused (an injected port, and the default 8000/3000 with 3000 bound here)', async () => {
+  it('HC-EVU-008: (c) a busy port is refused (an injected port bound here; the real 8000/3000 are never bound by a test)', async () => {
     const server = createServer();
     await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
     const port = (server.address() as { port: number }).port;
@@ -905,19 +905,6 @@ describe('verify:ui refusals before the run', () => {
       expect(evfTemps()).toEqual(before);
     } finally {
       await new Promise<void>((ok) => server.close(() => ok()));
-    }
-    // default ports: hold 3000 here (if something else already holds it, it is in use all the same)
-    const three = createServer();
-    three.on('error', () => {});
-    await new Promise<void>((ok) => three.listen(3000, '127.0.0.1', () => ok()).on('error', () => ok()));
-    try {
-      const s = stub();
-      const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], s, { ports: 'default' });
-      expect(code).toBe(2);
-      expect(err).toMatch(/port (8000|3000) is in use/);
-      expect(s.calls).toHaveLength(0);
-    } finally {
-      await new Promise<void>((ok) => (three.listening ? three.close(() => ok()) : ok()));
     }
   });
 });
@@ -1053,8 +1040,11 @@ describe('verify:ui bundle', () => {
   });
 
   it('HC-EVU-015: no image or trace ever enters the bundle; the artifacts and screenshots folders are printed and kept, files the run did not make are left alone', async () => {
-    const shots = join(FRONTEND, 'test-results', 'tw4-shots');
+    const results = join(FRONTEND, 'test-results');
+    const shots = join(results, 'tw4-shots');
     const marker = join(shots, 'evu-test-marker-not-ours.txt');
+    // remove only what this test created: a developer's earlier Playwright output in test-results must survive
+    const hadResults = existsSync(results);
     const hadShots = existsSync(shots);
     mkdirSync(shots, { recursive: true });
     writeFileSync(marker, 'not made by the run');
@@ -1077,11 +1067,14 @@ describe('verify:ui bundle', () => {
       expect(out).toContain(`artifacts: ${artifacts}`);
       expect(existsSync(join(artifacts, 'test-results', 'a11y-failed', 'test-failed-1.png'))).toBe(true); // kept
       expect(artifacts.startsWith(resolve(freshOut()))).toBe(false);
-      expect(out).toContain(`screenshots: ${shots}`);
+      // the folder is shared and may hold files from earlier runs (here at least the marker): the output says so
+      expect(out).toContain(`screenshots: ${shots} (also holds `);
+      expect(out).toMatch(/\(also holds \d+ items? from before this run\)/);
       expect(existsSync(marker)).toBe(true); // a file the run did not create is not deleted
     } finally {
       rmSync(marker, { force: true });
-      if (!hadShots) rmSync(join(FRONTEND, 'test-results'), { recursive: true, force: true });
+      if (!hadShots) rmSync(shots, { recursive: true, force: true });
+      if (!hadResults) rmSync(results, { recursive: true, force: true });
     }
   });
 
@@ -1115,14 +1108,32 @@ describe('verify:ui bundle', () => {
 
 describe('verify:ui result names', () => {
   it('HC-EVU-020: "<N> ms <word>" is written "<N>ms", because the writer reads "ms <word>" as Ms <Name> and refuses the whole bundle', async () => {
-    // Seen in the first real run: 18 of the 89 titles hold e.g. "a 30 ms block"; the evidence guard (name_context) refused the bundle, exit 3.
+    // Seen in the first real run: the evidence guard (name_context) refused the bundle (exit 3) on titles such as "a 30 ms block".
     // The guard is not loosened; the unit is glued to its number. Nothing else in a name changes and no result is dropped.
+    // These are the exact titles from `playwright test <4 specs> --project=chromium --list` that hold "<N> ms" (the real
+    // titles, not paraphrases: only these prove the guard accepts the rewritten names).
     const titles = [
       'HC-UIG-007 (a) a 30 ms block inside one sampler read is not a sampling gap',
-      'HC-UIG-005 maxEventDuration reports a 120 ms busy click as 100 ms and ignores earlier events',
+      'HC-UIG-007 (b) a 60 ms block inside one sampler read is a sampling gap above 40 ms',
+      'HC-UIG-007 (c) a ~55 ms block inside one sampler read during a navigation passes the 70 ms bound',
+      'HC-UIG-007 (d) a ~90 ms block during a navigation is a sampling gap above 70 ms',
+      'HC-UIG-007 (e) a ~55 ms block inside one sampler read during an overlay open passes the 70 ms bound',
+      'HC-UIG-007 (f) the same ~55 ms block with no kind (an interaction) still fails the 40 ms bound',
+      'HC-UIG-007 (g) a ~75 ms block during an overlay open is a sampling gap above 70 ms',
+      'HC-UIG-005 maxEventDuration reports a 120 ms busy click as >= 100 ms and ignores earlier events',
+      'HC-UIG-006 (g) stillnessProbe fails: route fade that takes longer than 240 ms',
+      'HC-UIG-006 (h2) stillnessProbe fails: the route container re-fades inside the 240 ms window, after it had settled',
+      'HC-UIG-006 (l) stillnessProbe fails: nested 150 ms translate of a [data-t0] node inside the route-fade window',
+      'HC-UIG-006 (m) stillnessProbe fails: lazy route: a fetch that starts after the trigger returns, then a [data-t0] transform after the 800 ms window',
+      'HC-UIG-006 (n) stillnessProbe fails: the main thread blocks 150 ms during the trigger, so the sampler has a gap',
+      'HC-UIG-006 pass-2 stillnessProbe passes: navigation with a 200 ms opacity-only route fade, then stillness',
+      'HC-UIG-006 pass-3 stillnessProbe passes: lazy route: a fetch that starts after the trigger returns and takes 1200 ms, then stillness',
+      'HC-UIG-006 sampling check rejects too few samples and a gap over 40 ms, and passes a 20 ms cadence',
+      'HC-UIG-008 sampling check bounds a page change at 70 ms, keeps 40 ms elsewhere, and keeps the 40 ms minimum',
+      'HC-UIG-009 sampling check bounds an overlay open at 70 ms with its own text, keeps 40 ms elsewhere, and keeps the 40 ms minimum',
       'HC-UIG-010 (d) work that blocks the main thread after the trigger still fails the 70 ms gap bound',
-      'HC-UIG-006 (h2) the route container re-fades inside the 240 ms window after it',
-      'HC-UIG-009 an overlay open at 70 ms with its own text keeps 40 ms elsewhere and the list items stay',
+      'HC-UIG-010 (f) a settled start page lets a normal 200 ms route fade pass (lazyRoute false)',
+      'HC-UIG-010 (f) a settled start page lets a normal 200 ms route fade pass (lazyRoute true)',
     ];
     const rep = {
       suites: [
@@ -1137,29 +1148,34 @@ describe('verify:ui result names', () => {
     expect(err).not.toMatch(/refused/);
     expect(code).toBe(0);
     const names = JSON.parse(read(join(freshOut(), 'summary.json'))).results.map((r: { name: string }) => r.name);
-    expect(names).toEqual([
-      'ui-gates.spec.ts: HC-UIG-007 (a) a 30ms block inside one sampler read is not a sampling gap',
-      'ui-gates.spec.ts: HC-UIG-005 maxEventDuration reports a 120ms busy click as 100ms and ignores earlier events',
-      'ui-gates.spec.ts: HC-UIG-010 (d) work that blocks the main thread after the trigger still fails the 70ms gap bound',
-      'ui-gates.spec.ts: HC-UIG-006 (h2) the route container re-fades inside the 240ms window after it',
-      'ui-gates.spec.ts: HC-UIG-009 an overlay open at 70ms with its own text keeps 40ms elsewhere and the list items stay',
-    ]);
+    const flowMod = await load();
+    // sanitizeName (alphabet, 120 chars) is flow.mjs's and is covered by HC-EVF; the rewrite is the only thing added here
+    expect(names).toEqual(titles.map((t) => flowMod.sanitizeName('ui-gates.spec.ts', t).replace(/ ms\b/g, 'ms')));
+    expect(names.filter((n: string) => /\d ms\b/.test(n))).toEqual([]);
+    expect(names).toHaveLength(21);
   });
 
-  it('HC-EVU-021: a title the guard still reads as a name is refused with exit 3 and no bundle (the guard is never bypassed)', async () => {
-    const rep = {
+  it('HC-EVU-021: a title the guard still reads as a name is refused with exit 3 and no bundle (the guard is never bypassed), also when the rewrite sees it', async () => {
+    const report = (title: string) => ({
       suites: [
         {
           title: 'a.spec.ts',
           file: 'a.spec.ts',
-          specs: [{ title: 'shows the Patient Name Jane Doe', file: 'a.spec.ts', tests: [{ status: 'expected', results: [{ status: 'passed', duration: 5 }] }] }],
+          specs: [{ title, file: 'a.spec.ts', tests: [{ status: 'expected', results: [{ status: 'passed', duration: 5 }] }] }],
         },
       ],
-    };
-    const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: rep }));
-    expect(code).toBe(3);
-    expect(err).toMatch(/evidence guard refused/);
-    expect(existsSync(freshOut())).toBe(false);
+    });
+    // the second title goes through the "<N> ms" rewrite: a capitalised word after "ms" is a name, so it is left alone and refused
+    for (const title of ['shows the Patient Name Jane Doe', 'a 30 ms Jane Doe check']) {
+      const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: report(title) }));
+      expect(code, title).toBe(3);
+      expect(err, title).toMatch(/evidence guard refused/);
+      expect(existsSync(freshOut()), title).toBe(false);
+    }
+    // the same unit before a lowercase word is rewritten and accepted (HC-EVU-020)
+    const ok = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: report('a 30 ms block check') }));
+    expect(ok.code).toBe(0);
+    expect(JSON.parse(read(join(freshOut(), 'summary.json'))).results[0].name).toBe('a.spec.ts: a 30ms block check');
   });
 });
 
@@ -1195,8 +1211,23 @@ describe('verify:ui cli.mjs and package.json', () => {
   it('HC-EVU-019: ui.mjs takes the refusal lists from flow.mjs by import and does not carry its own copy', () => {
     const text = read(join(SCRIPTS, 'ui.mjs'));
     expect(text).toMatch(/from '\.\/flow\.mjs'/);
-    for (const name of ['REFUSED_ENV', 'REFUSED_ENV_PREFIXES', 'REFUSED_ENV_WHY']) expect(text, name).toMatch(new RegExp(`\\b${name}\\b`));
+    for (const name of ['REFUSED_ENV', 'REFUSED_ENV_PREFIXES', 'REFUSED_ENV_WHY', 'DEFAULT_PORTS', 'isPortInUse']) expect(text, name).toMatch(new RegExp(`\\b${name}\\b`));
     expect(text).not.toMatch(/\bAUDIT_LOG_ENABLED\b|\bSQL_ECHO\b|\bUVICORN_ENV_FILE\b/); // the names themselves live only in flow.mjs
     expect(text).not.toMatch(/\bimport\s*\(|\brequire\s*\(/);
+  });
+
+  it('HC-EVU-022: each helper ui.mjs copies from flow.mjs is the same text there (a fix to one reaches the other, or this test fails)', () => {
+    const flowText = read(join(SCRIPTS, 'flow.mjs'));
+    const uiText = read(join(SCRIPTS, 'ui.mjs'));
+    const fn = (text: string, name: string) => text.match(new RegExp(`^(?:export )?(?:async )?function ${name}\\b[\\s\\S]*?^}$`, 'm'))?.[0].replace(/^export /, '');
+    const constant = (text: string, name: string) => text.match(new RegExp(`^(?:export )?const ${name} =[\\s\\S]*?;$`, 'm'))?.[0].replace(/^export /, '');
+    for (const name of ['gateRoot', 'summaryStatus', 'collectResults', 'backendLog', 'defaultRunPlaywright']) {
+      expect(fn(flowText, name), `${name} in flow.mjs`).toBeTruthy();
+      expect(fn(uiText, name), name).toBe(fn(flowText, name));
+    }
+    for (const name of ['LOG_PREFIX', 'JSON_PAIR', 'LOG_LINE_MAX', 'BASE64_RUN', 'WEBSERVER', 'TERMINAL_CODES']) {
+      expect(constant(flowText, name), `${name} in flow.mjs`).toBeTruthy();
+      expect(constant(uiText, name), name).toBe(constant(flowText, name));
+    }
   });
 });
