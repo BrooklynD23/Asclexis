@@ -1313,6 +1313,7 @@ interface PerfOpts {
 interface PerfModule {
   runPerf: (opts: PerfOpts) => Promise<number>;
   parsePerfArgs: (argv: string[]) => { ok: boolean; repeat?: number; error?: string };
+  runNode: (script: string, args: string[], opts: { env: Record<string, string | undefined>; cwd: string }) => Promise<{ status: number }>;
   startPreview: (opts: {
     outDir?: string;
     env?: Record<string, string>;
@@ -1684,6 +1685,8 @@ describe('verify:perf result and exit code', () => {
   it('HC-EVP-012: a missing, empty, unreadable or result-less report exits 3, never 0, even when Playwright exited 0, and the miss rate is not run', async () => {
     const noTests = { suites: [{ title: 'ui-shell.spec.ts', file: 'ui-shell.spec.ts', specs: [] }] };
     const noResults = { suites: [{ title: 'a.spec.ts', specs: [{ title: 'G3 x', file: 'a.spec.ts', tests: [{ projectName: 'chromium', status: 'skipped', results: [] }] }] }] };
+    const skippedTest = { projectName: 'chromium', status: 'skipped', results: [{ status: 'skipped', duration: 0 }] };
+    const allSkipped = { suites: [{ title: 'ui-shell.spec.ts', specs: [{ title: 'G3 a', file: 'ui-shell.spec.ts', tests: [skippedTest] }, { title: 'G3 b', file: 'ui-shell.spec.ts', tests: [skippedTest] }] }] };
     const cases: [string, object | string | null][] = [
       ['missing', null],
       ['empty file', ''],
@@ -1693,6 +1696,9 @@ describe('verify:perf result and exit code', () => {
       ['no suites', { suites: [] }],
       ['suites without tests', noTests],
       ['tests without results', noResults],
+      // The shape Playwright really writes for a skipped test: one result with status 'skipped' (gate_miss_rate.py's NOT_RUN).
+      ['every test skipped', allSkipped],
+      ['skipped, the last attempt of every test', { suites: [{ title: 'a.spec.ts', specs: [{ title: 'G3 x', file: 'a.spec.ts', tests: [skippedTest, skippedTest] }] }] }],
     ];
     for (const [name, report] of cases) {
       for (const pwStatus of [0, 1]) {
@@ -1719,6 +1725,28 @@ describe('verify:perf result and exit code', () => {
       expect(err, JSON.stringify(opts)).toMatch(/^verify:perf: .*miss.rate/im);
       expect(out, JSON.stringify(opts)).toMatch(/^artifacts: /m);
     }
+  });
+
+  it('HC-EVP-021: skipped tests are not runs: a report with some skipped and some run tests still gets its summary; the exit code is Playwright\'s', async () => {
+    const skipped = { projectName: 'chromium', status: 'skipped', results: [{ status: 'skipped', duration: 0 }] };
+    const report = perfReport() as { suites: { specs: { tests: object[] }[] }[] };
+    report.suites[0].specs[0].tests.push(skipped);
+    const s = perfStub({ report });
+    const { code, err } = await runPerfCli([], s);
+    expect(code, err).toBe(0);
+    expect(s.events).toEqual(['build', 'preview', 'playwright', 'stop', 'missrate']);
+  });
+
+  it('HC-EVP-022: the exit-code line does not call every non-zero a timing miss: 1 means a G3 test failed, for a miss or for another reason', async () => {
+    const s = perfStub({ pwStatus: 1 });
+    const { code, out } = await runPerfCli([], s);
+    expect(code).toBe(1);
+    const line = out.match(/^playwright exit code: .*$/m)?.[0] ?? '';
+    expect(line).toMatch(/1 = at least one G3 test failed/);
+    expect(line).toMatch(/another failure/);
+    expect(line).toMatch(/report/);
+    const text = read(join(SCRIPTS, 'perf.mjs'));
+    expect(text).not.toMatch(/1 when a timing missed|1 a timing missed/);
   });
 
   it('HC-EVP-014: the miss-rate markdown and the artifacts folder are printed; nothing is written under docs/evidence', async () => {
@@ -1816,6 +1844,56 @@ describe.skipIf(process.platform !== 'linux')('verify:perf the preview process',
     await expect(perf.startPreview({ command: process.execPath, args: ['-e', 'process.exit(1)'], url: `http://127.0.0.1:${port}/`, timeoutMs: 15000 })).rejects.toThrow(/exited/i);
     expect(Date.now() - t0).toBeLessThan(10000);
   });
+});
+
+// A signal (^C, timeout, kill) skips withScratch's finally, so perf's own handler must remove the scratch and stop what it
+// started. The child here is the real perf.mjs in its own process, with a stub build that creates the scratch dist and
+// then runs a long-lived child through perf's own runNode.
+describe.skipIf(process.platform !== 'linux')('verify:perf signals', () => {
+  for (const [signal, expected] of [['SIGTERM', 143], ['SIGINT', 130]] as const) {
+    it(`HC-EVP-023: ${signal} while building removes the scratch folder, stops the build child and exits ${expected}`, async () => {
+      const marker = join(work, `marker-${signal}.json`);
+      const sleeper = join(work, 'sleeper.mjs');
+      writeFileSync(sleeper, "import { writeFileSync } from 'node:fs'; writeFileSync(process.argv[2], String(process.pid)); setInterval(() => {}, 1000);");
+      const driver = join(work, 'driver.mjs');
+      writeFileSync(
+        driver,
+        [
+          "import { mkdirSync, writeFileSync } from 'node:fs';",
+          "import { join } from 'node:path';",
+          `const perf = await import(${JSON.stringify(join(SCRIPTS, 'perf.mjs'))});`,
+          'const childPidFile = process.argv[3];',
+          'perf.runPerf({',
+          "  argv: [], env: { PATH: process.env.PATH ?? '' }, ports: [],",
+          '  runBuild: async (call) => {',
+          "    const dist = call.args[call.args.indexOf('--outDir') + 1];",
+          "    mkdirSync(dist, { recursive: true }); writeFileSync(join(dist, 'index.html'), 'x');",
+          '    writeFileSync(process.argv[2], JSON.stringify({ dist }));',
+          `    return perf.runNode(${JSON.stringify(sleeper)}, [childPidFile], { env: process.env, cwd: process.cwd() });`,
+          '  },',
+          '}).then((code) => process.exit(code));',
+        ].join('\n'),
+      );
+      const childPidFile = join(work, `child-${signal}.pid`);
+      const { spawn } = await import('node:child_process');
+      const proc = spawn(process.execPath, [driver, marker, childPidFile], { env: { ...process.env }, stdio: 'ignore' });
+      const exited = new Promise<number | null>((ok) => proc.on('exit', (c) => ok(c)));
+      let dist = '';
+      let childPid = 0;
+      for (let i = 0; i < 150 && !(dist && childPid); i += 1) {
+        await new Promise((ok) => setTimeout(ok, 100));
+        if (!dist && existsSync(marker)) dist = JSON.parse(readFileSync(marker, 'utf8')).dist;
+        if (!childPid && existsSync(childPidFile)) childPid = Number(readFileSync(childPidFile, 'utf8'));
+      }
+      expect(dist, 'the stub build never started').toBeTruthy();
+      expect(childPid, 'the build child never started').toBeGreaterThan(0);
+      expect(existsSync(dist)).toBe(true);
+      proc.kill(signal);
+      expect(await exited).toBe(expected);
+      expect(existsSync(dirname(dist))).toBe(false); // the scratch folder is gone
+      expect(await dies(childPid)).toBe(true);
+    }, 30000);
+  }
 });
 
 describe('verify:perf cli.mjs and package.json', () => {
