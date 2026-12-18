@@ -36,7 +36,7 @@ select = [
 # E-3a: ask-first file, owner approval needed to fix (Q-RUFF-SET)
 "core/migrations.py" = ["F401"]
 # E-3a: ask-first file, owner approval needed to fix (Q-RUFF-SET)
-"core/external_runner.py" = ["I001"]
+"core/external_runner.py" = ["I001", "TID251"]
 # E-3a: ask-first file, owner approval needed to fix (Q-RUFF-SET)
 "migrations/profile/env.py" = ["I001"]
 # E-3a: ask-first file, owner approval needed to fix (Q-RUFF-SET)
@@ -58,6 +58,19 @@ select = [
 "migrations/profile/versions/012_pinboards.py" = ["I001"]
 "migrations/profile/versions/013_adaptive_windows_local.py" = ["I001"]
 "migrations/profile/versions/014_streaks_hidden.py" = ["I001"]
+# AGU-LINT-TID251: the coarse allow-list for ruff-native runs of TID251. It is looser than the rule
+# (it is per code, not per module), so scripts/agent_lint.py enforces the exact module -> path
+# mapping and fails closed if this list and its mapping disagree.
+"core/llm/**" = ["TID251"]
+"core/llm/ollama_provider.py" = ["TID251"]
+
+# AGU-LINT-TID251: run by scripts/agent_lint.py, not selected here (Q-RUFF-SET keeps F/I/W).
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"llama_cpp".msg = "banned outside core/llm; call core.model_runner.get_model_runner()"
+"httpx".msg = "banned outside core/llm/ollama_provider.py and core/external_runner.py (owner D12)"
+"requests".msg = "banned outside core/llm/ollama_provider.py and core/external_runner.py (owner D12)"
+"aiohttp".msg = "banned outside core/llm/ollama_provider.py and core/external_runner.py (owner D12)"
+"urllib.request".msg = "banned outside core/llm/ollama_provider.py and core/external_runner.py (owner D12)"
 
 [tool.ruff.lint.isort]
 known-first-party = ["api", "core", "models", "modules", "scripts"]

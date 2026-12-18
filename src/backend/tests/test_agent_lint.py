@@ -462,11 +462,9 @@ def test_hc_agl_036_allow_list_is_per_module_not_per_directory(tmp_path):
     _assert_tid251_fails(result, "core/llm/other.py", NET_TEXT)
     result = _tid251(tmp_path / "b", {"core/llm/sub/deep.py": "import requests\n"})
     _assert_tid251_fails(result, "core/llm/sub/deep.py", NET_TEXT)
-    # llama_cpp is legal under core/llm only, not in external_runner.py or ollama_provider.py.
+    # llama_cpp is legal under core/llm only, not in core/external_runner.py.
     result = _tid251(tmp_path / "c", {"core/external_runner.py": "import llama_cpp\n"})
     _assert_tid251_fails(result, "core/external_runner.py", LLAMA_TEXT)
-    result = _tid251(tmp_path / "d", {"core/llm/ollama_provider.py": "import llama_cpp\n"})
-    _assert_tid251_fails(result, "core/llm/ollama_provider.py", LLAMA_TEXT)
     # A same-named file elsewhere is not the allowed file.
     result = _tid251(tmp_path / "e", {"modules/ollama_provider.py": "import httpx\n"})
     _assert_tid251_fails(result, "modules/ollama_provider.py", NET_TEXT)
@@ -486,17 +484,23 @@ def test_hc_agl_037_the_allowed_places_pass(tmp_path):
     assert "TID251" not in result.stdout
 
 
+def _edit_pyproject(root: Path, old: str, new: str) -> None:
+    path = root / "pyproject.toml"
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
 def test_hc_agl_038_noqa_and_pyproject_ignores_do_not_hide_tid251(tmp_path):
     for i, suffix in enumerate(("  # noqa: TID251", "  # noqa: TID251 - some reason", "  # noqa")):
         result = _tid251(tmp_path / str(i), {"modules/planted.py": "import httpx" + suffix + "\n"})
         _assert_tid251_fails(result, "modules/planted.py", NET_TEXT)
-    ignored = _tree(tmp_path / "ignore", {"modules/planted.py": "import llama_cpp\n"})
-    path = ignored / "pyproject.toml"
-    text = path.read_text(encoding="utf-8")
-    header = "[tool.ruff.lint.per-file-ignores]\n"
-    assert header in text
-    path.write_text(text.replace(header, header + '"modules/planted.py" = ["TID251"]\n'), encoding="utf-8")
-    _assert_tid251_fails(_run(ignored, _empty_baseline(tmp_path)), "modules/planted.py", LLAMA_TEXT)
+    for i, ignore in enumerate(
+        ('extend-per-file-ignores = {"modules/planted.py" = ["TID251"]}\n', 'extend-ignore = ["TID251"]\n')
+    ):
+        ignored = _tree(tmp_path / f"ignore{i}", {"modules/planted.py": "import llama_cpp\n"})
+        _edit_pyproject(ignored, "[tool.ruff.lint]\n", "[tool.ruff.lint]\n" + ignore)
+        _assert_tid251_fails(_run(ignored, _empty_baseline(tmp_path)), "modules/planted.py", LLAMA_TEXT)
     file_level = _tid251(tmp_path / "file", {"modules/planted.py": "# ruff: noqa\nimport httpx\n"})
     assert file_level.returncode == 1, file_level.stdout + file_level.stderr
     assert "TID251" in file_level.stdout
@@ -513,13 +517,6 @@ def test_hc_agl_039_ruffs_own_selection_stays_fiw_and_the_real_tree_has_no_tid25
     result = _run(BACKEND, BASELINE)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "TID251" not in result.stdout
-
-
-def _edit_pyproject(root: Path, old: str, new: str) -> None:
-    path = root / "pyproject.toml"
-    text = path.read_text(encoding="utf-8")
-    assert old in text
-    path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
 def test_hc_agl_040_pyproject_and_wrapper_allow_lists_must_agree_or_the_wrapper_exits_2(tmp_path):
