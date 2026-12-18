@@ -34,11 +34,6 @@ def _llama_cpp_hits(tree: ast.AST) -> list[str]:
 
 
 def test_hc_msdl_001_model_selector_has_no_llama_cpp_import():
-    tree = ast.parse(Path(model_selector.__file__).read_text(encoding="utf-8"))
-    assert _llama_cpp_hits(tree) == []
-
-
-def test_hc_msdl_001_walker_sees_nested_and_dynamic_imports():
     # Non-vacuity: the walker must catch every form it claims to forbid.
     src = (
         "import llama_cpp\n"
@@ -47,6 +42,9 @@ def test_hc_msdl_001_walker_sees_nested_and_dynamic_imports():
         "def c():\n    __import__('llama_cpp')\n"
     )
     assert len(_llama_cpp_hits(ast.parse(src))) == 4
+
+    tree = ast.parse(Path(model_selector.__file__).read_text(encoding="utf-8"))
+    assert _llama_cpp_hits(tree) == []
 
 
 def test_hc_msdl_002_loader_methods_and_state_are_gone(tmp_path):
