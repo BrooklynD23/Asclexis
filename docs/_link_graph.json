@@ -1610,6 +1610,9 @@
     "docs/plans/2026-12-18-batch-1218b-plan.md": [
       "docs/plans/2026-10-15-build-program/queue.md"
     ],
+    "docs/plans/2026-12-18-batch-1218c-plan.md": [
+      "docs/plans/2026-10-15-build-program/queue.md"
+    ],
     "docs/plans/archive/HUMAN-BLOCKERS.md": [
       "docs/plans/archive/README.md"
     ],
@@ -4278,6 +4281,7 @@
       "docs/plans/2026-12-14-batch-1214a-plan.md",
       "docs/plans/2026-12-14-audit-denial-meds-docs-plan.md",
       "docs/plans/2026-12-18-batch-1218b-plan.md",
+      "docs/plans/2026-12-18-batch-1218c-plan.md",
       "docs/archive/plans/2026-10-18-session-handoff.md",
       "docs/capstone-report/implementation-program.md"
     ],
