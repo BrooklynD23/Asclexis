@@ -719,9 +719,434 @@ describe('cli.mjs', () => {
     expect(pkg.scripts['verify:flow']).toBe('node scripts/verify/cli.mjs flow');
     const text = read(cli);
     expect(text).toMatch(/runFlow/);
-    // the only thing it imports is ./flow.mjs
+    // the only things it imports are the runners (AGU-VERIFY-UI added ./ui.mjs)
     const imports = [...text.matchAll(/^\s*import\b[^;]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
-    expect(imports).toEqual(['./flow.mjs']);
+    expect(imports).toEqual(['./flow.mjs', './ui.mjs']);
     expect(text).not.toMatch(/\bimport\s*\(|\brequire\s*\(|^\s*import\s+['"]/m);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// AGU-VERIFY-UI (HC-EVU-001..): `npm run verify:ui` runs the G1-G10 gate self-tests (ui-gates.spec.ts and
+// ui-gates-sampler.spec.ts), the axe spec (accessibility.spec.ts) and the styles screenshot spec
+// (tailwind4-styles.spec.ts) once, on a fresh temp backend, into the same kind of text-only bundle as verify:flow.
+// Same stub rule as above: no browser, no backend, no dev server. The refusal lists are the flow.mjs ones, so
+// these tests loop over flow.REFUSED_ENV and do not copy it.
+
+interface UiModule {
+  runUi: FlowModule['runFlow'];
+  parseUiArgs: (argv: string[]) => Parsed;
+  UI_SPECS: string[];
+}
+const loadUi = async (): Promise<UiModule> => (await import(/* @vite-ignore */ join(SCRIPTS, 'ui.mjs'))) as UiModule;
+
+const UI_SPECS = [
+  'e2e/ui-gates.spec.ts',
+  'e2e/ui-gates-sampler.spec.ts',
+  'e2e/accessibility.spec.ts',
+  'e2e/tailwind4-styles.spec.ts',
+];
+
+async function runUiCli(argv: string[], s: Stub, extra: { env?: Record<string, string | undefined>; ports?: number[] | 'default' } = {}) {
+  const ui = await loadUi();
+  const out = collector();
+  const err = collector();
+  const code = await ui.runUi({
+    argv,
+    env: extra.env ?? flowEnv(),
+    runPlaywright: s.fn,
+    ...(extra.ports === 'default' ? {} : { ports: extra.ports ?? [] }),
+    stdout: out,
+    stderr: err,
+  });
+  return { code, out: out.text(), err: err.text() };
+}
+
+// One test per spec file the command runs: a gate self-test, the sampler, an axe route, and a styles test.
+function uiReport(): object {
+  const one = (file: string, title: string, status = 'expected', result = 'passed', duration = 800.6) => ({
+    title,
+    file,
+    tests: [{ projectName: 'chromium', status, results: [{ status: result, duration }] }],
+  });
+  return {
+    suites: [
+      { title: 'ui-gates.spec.ts', file: 'ui-gates.spec.ts', specs: [one('ui-gates.spec.ts', 'HC-UIG-001 noHorizontalScroll fails a 600 px block')] },
+      { title: 'ui-gates-sampler.spec.ts', file: 'ui-gates-sampler.spec.ts', specs: [one('ui-gates-sampler.spec.ts', 'HC-UIG-007 (a) a 30 ms block is not a sampling gap')] },
+      {
+        title: 'accessibility.spec.ts',
+        file: 'accessibility.spec.ts',
+        suites: [{ title: 'routes', specs: [one('accessibility.spec.ts', 'E2E-A11Y /inbox has no serious axe violations', 'unexpected', 'failed', 90)] }],
+      },
+      { title: 'tailwind4-styles.spec.ts', file: 'tailwind4-styles.spec.ts', specs: [one('tailwind4-styles.spec.ts', 'TW4-001 the inbox keeps its styles', 'skipped', 'skipped', 0)] },
+    ],
+  };
+}
+
+const tree = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tree(join(dir, e.name)).map((f) => join(e.name, f)) : [e.name]));
+
+describe('verify:ui argument parsing', () => {
+  it('HC-EVU-001: --row is required and must be a row id; --row alone, with --out and with --commit parse', async () => {
+    const { parseUiArgs, runUi } = await loadUi();
+    expect(parseUiArgs(['--row', 'AGU-VERIFY-UI'])).toMatchObject({ ok: true, row: 'AGU-VERIFY-UI', out: null, commit: false });
+    expect(parseUiArgs(['--row', 'X1', '--out', '/tmp/somewhere'])).toMatchObject({ ok: true, out: '/tmp/somewhere', commit: false });
+    expect(parseUiArgs(['--row', 'X1', '--commit'])).toMatchObject({ ok: true, commit: true });
+    for (const bad of [[], ['--commit'], ['--row'], ['--row', '--commit'], ['--row', 'agu-verify-ui'], ['--row', 'A B'], ['--row', '../x'], ['--row', 'X1', 'extra'], ['--row', 'X1', '--retries', '2']]) {
+      expect(parseUiArgs(bad).ok, JSON.stringify(bad)).toBe(false);
+    }
+    // through the runner: exit 2 with the verify:ui usage, the stub never called
+    const s = stub();
+    const before = evfTemps();
+    const { code, err } = await runUiCli(['--row', 'bad id'], s);
+    expect(runUi).toBeTypeOf('function');
+    expect(code).toBe(2);
+    expect(err).toMatch(/usage: npm run verify:ui/);
+    expect(s.calls).toHaveLength(0);
+    expect(evfTemps()).toEqual(before);
+  });
+
+  it('HC-EVU-002: --out together with --commit is a usage error that runs nothing and writes nothing', async () => {
+    const { parseUiArgs } = await loadUi();
+    expect(parseUiArgs(['--row', 'X1', '--out', '/tmp/a', '--commit']).ok).toBe(false);
+    expect(parseUiArgs(['--row', 'X1', '--commit', '--out', '/tmp/a']).ok).toBe(false);
+    const s = stub();
+    const before = evfTemps();
+    const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut(), '--commit'], s);
+    expect(code).toBe(2);
+    expect(err).toMatch(/usage/i);
+    expect(s.calls).toHaveLength(0);
+    expect(evfTemps()).toEqual(before);
+    expect(existsSync(freshOut())).toBe(false);
+  });
+
+  it('HC-EVU-003: --commit resolves to docs/evidence/<ROW>/ui (not /flow) and nothing is written', async () => {
+    const { parseUiArgs } = await loadUi();
+    const before = evidenceEntries();
+    // a row id that never has an evidence folder, so this keeps passing after a real bundle is committed
+    const parsed = parseUiArgs(['--row', 'HC-EVU-NEVER-A-ROW', '--commit']);
+    expect(parsed).toMatchObject({ ok: true, commit: true, out: join(REPO, 'docs/evidence/HC-EVU-NEVER-A-ROW/ui') });
+    expect(evidenceEntries()).toEqual(before);
+    expect(existsSync(join(REPO, 'docs/evidence/HC-EVU-NEVER-A-ROW'))).toBe(false);
+  });
+
+  it('HC-EVU-004: an --out folder that already exists is refused before the run', async () => {
+    const s = stub();
+    mkdirSync(freshOut());
+    const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], s);
+    expect(code).toBe(2);
+    expect(err).toMatch(/already exists/);
+    expect(s.calls).toHaveLength(0);
+  });
+});
+
+describe('verify:ui refusals before the run', () => {
+  it('HC-EVU-005: (a) a failing patient-data gate exits 2, never calls Playwright and writes nothing', async () => {
+    mkdirSync(join(clean, 'data')); // a data folder at the root is a gate hit
+    const s = stub();
+    const before = evfTemps();
+    const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], s);
+    expect(code).toBe(2);
+    expect(err).toMatch(/patient-data gate/i);
+    expect(err).toMatch(/^verify:ui: /);
+    expect(s.calls).toHaveLength(0);
+    expect(existsSync(freshOut())).toBe(false);
+    expect(evfTemps()).toEqual(before);
+  });
+
+  it('HC-EVU-006: (b) every refused variable of flow.mjs is refused here in any letter case, each with its own reason, never its value', async () => {
+    const flow = await load();
+    expect(flow.REFUSED_ENV.length).toBeGreaterThan(30); // the shared list is read, not an empty one
+    for (const name of flow.REFUSED_ENV) {
+      for (const spelled of [name, name.toLowerCase()]) {
+        const s = stub();
+        const before = evfTemps();
+        const value = 'planted-value-9f3c1e7a';
+        const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], s, { env: { ...flowEnv(), [spelled]: value } });
+        expect(code, spelled).toBe(2);
+        expect(err, spelled).toContain(`${spelled}: ${flow.REFUSED_ENV_WHY[name]}`);
+        expect(err, spelled).not.toContain(value);
+        expect(s.calls, spelled).toHaveLength(0);
+        expect(existsSync(freshOut()), spelled).toBe(false);
+        expect(evfTemps(), spelled).toEqual(before);
+      }
+    }
+  });
+
+  it('HC-EVU-007: (b) any UVICORN_* variable is refused in any letter case with the prefix reason; an unrelated name is not', async () => {
+    const flow = await load();
+    for (const spelled of ['UVICORN_ENV_FILE', 'uvicorn_app_dir', 'Uvicorn_Log_Config', 'UVICORN_PORT']) {
+      const s = stub();
+      const before = evfTemps();
+      const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], s, { env: { ...flowEnv(), [spelled]: '/somewhere/else/planted-9f3c' } });
+      expect(code, spelled).toBe(2);
+      expect(err, spelled).toContain(`${spelled}: ${flow.REFUSED_ENV_WHY.UVICORN_}`);
+      expect(err, spelled).not.toContain('planted-9f3c');
+      expect(s.calls, spelled).toHaveLength(0);
+      expect(evfTemps(), spelled).toEqual(before);
+    }
+    const s = stub();
+    const { code } = await runUiCli(['--row', 'X1', '--out', freshOut()], s, { env: { ...flowEnv(), NOT_UVICORN_ENV_FILE: 'x' } });
+    expect(code).toBe(0);
+  });
+
+  it('HC-EVU-008: (c) a busy port is refused (an injected port, and the default 8000/3000 with 3000 bound here)', async () => {
+    const server = createServer();
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    const port = (server.address() as { port: number }).port;
+    try {
+      const s = stub();
+      const before = evfTemps();
+      const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], s, { ports: [port] });
+      expect(code).toBe(2);
+      expect(err).toContain(String(port));
+      expect(s.calls).toHaveLength(0);
+      expect(existsSync(freshOut())).toBe(false);
+      expect(evfTemps()).toEqual(before);
+    } finally {
+      await new Promise<void>((ok) => server.close(() => ok()));
+    }
+    // default ports: hold 3000 here (if something else already holds it, it is in use all the same)
+    const three = createServer();
+    three.on('error', () => {});
+    await new Promise<void>((ok) => three.listen(3000, '127.0.0.1', () => ok()).on('error', () => ok()));
+    try {
+      const s = stub();
+      const { code, err } = await runUiCli(['--row', 'X1', '--out', freshOut()], s, { ports: 'default' });
+      expect(code).toBe(2);
+      expect(err).toMatch(/port (8000|3000) is in use/);
+      expect(s.calls).toHaveLength(0);
+    } finally {
+      await new Promise<void>((ok) => (three.listening ? three.close(() => ok()) : ok()));
+    }
+  });
+});
+
+describe('verify:ui run Playwright is given', () => {
+  it('HC-EVU-009: the args hold exactly the 4 specs, chromium only, no retries, an output folder outside the bundle, line and json reporters', async () => {
+    const ui = await loadUi();
+    expect(ui.UI_SPECS).toEqual(UI_SPECS);
+    const s = stub({ results: uiReport() });
+    await runUiCli(['--row', 'X1', '--out', freshOut()], s);
+    expect(s.calls).toHaveLength(1);
+    const { args, cwd } = s.calls[0];
+    expect(cwd).toBe(FRONTEND);
+    expect(args.filter((a) => /\.spec\.ts$/.test(a))).toEqual(UI_SPECS); // exactly these, no more
+    for (const spec of UI_SPECS) expect(existsSync(join(FRONTEND, spec)), spec).toBe(true);
+    expect(args.filter((a) => a.startsWith('--project'))).toEqual(['--project=chromium']);
+    expect(args.filter((a) => a.startsWith('--retries'))).toEqual(['--retries=0']);
+    expect(args).toContain('--reporter=line,json');
+    expect(args).not.toContain('--grep-invert'); // verify:flow skips the G gates; verify:ui is where they run
+    expect(args).not.toContain('--grep');
+    const output = args[args.indexOf('--output') + 1];
+    expect(resolve(output).startsWith(resolve(tmpdir()) + sep)).toBe(true);
+    expect(resolve(output).startsWith(resolve(freshOut()))).toBe(false);
+    expect(resolve(output).startsWith(join(REPO, 'docs/evidence'))).toBe(false);
+  });
+
+  it('HC-EVU-010: the env pins server mode, a fresh temp data folder, the dev proxy target and the json report file', async () => {
+    const s = stub({ results: uiReport() });
+    const { code } = await runUiCli(['--row', 'X1', '--out', freshOut()], s);
+    expect(code).toBe(0);
+    const { env } = s.calls[0];
+    expect(env.APP_MODE).toBe('server');
+    const db = resolve(env.SQLITE_DATABASE_PATH);
+    expect(db.startsWith(resolve(tmpdir()) + sep)).toBe(true);
+    expect(db.startsWith(REPO + sep)).toBe(false);
+    expect(db.endsWith(join('data', 'asclexis.db'))).toBe(true);
+    expect(s.dataParentExistedDuringRun).toEqual([true]); // server mode does not create vaults; the CLI must
+    expect(env.VITE_DEV_API_ORIGIN).toBe('http://127.0.0.1:8000');
+    expect(JSON.parse(env.CORS_ORIGINS)).toEqual(expect.arrayContaining(['http://127.0.0.1:3000', 'http://localhost:3000']));
+    expect(env.PLAYWRIGHT_JSON_OUTPUT_FILE.startsWith(resolve(tmpdir()) + sep)).toBe(true);
+    expect(env.NO_COLOR).toBe('1');
+    // nothing inherited is passed on that a refusal would have stopped
+    for (const key of ['HC_EVB_TEST_GATE_ROOT', 'SQL_ECHO']) expect(env[key], key).toBeUndefined();
+  });
+
+  it('HC-EVU-011: the temp data folder is removed after the run, also when Playwright throws (exit 3, no bundle)', async () => {
+    const ok = stub({ results: uiReport() });
+    await runUiCli(['--row', 'X1', '--out', freshOut()], ok);
+    expect(existsSync(dirname(dirname(ok.calls[0].env.SQLITE_DATABASE_PATH)))).toBe(false);
+
+    const bad = stub({ throws: true });
+    const second = join(work, 'second');
+    const { code, err, out } = await runUiCli(['--row', 'X1', '--out', second], bad);
+    expect(code).toBe(3);
+    expect(err).toMatch(/could not run Playwright/);
+    expect(out).toMatch(/artifacts: /);
+    expect(existsSync(dirname(dirname(bad.calls[0].env.SQLITE_DATABASE_PATH)))).toBe(false);
+    expect(existsSync(second)).toBe(false);
+  });
+});
+
+describe('verify:ui bundle', () => {
+  it('HC-EVU-012: holds exactly manifest.json, summary.json and backend.log; mode is ui; results are "<spec>: <title>" per gate, axe and styles test', async () => {
+    const s = stub({ results: uiReport(), status: 1 });
+    const { code, out } = await runUiCli(['--row', 'AGU-VERIFY-UI', '--out', freshOut()], s);
+    expect(code).toBe(1); // a failed axe test: the specs' exit code, bundle written
+    expect(readdirSync(freshOut()).sort()).toEqual(['backend.log', 'manifest.json', 'summary.json']);
+    const summary = JSON.parse(read(join(freshOut(), 'summary.json')));
+    expect(summary).toMatchObject({ row_id: 'AGU-VERIFY-UI', mode: 'ui', counts: { passed: 2, failed: 1, skipped: 1, total: 4 } });
+    expect(summary.git_sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(summary.results).toEqual([
+      { name: 'ui-gates.spec.ts: HC-UIG-001 noHorizontalScroll fails a 600 px block', status: 'pass', duration_ms: 801 },
+      { name: 'ui-gates-sampler.spec.ts: HC-UIG-007 (a) a 30 ms block is not a sampling gap', status: 'pass', duration_ms: 801 },
+      { name: 'accessibility.spec.ts: E2E-A11Y /inbox has no serious axe violations', status: 'fail', duration_ms: 90 },
+      { name: 'tailwind4-styles.spec.ts: TW4-001 the inbox keeps its styles', status: 'skipped', duration_ms: 0 },
+    ]);
+    const manifest = JSON.parse(read(join(freshOut(), 'manifest.json')));
+    expect(manifest.mode).toBe('ui');
+    expect(manifest.synthetic_profiles).toEqual(['Playwright E2E Profile']);
+    expect(manifest.phi_gate).toEqual({ pass: true, hits: [] });
+    expect(manifest.files.map((f: { path: string }) => f.path)).toEqual(['backend.log', 'summary.json']);
+    expect(out).toContain(`bundle: ${freshOut()}`);
+    expect(out).toMatch(/specs: 2 passed, 1 failed, 1 skipped \(exit 1\)/);
+    // backend.log is the same filtered WebServer lines as verify:flow
+    expect(read(join(freshOut(), 'backend.log')).split('\n').filter(Boolean)).toEqual([
+      'INFO:     Started server process [4242]',
+      'INFO:     127.0.0.1:5555 - "GET /health HTTP/1.1" 200 OK',
+      'WARNING:  something worth keeping',
+    ]);
+  });
+
+  it('HC-EVU-013: a flaky test (failed, then passed on retry) is a fail, never a pass', async () => {
+    const flaky = {
+      suites: [
+        {
+          title: 'accessibility.spec.ts',
+          file: 'accessibility.spec.ts',
+          specs: [
+            {
+              title: 'E2E-A11Y /setup flaky',
+              file: 'accessibility.spec.ts',
+              tests: [{ status: 'flaky', results: [{ status: 'failed', duration: 5 }, { status: 'passed', duration: 5 }] }],
+            },
+          ],
+        },
+      ],
+    };
+    await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: flaky }));
+    const summary = JSON.parse(read(join(freshOut(), 'summary.json')));
+    expect(summary.results).toEqual([{ name: 'accessibility.spec.ts: E2E-A11Y /setup flaky', status: 'fail', duration_ms: 10 }]);
+    expect(summary.counts).toEqual({ passed: 0, failed: 1, skipped: 0, total: 1 });
+  });
+
+  it('HC-EVU-014: the exit code is the specs code when a bundle is written (0 and 1), and 3 when none is (no results, empty report, writer refusal)', async () => {
+    for (const status of [0, 1]) {
+      const out = join(work, `out-${status}`);
+      const { code } = await runUiCli(['--row', 'X1', '--out', out], stub({ status, results: uiReport() }));
+      expect(code, `status ${status}`).toBe(status);
+      expect(existsSync(join(out, 'manifest.json')), `status ${status}`).toBe(true);
+    }
+    const none = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: null, status: 0 }));
+    expect(none.code).toBe(3); // never 0 without a bundle, even when the specs exited 0
+    expect(none.err).toMatch(/results/i);
+    expect(existsSync(freshOut())).toBe(false);
+    const empty = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: { suites: [] }, status: 0 }));
+    expect(empty.code).toBe(3);
+    expect(existsSync(freshOut())).toBe(false);
+    // the gate passes before the run; a data folder appears during it, so the writer's own gate refuses
+    const refused = await runUiCli(['--row', 'X1', '--out', freshOut()], stub({ results: uiReport(), during: () => mkdirSync(join(clean, 'data')) }));
+    expect(refused.code).toBe(3);
+    expect(refused.err).toMatch(/bundle: refused/);
+    expect(existsSync(freshOut())).toBe(false);
+  });
+
+  it('HC-EVU-015: no image or trace ever enters the bundle; the artifacts and screenshots folders are printed and kept, files the run did not make are left alone', async () => {
+    const shots = join(FRONTEND, 'test-results', 'tw4-shots');
+    const marker = join(shots, 'evu-test-marker-not-ours.txt');
+    const hadShots = existsSync(shots);
+    mkdirSync(shots, { recursive: true });
+    writeFileSync(marker, 'not made by the run');
+    try {
+      const s = stub({
+        results: uiReport(),
+        during: () => {
+          // what Playwright leaves in --output on a failed test, and a trace: the writer would refuse them, the CLI must not stage them
+          const output = s.calls[0].args[s.calls[0].args.indexOf('--output') + 1];
+          mkdirSync(join(output, 'a11y-failed'), { recursive: true });
+          writeFileSync(join(output, 'a11y-failed', 'test-failed-1.png'), 'png');
+          writeFileSync(join(output, 'a11y-failed', 'trace.zip'), 'zip');
+        },
+      });
+      const { code, out } = await runUiCli(['--row', 'X1', '--out', freshOut()], s);
+      expect(code).toBe(0);
+      expect(tree(freshOut()).sort()).toEqual(['backend.log', 'manifest.json', 'summary.json']);
+      expect(tree(freshOut()).filter((f) => /\.(png|jpe?g|webp|zip|trace|har)$/i.test(f))).toEqual([]);
+      const artifacts = resolve(s.calls[0].args[s.calls[0].args.indexOf('--output') + 1], '..');
+      expect(out).toContain(`artifacts: ${artifacts}`);
+      expect(existsSync(join(artifacts, 'test-results', 'a11y-failed', 'test-failed-1.png'))).toBe(true); // kept
+      expect(artifacts.startsWith(resolve(freshOut()))).toBe(false);
+      expect(out).toContain(`screenshots: ${shots}`);
+      expect(existsSync(marker)).toBe(true); // a file the run did not create is not deleted
+    } finally {
+      rmSync(marker, { force: true });
+      if (!hadShots) rmSync(join(FRONTEND, 'test-results'), { recursive: true, force: true });
+    }
+  });
+
+  it('HC-EVU-016: the summary is compact JSON, so every one of 89 results with the longest names still fits the 16 KB cap, none trimmed', async () => {
+    // 89 tests were listed in the 4 specs when this row was built (npx playwright test <4 specs> --project=chromium --list)
+    const long = (i: number) => `HC-UIG-${String(i).padStart(3, '0')} ${'lorem ipsum dolor '.repeat(8)}`;
+    const many = {
+      suites: [
+        {
+          title: 'accessibility.spec.ts',
+          file: 'accessibility.spec.ts',
+          specs: Array.from({ length: 89 }, (_, i) => ({
+            title: long(i),
+            file: 'accessibility.spec.ts',
+            tests: [{ status: 'expected', results: [{ status: 'passed', duration: 123456 }] }],
+          })),
+        },
+      ],
+    };
+    const { code } = await runUiCli(['--row', 'AGU-VERIFY-UI', '--out', freshOut()], stub({ results: many }));
+    expect(code).toBe(0);
+    const text = read(join(freshOut(), 'summary.json'));
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(16 * 1024);
+    expect(Buffer.byteLength(JSON.stringify(JSON.parse(text), null, 2))).toBeGreaterThan(16 * 1024); // pretty-printed it would not fit
+    const summary = JSON.parse(text);
+    expect(summary.results).toHaveLength(89);
+    expect(summary.counts).toEqual({ passed: 89, failed: 0, skipped: 0, total: 89 });
+    expect(summary.results.every((r: { name: string }) => r.name.length === 120)).toBe(true);
+  });
+});
+
+describe('verify:ui cli.mjs and package.json', () => {
+  const cli = join(SCRIPTS, 'cli.mjs');
+  const node = (args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', cwd: FRONTEND });
+
+  it('HC-EVU-017: "ui" with no --row, a bad --row, and both --out and --commit exit 2 with the verify:ui usage', () => {
+    for (const args of [['ui'], ['ui', '--row', 'bad id'], ['ui', '--row', 'X1', '--out', '/tmp/x-evu', '--commit']]) {
+      const r = node(args);
+      expect(r.status, args.join(' ')).toBe(2);
+      expect(r.stderr, args.join(' ')).toMatch(/usage/i);
+      expect(r.stderr, args.join(' ')).toMatch(/verify:ui/);
+    }
+    // the unknown-command usage names both commands
+    const r = node(['nope']);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/\bflow\b/);
+    expect(r.stderr).toMatch(/\bui\b/);
+  });
+
+  it('HC-EVU-018: package.json has the verify:ui script and cli.mjs dispatches "ui" to runUi from ./ui.mjs, with no dynamic import', () => {
+    const pkg = JSON.parse(read(join(FRONTEND, 'package.json')));
+    expect(pkg.scripts['verify:ui']).toBe('node scripts/verify/cli.mjs ui');
+    expect(pkg.scripts['verify:flow']).toBe('node scripts/verify/cli.mjs flow'); // unchanged
+    const text = read(cli);
+    expect(text).toMatch(/runUi/);
+    expect(text).toMatch(/command === 'ui'/);
+    expect(text).toMatch(/from '\.\/ui\.mjs'/);
+    expect(text).not.toMatch(/\bimport\s*\(|\brequire\s*\(|^\s*import\s+['"]/m);
+  });
+
+  it('HC-EVU-019: ui.mjs takes the refusal lists from flow.mjs by import and does not carry its own copy', () => {
+    const text = read(join(SCRIPTS, 'ui.mjs'));
+    expect(text).toMatch(/from '\.\/flow\.mjs'/);
+    for (const name of ['REFUSED_ENV', 'REFUSED_ENV_PREFIXES', 'REFUSED_ENV_WHY']) expect(text, name).toMatch(new RegExp(`\\b${name}\\b`));
+    expect(text).not.toMatch(/\bAUDIT_LOG_ENABLED\b|\bSQL_ECHO\b|\bUVICORN_ENV_FILE\b/); // the names themselves live only in flow.mjs
+    expect(text).not.toMatch(/\bimport\s*\(|\brequire\s*\(/);
   });
 });
