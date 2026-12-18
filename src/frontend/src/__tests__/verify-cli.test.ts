@@ -1587,8 +1587,8 @@ describe('verify:perf what runs', () => {
       'UI-PG-AUTH gate G on',
       '--reporter=line,json',
     ]);
-    expect(args.at(-2)).toBe('--output');
-    const output = resolve(args.at(-1) as string);
+    expect(args[args.length - 2]).toBe('--output');
+    const output = resolve(args[args.length - 1]);
     expect(output.startsWith(resolve(tmpdir()) + sep)).toBe(true);
     expect(output.startsWith(REPO + sep)).toBe(false);
     // the same selection as the workflow it mirrors, so a change there shows up here
@@ -1765,6 +1765,10 @@ const procAlive = (pid: number): boolean => {
     return false;
   }
 };
+const dies = async (pid: number): Promise<boolean> => {
+  for (let i = 0; i < 30 && procAlive(pid); i += 1) await new Promise((ok) => setTimeout(ok, 100)); // the kill is a signal; allow the process a moment to go
+  return !procAlive(pid);
+};
 const FAKE_SERVER = [
   "const http = require('node:http'); const { spawn } = require('node:child_process'); const fs = require('node:fs');",
   'const [port, pidFile] = process.argv.slice(1);',
@@ -1795,7 +1799,7 @@ describe.skipIf(process.platform !== 'linux')('verify:perf the preview process',
     expect(procAlive(grandchild)).toBe(true);
     expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBe(200);
     await preview.stop();
-    expect(procAlive(grandchild)).toBe(false);
+    expect(await dies(grandchild)).toBe(true);
     await expect(fetch(`http://127.0.0.1:${port}/`)).rejects.toThrow();
     await preview.stop(); // a second stop is harmless
   });
@@ -1806,7 +1810,7 @@ describe.skipIf(process.platform !== 'linux')('verify:perf the preview process',
     const pidFile = join(work, 'never.pid');
     const never = ["const { spawn } = require('node:child_process'); const fs = require('node:fs');", "const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });", 'fs.writeFileSync(process.argv[1], String(g.pid)); setInterval(() => {}, 1000);'].join('\n');
     await expect(perf.startPreview({ command: process.execPath, args: ['-e', never, pidFile], url: `http://127.0.0.1:${port}/`, timeoutMs: 1500 })).rejects.toThrow(/never answered|did not answer/i);
-    expect(procAlive(Number(read(pidFile)))).toBe(false);
+    expect(await dies(Number(read(pidFile)))).toBe(true);
     // exits at once: rejects without waiting for the timeout
     const t0 = Date.now();
     await expect(perf.startPreview({ command: process.execPath, args: ['-e', 'process.exit(1)'], url: `http://127.0.0.1:${port}/`, timeoutMs: 15000 })).rejects.toThrow(/exited/i);
