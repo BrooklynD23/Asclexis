@@ -48,10 +48,34 @@ export const UI_SPECS = [
   'e2e/accessibility.spec.ts',
   'e2e/tailwind4-styles.spec.ts',
 ];
+// The writer's name_context rule reads "ms <word>" as "Ms <Name>", so a title such as "a 30 ms block" refuses the whole
+// bundle. A pattern cannot tell that unit from a name that follows it ("30 ms block jane doe"), so the only names verify:ui
+// rewrites are these 18, exact and complete. They were derived, not guessed: from
+// `npx playwright test <UI_SPECS> --project=chromium --list --reporter=json`, passed through flow.mjs sanitizeName (89 tests,
+// 19 hold "<N> ms", 18 of those hold "<N> ms <word>"). A new title of that shape is refused (exit 3) until someone adds its
+// name here: fail-closed, like SYNTHETIC_PROFILES. Module-private on purpose; an exported Set could be added to.
+const MS_TITLE_ALLOWLIST = new Set([
+  'ui-gates-sampler.spec.ts: HC-UIG-007 (a) a 30 ms block inside one sampler read is not a sampling gap',
+  'ui-gates-sampler.spec.ts: HC-UIG-007 (b) a 60 ms block inside one sampler read is a sampling gap above 40 ms',
+  'ui-gates-sampler.spec.ts: HC-UIG-007 (c) a 55 ms block inside one sampler read during a navigation passes the 70 ms boun',
+  'ui-gates-sampler.spec.ts: HC-UIG-007 (d) a 90 ms block during a navigation is a sampling gap above 70 ms',
+  'ui-gates-sampler.spec.ts: HC-UIG-007 (e) a 55 ms block inside one sampler read during an overlay open passes the 70 ms b',
+  'ui-gates-sampler.spec.ts: HC-UIG-007 (f) the same 55 ms block with no kind (an interaction) still fails the 40 ms bound',
+  'ui-gates-sampler.spec.ts: HC-UIG-007 (g) a 75 ms block during an overlay open is a sampling gap above 70 ms',
+  'ui-gates.spec.ts: HC-UIG-005 maxEventDuration reports a 120 ms busy click as 100 ms and ignores earlier events',
+  'ui-gates.spec.ts: HC-UIG-006 (h2) stillnessProbe fails: the route container re-fades inside the 240 ms window after it h',
+  'ui-gates.spec.ts: HC-UIG-006 (l) stillnessProbe fails: nested 150 ms translate of a data-t0 node inside the route-fade w',
+  'ui-gates.spec.ts: HC-UIG-006 (n) stillnessProbe fails: the main thread blocks 150 ms during the trigger so the sampler h',
+  'ui-gates.spec.ts: HC-UIG-006 pass-2 stillnessProbe passes: navigation with a 200 ms opacity-only route fade then stillne',
+  'ui-gates.spec.ts: HC-UIG-006 sampling check rejects too few samples and a gap over 40 ms and passes a 20 ms cadence',
+  'ui-gates.spec.ts: HC-UIG-008 sampling check bounds a page change at 70 ms keeps 40 ms elsewhere and keeps the 40 ms mini',
+  'ui-gates.spec.ts: HC-UIG-009 sampling check bounds an overlay open at 70 ms with its own text keeps 40 ms elsewhere and',
+  'ui-gates.spec.ts: HC-UIG-010 (d) work that blocks the main thread after the trigger still fails the 70 ms gap bound',
+  'ui-gates.spec.ts: HC-UIG-010 (f) a settled start page lets a normal 200 ms route fade pass (lazyRoute false)',
+  'ui-gates.spec.ts: HC-UIG-010 (f) a settled start page lets a normal 200 ms route fade pass (lazyRoute true)',
+]);
 // Kept as flow.mjs has it. If the seeding of these specs ever creates another profile name, writeBundle refuses the
 // bundle (exit 3); the allowlist is not widened here.
-// "<N> ms <unit word>" -> "<N>ms <unit word>", only before the lowercase unit words the real titles use (see run()).
-const MS_UNIT_RE = /(\d) ms(?= (?:block|bound|busy|cadence|during|elsewhere|gap|minimum|opacity-only|route|translate|window|with|and)\b)(?![^\n]*\b[A-Z])/g;
 const SYNTHETIC_PROFILES = ['Playwright E2E Profile'];
 const SCREENSHOTS = join(FRONTEND, 'test-results', 'tw4-shots'); // SHOTS in e2e/tailwind4-styles.spec.ts, relative to FRONTEND
 const USAGE = 'usage: npm run verify:ui -- --row <ID> [--out <dir> | --commit]   (a relative --out is relative to the folder you ran npm in)';
@@ -253,14 +277,11 @@ export async function runUi({
 
     let results = [];
     try {
-      // The writer's name_context rule reads "ms <word>" as "Ms <Name>" and refuses the whole bundle; some titles
-      // here say e.g. "a 30 ms block". The guard stays as it is; the unit is glued to its number ("30ms"), but only
-      // before one of the unit words the real titles use (MS_UNIT_RE, all lowercase). Any other word after "ms"
-      // (a name, in any case, or punctuation) reaches the guard unchanged and is refused. Nothing else in a name
-      // changes and no result is dropped.
+      // A name in MS_TITLE_ALLOWLIST (compared whole) has "<N> ms" written "<N>ms", so the writer does not read it as
+      // "Ms <Name>". Every other name reaches the guard unchanged, and the guard refuses what it refuses. No result is dropped.
       results = collectResults(JSON.parse(readFileSync(resultsFile, 'utf8')).suites).map((r) => ({
         ...r,
-        name: r.name.replace(MS_UNIT_RE, '$1ms'),
+        name: MS_TITLE_ALLOWLIST.has(r.name) ? r.name.replace(/(\d) ms\b/g, '$1ms') : r.name,
       }));
     } catch (err) {
       stderr.write(`verify:ui: no usable Playwright results (${err.message}), no bundle written.\n`);
