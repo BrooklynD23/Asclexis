@@ -1,6 +1,6 @@
 # Build Program 2026-10-15 — Multi-Runtime Runbook
 
-**Last Updated:** 2026-11-11 (BATCH-1111I: failure-mode count 21, the five env-only failures, the 24-CPU box and the resolved `.gitignore` point); 2026-11-10 (§10.1: quiet-box helper copies in `~/hc-quiet-logs/tools/`, and planner checklist item 1 also greps for assertions an owner answer changes, from BATCH-1110A); 2026-11-07 (§10.1: planner checklist items 4-7 — status freshness, plan age, symbol grep, acceptance scope — from the owner's 2026-11-07 stop analysis, BATCH-1107A); 2026-11-07 (§10.1: retitle before every resume, ports check after a frontend build, L0 checks CI itself before the owner readies a PR); 2026-11-02 (§10.1: dashboard drift check after a post-merge batch); 2026-11-02 (§10.1: HOW TO WAIT line in every build-item agent brief, and the newest-comment rule for `L0 ruling: preflight retitle`); 2026-11-01 (§10.1: L0 preflight, rulings as PR comments with batched docs, and the planner checklist, from L0's 2026-11-01 analysis; [harness speedup plan](../2026-11-01-harness-speedup-plan.md)); 2026-10-15
+**Last Updated:** 2026-12-18 (DOCS-RULES-INDEX: by-role table of contents under the header); 2026-11-11 (BATCH-1111I: failure-mode count 21, the five env-only failures, the 24-CPU box and the resolved `.gitignore` point); 2026-11-10 (§10.1: quiet-box helper copies in `~/hc-quiet-logs/tools/`, and planner checklist item 1 also greps for assertions an owner answer changes, from BATCH-1110A); 2026-11-07 (§10.1: planner checklist items 4-7 — status freshness, plan age, symbol grep, acceptance scope — from the owner's 2026-11-07 stop analysis, BATCH-1107A); 2026-11-07 (§10.1: retitle before every resume, ports check after a frontend build, L0 checks CI itself before the owner readies a PR); 2026-11-02 (§10.1: dashboard drift check after a post-merge batch); 2026-11-02 (§10.1: HOW TO WAIT line in every build-item agent brief, and the newest-comment rule for `L0 ruling: preflight retitle`); 2026-11-01 (§10.1: L0 preflight, rulings as PR comments with batched docs, and the planner checklist, from L0's 2026-11-01 analysis; [harness speedup plan](../2026-11-01-harness-speedup-plan.md)); 2026-10-15
 **Owner:** repository owner
 **Status:** PROPOSED (L0 runbook author). No owner approval is recorded here. Every gate keeps its state in [owner-decisions](../../capstone-report/owner-decisions-2026-09-27.md).
 **Refresh Trigger:** any edit to [queue.md](queue.md) scheduling rules, [contracts.md](contracts.md) §b–§d, or [orchestration.md](../../agentic/orchestration.md); a new runtime; a change to `codex exec` flags or the Devin MCP tools; a claim race or stale claim that this file did not resolve.
@@ -8,6 +8,19 @@
 **Review:** [Codex adversarial review, 2026-10-15](../../reviews/2026-10-15/build-program-codex.md) (covers this file, contracts, queue and the workflow).
 
 One item loop that **Claude Code, Codex CLI and Devin** run against the same [queue](queue.md), with GitHub as the only lock. It extends the tier model in [orchestration.md](../../agentic/orchestration.md) §1–§5 and does not repeat it. Behaviour rules stay in [CLAUDE.md](../../../CLAUDE.md); done stays in [AGENT.md](../../../AGENT.md#definition-of-done); shared files, migrations and count slots stay in [contracts.md](contracts.md) §b, §c, §d.
+
+## By role
+
+Start from your role. Each row lists the sections you need, in reading order.
+
+| Role | Read |
+|---|---|
+| L0 (orchestrator) | [§1](#1-roles-per-runtime), [§2](#2-item-loop-runtime-neutral), [§7](#7-count-slots-and-merge-sync), [§8](#8-escalation-and-stops), [§9](#9-never-every-runtime), [§10.1](#101-claude-code), [§11](#11-open-points-for-l0) |
+| L1 (Task 0 and claim) | [§2](#2-item-loop-runtime-neutral), [§3](#3-claim-protocol-github-is-the-lock), [§4](#4-task-0-checks), [§10.1](#101-claude-code) |
+| L2 implementer | [§2](#2-item-loop-runtime-neutral), [§6](#6-measured-acceptance-and-the-pr), [§7](#7-count-slots-and-merge-sync), [§8](#8-escalation-and-stops), [§9](#9-never-every-runtime), [§10.1](#101-claude-code) |
+| Haiku test runner | [§1](#1-roles-per-runtime), [§6](#6-measured-acceptance-and-the-pr), [§10.1](#101-claude-code) |
+| Reviewer | [§1](#1-roles-per-runtime), [§5](#5-review), [§10.4](#104-reviewer-prompt-any-reviewing-runtime) |
+| Codex and Devin adapters | [§1](#1-roles-per-runtime), [§9](#9-never-every-runtime), [§10.2](#102-codex-cli), [§10.3](#103-devin), [§10.4](#104-reviewer-prompt-any-reviewing-runtime) |
 
 ---
 

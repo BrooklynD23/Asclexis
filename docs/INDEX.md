@@ -1436,6 +1436,22 @@ The event-type fallback (`core/audit.py:34-35`) works mechanically, but the repo
 
 Links to: `docs/plans/2026-10-13-wearables-00-program.md`, `docs/plans/2026-10-13-wearables-09-packet.md`
 
+## `docs/plans/2026-10-15-build-program/AGENTS.md`
+
+**(untitled)**
+
+(no summary — see file)
+
+Links to: `CLAUDE.md`, `docs/plans/2026-10-15-build-program/RUNBOOK.md`
+
+## `docs/plans/2026-10-15-build-program/CLAUDE.md`
+
+**(untitled)**
+
+(no summary — see file)
+
+Links to: `CLAUDE.md`, `docs/plans/2026-10-15-build-program/RUNBOOK.md`
+
 ## `docs/plans/2026-10-15-build-program/RUNBOOK.md`
 
 **Build Program 2026-10-15 — Multi-Runtime Runbook**
