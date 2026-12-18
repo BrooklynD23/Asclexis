@@ -296,6 +296,8 @@ A 2026-11-10 instance, the same test failing on GitHub CI rather than under loca
 
 A 2026-11-11 instance, a wall-clock perf pin that flakes under parallel pytest slots (KV-LEFTOVERS; reported by another builder). `test_date_extraction.py::test_hc_edf_004_dob_inputs_stay_linear_with_new_tail_regex` pins each DOB input to under 1.0 s. It flaked when run beside other pytest slots and passed in isolation, so a red result there can be machine load, not a regex regression. (Evidence is the builder's report; the pin's 1.0 s bound is verified in the test file, the flake is not re-reproduced here.) Recheck: on a failure of a wall-clock pin, re-run that test alone on a quiet box (`scripts/pyslot.sh` with no other slots busy) before changing code, and report both timings. Do not raise the bound to make it pass (CLAUDE.md section 3); if a pin must survive load, make it measure work (call counts, input-size scaling ratio) instead of seconds, as its own row. Same mode, not a new one.
 
+A 2026-12-18 instance, a container browser read as a product failure (#798, AGU-VERIFY-PERF; L0 ruling 7835219504). In the cloud container `/opt/pw-browsers/chromium_headless_shell-1208` is a symlink to 1243, and `playwright.config.ts` forces `Origin: http://127.0.0.1:3000`, so every spec served by `vite preview` on :4173 loads a blank page; the tell was 30 of 30 "element not found" failures, none of them timing misses, while the nightly passed in CI on the real 1208. Recheck: run the nightly's exact steps on `main` in the same container before blaming the branch; if `main` fails the same way, it is ENV and the real run is an owner dev-machine check.
+
 ---
 
 ## 5. Gates run in a contaminated tree
