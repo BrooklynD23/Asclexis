@@ -1263,8 +1263,9 @@ describe('verify:ui cli.mjs and package.json', () => {
 
   it('HC-EVU-019: ui.mjs takes the refusal lists from flow.mjs by import and does not carry its own copy', () => {
     const text = read(join(SCRIPTS, 'ui.mjs'));
-    expect(text).toMatch(/from '\.\/flow\.mjs'/);
-    for (const name of ['REFUSED_ENV', 'REFUSED_ENV_PREFIXES', 'REFUSED_ENV_WHY', 'DEFAULT_PORTS', 'isPortInUse']) expect(text, name).toMatch(new RegExp(`\\b${name}\\b`));
+    expect(text).toMatch(/from '\.\/flow\.mjs'/); // DEFAULT_PORTS, EVIDENCE_DIR, parseArgs and sanitizeName still come from flow.mjs
+    expect(text).toMatch(/import\s*\{[^}]*\bpreflight\b[^}]*\}\s*from '\.\/runner\.mjs'/); // the lists are checked inside runner.mjs preflight
+    for (const name of ['REFUSED_ENV', 'REFUSED_ENV_PREFIXES', 'REFUSED_ENV_WHY', 'isPortInUse']) expect(text, name).not.toMatch(new RegExp(`\\b${name}\\b`));
     expect(text).not.toMatch(/\bAUDIT_LOG_ENABLED\b|\bSQL_ECHO\b|\bUVICORN_ENV_FILE\b/); // the names themselves live only in flow.mjs
     expect(text).not.toMatch(/\bimport\s*\(|\brequire\s*\(/);
   });
@@ -1274,13 +1275,18 @@ describe('verify:ui cli.mjs and package.json', () => {
     const uiText = read(join(SCRIPTS, 'ui.mjs'));
     const fn = (text: string, name: string) => text.match(new RegExp(`^(?:export )?(?:async )?function ${name}\\b[\\s\\S]*?^}$`, 'm'))?.[0].replace(/^export /, '');
     const constant = (text: string, name: string) => text.match(new RegExp(`^(?:export )?const ${name} =[\\s\\S]*?;$`, 'm'))?.[0].replace(/^export /, '');
-    for (const name of ['gateRoot', 'summaryStatus', 'collectResults', 'backendLog', 'defaultRunPlaywright']) {
+    for (const name of ['summaryStatus', 'collectResults', 'backendLog', 'defaultRunPlaywright']) {
       expect(fn(flowText, name), `${name} in flow.mjs`).toBeTruthy();
       expect(fn(uiText, name), name).toBe(fn(flowText, name));
     }
     for (const name of ['LOG_PREFIX', 'JSON_PAIR', 'LOG_LINE_MAX', 'BASE64_RUN', 'WEBSERVER', 'TERMINAL_CODES']) {
       expect(constant(flowText, name), `${name} in flow.mjs`).toBeTruthy();
       expect(constant(uiText, name), name).toBe(constant(flowText, name));
+    }
+    // The gate root is private to runner.mjs (preflight): neither runner carries its own copy.
+    for (const [file, text] of [['flow.mjs', flowText], ['ui.mjs', uiText]]) {
+      expect(text, `${file} imports preflight from runner.mjs`).toMatch(/import\s*\{[^}]*\bpreflight\b[^}]*\}\s*from '\.\/runner\.mjs'/);
+      expect(text, `${file} has no gateRoot copy`).not.toMatch(/^(?:export )?(?:async )?function gateRoot\b/m);
     }
   });
 });
