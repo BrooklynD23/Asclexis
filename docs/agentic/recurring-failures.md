@@ -739,3 +739,11 @@ The inverse of the leaked-orphan instance under mode 5: there the orphan outlive
 BATCH-1113B (#652) was told to replace the SQLCIPHER-WHEEL row's files and ask-first cells. It inserted the two new cells and kept the old ones, so the row had 11 cells under a 10-column header and every value after the ask-first column shifted right. Markdown still rendered, docs lint passed, and the batch's own licence-gate run passed (it changed no product files). The first PR judged by that row (#653) then failed the live licence gate: `scripts/pr_licence_gate.py` read the three ask-first paths as the files cell and the 16-file licence as `est h`. Fixed in BATCH-1113C by realigning the row.
 
 **Recheck:** after any queue-row edit, parse the row with `scripts/queue_drift.py`'s `parse()` and check that it has exactly the header's cell count and that `c["files"]` / `c["ask-first"]` hold what you meant. Then run the licence gate on the PR that row licenses (`--ref` at your branch) before merging the batch.
+
+---
+
+## 25. Two-dot scope or gate base after main moves
+
+A scope or gate script fed `git diff origin/main HEAD` (two-dot) or `--base origin/main` compares the branch tip with the current tip of `main`, not with the point the branch left it. Once `main` has moved on, every file `main` changed since then shows up as a change on the branch, and the script reports a diff nobody wrote. Evidence: #784 AGU-VERIFY-FLOW stopped twice on 2026-12-17 because `change_scope.py` was fed the two-dot `git diff origin/main HEAD` after `origin/main` moved and printed backend=true and mods=true for a frontend-only branch. #777 had shown the same pattern earlier in `pr_licence_gate.py --base origin/main`, which reported 268 false FAILs. With the merge-base (three-dot) diff, each was clean.
+
+**Recheck:** compute the diff against `git merge-base origin/main HEAD` (or `git diff origin/main...HEAD`), or merge `origin/main` into the branch first, and rerun. If a scope or licence gate reports files you did not touch, run `git diff --stat $(git merge-base origin/main HEAD) HEAD` before believing it: if that list is short and clean, the base was wrong, not the branch.
