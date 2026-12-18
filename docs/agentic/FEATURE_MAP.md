@@ -13,7 +13,7 @@ Conventions:
 ## Cross-cutting invariants (every flow)
 
 - Patient data lives in per-profile SQLCipher vaults through `ProfileDbSession`; never query it through the master `get_db()`. `ProfileDbSession` is defined in `src/backend/core/auth.py`, `get_db()` in `src/backend/core/database.py`, and the vault lifecycle is in `src/backend/core/profile_database.py`.
-- Local-first: no network calls in product code paths. All LLM calls go through the `ModelRunner` facade. One named exception: the opt-in cloud runner in `src/backend/core/external_runner.py` (owner decision D12, see Settings), which licenses no other runner. `src/backend/modules/model_selector.py` still has a dormant `load_model` that imports `llama_cpp`; CLAUDE.md section 3 says B-5 removes it (D7) and that it licenses nothing.
+- Local-first: no network calls in product code paths. All LLM calls go through the `ModelRunner` facade. One named exception: the opt-in cloud runner in `src/backend/core/external_runner.py` (owner decision D12, see Settings), which licenses no other runner. The dormant `load_model` in `src/backend/modules/model_selector.py`, which imported `llama_cpp`, was deleted by MODEL-SELECTOR-DORMANT-LLAMA (#794, 2026-12-18); `model_selector.py` no longer imports `llama_cpp` (HC-MSDL-001 pins it).
 - Audit logging on every route that touches documents, observations or profile data (`src/backend/core/audit.py`).
 - Redaction before anything leaves (`src/backend/modules/redaction.py`). Owner decision D3 (CLAUDE.md, Hard invariants): only `GET /export/csv` and `GET /export/json` are exempt; no other export is exempt. The doctor summary goes to a third party and must be redacted at `strict`. The opt-in external runner applies `strict` on every call (D12); break-glass is the only bypass, and only with an audit record and a UI warning. Backups are a separate case: deliberately unredacted because a redacted backup cannot be restored (AGENT.md flow 4, see Backup to restore).
 - No medical advice: educational, grounded, cited (`src/backend/modules/interpret_safety.py`, `src/backend/modules/faithfulness.py`).
@@ -126,7 +126,7 @@ Conventions:
 - Invariants:
   - Ollama is localhost-only; `OLLAMA_BASE_URL` must stay local.
   - The external cloud runner is opt-in and off by default; every call applies `strict` redaction. Break-glass is the only bypass, with an audit record and a UI warning (D12).
-  - Feature code must not import `llama_cpp` or call Ollama directly; use `ModelRunner` (the `model_selector.py` dormant import is a known leftover, see the cross-cutting section).
+  - Feature code must not import `llama_cpp` or call Ollama directly; use `ModelRunner`.
   - Provider switch and hardware detection must not block the event loop.
 - Tests:
   - e2e: `src/frontend/e2e/ui-settings.spec.ts`, `src/frontend/e2e/settings-smoke.spec.ts`.
