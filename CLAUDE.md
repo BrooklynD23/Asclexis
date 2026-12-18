@@ -22,7 +22,7 @@ Behavioral rules for AI agents working in this repo. Repo facts, commands, and a
 
 - Modify only what the task requires. No drive-by reformatting, no touching adjacent comments, no surprise refactors.
 - Never weaken a safety check, lower a test threshold, or relax a validation to make something pass. If a guard blocks you, the guard is probably right — stop and ask.
-- All LLM calls go through the `ModelRunner` facade. Never import `llama_cpp` or call Ollama directly from feature code. One named exception, owner decision D12 (2026-09-27): the opt-in cloud runner in `core/external_runner.py` does not go through `ModelRunner`. It is off by default, its redaction rule is under Hard invariants, and it licenses no other runner outside `ModelRunner`. `modules/model_selector.py`'s dormant `load_model` still imports `llama_cpp` (line 456 on `main`); B-5 removes it (D7). It licenses nothing.
+- All LLM calls go through the `ModelRunner` facade. Never import `llama_cpp` or call Ollama directly from feature code. Enforced by the TID251 banned-api check in `python scripts/agent_lint.py` (CI Backend Lint); its message carries the why and the fix. One named exception, owner decision D12 (2026-09-27): the opt-in cloud runner in `core/external_runner.py` does not go through `ModelRunner`. It is off by default, its redaction rule is under Hard invariants, and it licenses no other runner outside `ModelRunner`.
 
 ## 4. Loop toward verifiable success criteria
 
@@ -51,7 +51,8 @@ Behavioral rules for AI agents working in this repo. Repo facts, commands, and a
   leaking inside a file. Ask what your test would fail to notice.
 - **Route tests go through HTTP.** A test that calls a route function directly
   cannot see a broken `Depends(...)`. Use `tests/support/routes.py::route_client`
-  for anything asserting auth, path scoping, or status codes.
+  for anything asserting auth, path scoping, or status codes. Guarded by
+  `src/backend/tests/test_route_tests_use_http.py` (HC-RTH; baseline `scripts/baselines/route_direct_calls.json`).
 - **Read [docs/agentic/recurring-failures.md](docs/agentic/recurring-failures.md)
   before claiming done.** Read the index table at the top first, then the modes
   your change touches. Twenty-five failure modes this repo has actually produced,
@@ -64,7 +65,7 @@ Behavioral rules for AI agents working in this repo. Repo facts, commands, and a
 
 - **Target Python 3.11+.** Do not use Python 3.12+ only syntax or APIs unless the project explicitly raises the minimum version. Use `core.time.utcnow` for stored naive-UTC timestamps; aware `datetime.now(timezone.utc)` is allowed for token and session expiry and for file-name dates.
 - **Per-profile data isolation.** Patient data lives in per-profile SQLCipher DBs via `ProfileDbSession`. Never query profile data through the master `get_db()`.
-- **Local-first.** No network calls in product code paths. Ollama provider is localhost-only by design — keep it that way.
+- **Local-first.** No network calls in product code paths. Ollama provider is localhost-only by design — keep it that way. The TID251 network ban (`httpx`/`requests`/`aiohttp`/`urllib.request`, allowed only in `core/llm/ollama_provider.py` and `core/external_runner.py`) in `scripts/agent_lint.py` enforces the first sentence.
 - **Redaction before anything leaves.** Any path that writes user text to exportable files or external runners must pass through `modules/redaction.py` first. Named exceptions, owner decision D3 (2026-09-27): only `GET /export/csv` and `GET /export/json` are exempt (the patient's own data export, full-fidelity, like backups (BKUP-UX-001)); no other export is exempt. The doctor summary goes to a third party and must be redacted at `strict`. The opt-in external runner must apply `strict` redaction on every call (owner decision D12); break-glass is the only bypass, and only with an audit record and a UI warning (D12: "keep break-glass only with audit + UI warning"). Record: `docs/capstone-report/owner-decisions-2026-09-27.md`. Code conformance is tracked in `docs/capstone-report/specs-compliance-matrix.md` rows PRIV-04 and LOCAL-04.
 - **Audit logging** on every route that touches documents, observations, or profile data.
 - **No medical advice.** Outputs are educational, grounded, and cited. On the legacy RAG path `[cite:N]` is the validated citation marker (`modules/rag.py`, `RAGModule.validate_response`); `[YOUR_RESULTS:N]` / `[REFERENCE:N]` are context labels, not citation markers (owner decision D11, 2026-09-27). `interpret_safety` prohibited patterns (diagnosis, dosing) must keep passing.
