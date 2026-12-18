@@ -148,8 +148,25 @@ describe('preflight (a) the patient-data gate', () => {
       process.env.VITEST_WORKER_ID = worker;
     }
     if (real.pass) expect(result).toEqual({ ok: true, sha: SHA });
-    else expect(result).toEqual({ ok: false, text: expect.stringContaining(real.hits[0]) });
+    else expect(result).toEqual({ ok: false, text: expect.stringContaining([...real.hits, real.error].filter(Boolean)[0]) });
     expect(JSON.stringify(result)).not.toContain('zz-planted.db'); // the planted tree was never looked at
+  });
+
+  it('HC-EVR-034: the gate root hook is honoured only strictly inside the temp folder the runner module captured: a tree in the original OS temp folder is never gated', async () => {
+    const { preflight } = await loadRunner();
+    // PRIVATE_TMP was made inside the original OS temp folder before TMPDIR moved, so its parent is that folder: a sibling
+    // of PRIVATE_TMP, outside the REAL_TMPDIR that runner.mjs captured when it loaded.
+    const outside = mkdtempSync(join(dirname(PRIVATE_TMP), 'evr-outside-'));
+    try {
+      mkdirSync(join(outside, 'src'), { recursive: true });
+      writeFileSync(join(outside, 'src/app.ts'), 'x');
+      writeFileSync(join(outside, 'zz-outside-planted.db'), 'x');
+      process.env.HC_EVB_TEST_GATE_ROOT = outside;
+      const result = await preflight(fakes().opts);
+      expect(JSON.stringify(result)).not.toContain('zz-outside-planted.db'); // the hook was ignored, the real repository was gated instead
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it('HC-EVR-003: a passing gate lets the run go on and returns the git sha', async () => {
