@@ -8,10 +8,10 @@ Local-first, privacy-first desktop app: patients import lab PDFs/medical documen
 
 ## Stack & layout
 
-- **Backend** `src/backend/` — Python 3.11+, FastAPI, SQLAlchemy, Alembic (dual chains), llama-cpp-python (lazy/optional import). Layers, top to bottom: `api` → `modules` → `core` → `models`; enforced by `src/backend/tests/test_layer_boundaries.py` (allowlist `scripts/baselines/layers.json`).
+- **Backend** `src/backend/` — Python 3.11+, FastAPI, SQLAlchemy, Alembic (dual chains), llama-cpp-python (lazy/optional import). Layers, top to bottom: `api` → `modules` → `core` (with `monitoring`, `security`) → `models`; enforced by `src/backend/tests/test_layer_boundaries.py` (allowlist `scripts/baselines/layers.json`).
   - `api/` — routes (each router included in `api/__init__.py`; `main.py` mounts that aggregate at `/api/v1`): documents, observations, assistant, memory, feedback, model_settings, profiles…
   - `modules/` — feature logic: `ingest`/`extract*` (document pipeline), `rag` (retrieval + prompt composition), `normalize`/`glossary` (analyte synonyms), `interpret*`/`faithfulness`/`verifier_agent`/`redaction` (safety — do not touch casually), `rl_dataset` (DPO/GRPO export)
-  - `core/` — config, security, `database` (master) / `profile_database` (vaults) / `migrations` (both Alembic runners), `auth`, `audit`, `time` (use `core.time.utcnow`), `llm/` (provider layer: `LlamaCppProvider` default, `OllamaProvider` localhost-only, `factory.get_provider()`), `model_runner` (stable facade — the only LLM entry point for feature code; enforced by TID251, `scripts/agent_lint.py`)
+  - `core/` — config, security, `database` (master) / `profile_database` (vaults) / `migrations` (both Alembic runners), `auth`, `audit`, `time` (use `core.time.utcnow`), `llm/` (provider layer: `LlamaCppProvider` default, `OllamaProvider` localhost-only, `factory.get_provider()`), `model_runner` (stable facade — the only LLM entry point for feature code; TID251 in `scripts/agent_lint.py` bans `llama_cpp` and HTTP clients outside it, but does not check routing through `model_runner`)
   - `models/` — SQLAlchemy; profile-scoped tables (observations, chat_sessions, chat_turns, response_feedback) live in per-profile DBs
   - `migrations/master/` + `migrations/profile/` — separate Alembic chains (see `docs/plans/implementation-log/2026-02-04_alembic-dual-migrations.md`)
 - **Frontend** `src/frontend/` — React + Vite + TS, Tailwind, React Query, Zustand.
