@@ -51,7 +51,7 @@ export const UI_SPECS = [
 // Kept as flow.mjs has it. If the seeding of these specs ever creates another profile name, writeBundle refuses the
 // bundle (exit 3); the allowlist is not widened here.
 // "<N> ms <unit word>" -> "<N>ms <unit word>", only before the lowercase unit words the real titles use (see run()).
-const MS_UNIT_RE = /(\d) ms(?= (?:block|bound|busy|cadence|during|elsewhere|gap|minimum|opacity-only|route|translate|window|with|and)\b)/g;
+const MS_UNIT_RE = /(\d) ms(?= (?:block|bound|busy|cadence|during|elsewhere|gap|minimum|opacity-only|route|translate|window|with|and)\b)(?![^\n]*\b[A-Z])/g;
 const SYNTHETIC_PROFILES = ['Playwright E2E Profile'];
 const SCREENSHOTS = join(FRONTEND, 'test-results', 'tw4-shots'); // SHOTS in e2e/tailwind4-styles.spec.ts, relative to FRONTEND
 const USAGE = 'usage: npm run verify:ui -- --row <ID> [--out <dir> | --commit]   (a relative --out is relative to the folder you ran npm in)';
