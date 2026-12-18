@@ -68,7 +68,7 @@
 {"path": "modules/interpret.py", "code": "BLE001", "line": "except Exception as e:", "count": 1},
 {"path": "modules/interpret.py", "code": "E712", "line": "Observation.user_verified == True,  # noqa: E712", "count": 1},
 {"path": "modules/knowledge_loader.py", "code": "E712", "line": "InterventionMapping.is_active == True,", "count": 1},
-{"path": "modules/model_selector.py", "code": "BLE001", "line": "except Exception as e:", "count": 2},
+{"path": "modules/model_selector.py", "code": "BLE001", "line": "except Exception as e:", "count": 1},
 {"path": "modules/notification_scheduler.py", "code": "BLE001", "line": "except Exception as e:", "count": 1},
 {"path": "modules/notification_scheduler.py", "code": "BLE001", "line": "except Exception as exc:", "count": 1},
 {"path": "modules/notification_scheduler.py", "code": "E712", "line": "DoseTaken.was_skipped == False,", "count": 1},
