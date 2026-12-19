@@ -415,6 +415,12 @@ The test file holds the table's path as a literal string, so a later docs-only e
 | `src/backend/tests/test_reference_range.py` | new | HC-RDM-001..004 |
 | `src/backend/tests/test_value_range_compare.py` | edit | only the three references to the private normal-word set (lines 209, 277, 278 on main), to the public name. No assertion value changes |
 
+**2026-12-19 L0 licence extension (BATCH-1219D), after the Task 0 stop on #812** ([comment](https://github.com/BrooklynD23/Asclexis/pull/812#issuecomment-7866265746), L0 ruling: option A). The row seeds the range module from RANGE-ORDER-BACKEND's order helper, and #804 put that helper in modules/recommend.py, so the move must reach it. The Files table above is widened by these entries, and nothing else in this section changes (no test ID, no acceptance step):
+- `src/backend/modules/recommend.py`: the `ordered_range` definition removed and imported from the range module; no other change.
+- `src/backend/api/assistant.py`: the lazy `ordered_range` import at :1906 only.
+- `src/backend/api/documents.py`: widened from "the import line" to the import lines and the normal-word-set uses at :1343/:1347 only.
+- Comment-only pointer fixes that name the old location: `src/frontend/src/pages/OverviewPage.tsx` (comments at :56/:60 only), `src/frontend/src/__tests__/ui-landing.test.tsx` (:370 comment only), `src/frontend/src/__tests__/ui-review.test.tsx` (:178 comment only), `src/frontend/e2e/ui-review.spec.ts` (:205 comment only). No code or assertion change in any frontend file.
+
 Must stay unedited: tests/test_kept_flag_disagrees.py, tests/test_verify_keeps_flag.py, tests/test_advice_classifier_fix.py, tests/test_verify_all_recalc.py, tests/test_range_order_backend.py. They are the characterization evidence: they pass before and after with no edit.
 
 **Tests first (HC-RDM-001..004).**

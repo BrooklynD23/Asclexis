@@ -1,0 +1,295 @@
+{
+  "description": "Product functions already over 100 lines when the size ratchet landed (see tests/test_function_size.py). A count only shrinks: never add an entry or raise a count, extract a helper instead. Delete an entry once its function is 100 lines or fewer.",
+  "entries": [
+    {
+      "path": "api/assistant.py",
+      "qualname": "_build_knowledge_fallback",
+      "count": 201
+    },
+    {
+      "path": "api/assistant.py",
+      "qualname": "_profile_version",
+      "count": 163
+    },
+    {
+      "path": "api/assistant.py",
+      "qualname": "chat",
+      "count": 288
+    },
+    {
+      "path": "api/backup.py",
+      "qualname": "restore_backup",
+      "count": 143
+    },
+    {
+      "path": "api/care_tasks.py",
+      "qualname": "accept_care_task",
+      "count": 111
+    },
+    {
+      "path": "api/documents.py",
+      "qualname": "_classify_and_extract_entities",
+      "count": 102
+    },
+    {
+      "path": "api/documents.py",
+      "qualname": "_run_extraction_pipeline",
+      "count": 153
+    },
+    {
+      "path": "api/documents.py",
+      "qualname": "_run_structured_import_pipeline",
+      "count": 124
+    },
+    {
+      "path": "api/documents.py",
+      "qualname": "get_document_pages",
+      "count": 106
+    },
+    {
+      "path": "api/documents.py",
+      "qualname": "get_page_image",
+      "count": 106
+    },
+    {
+      "path": "api/documents.py",
+      "qualname": "import_document",
+      "count": 165
+    },
+    {
+      "path": "api/documents.py",
+      "qualname": "reprocess_document",
+      "count": 108
+    },
+    {
+      "path": "api/export.py",
+      "qualname": "download_summary",
+      "count": 161
+    },
+    {
+      "path": "api/export.py",
+      "qualname": "generate_doctor_summary",
+      "count": 131
+    },
+    {
+      "path": "api/export.py",
+      "qualname": "generate_fhir_export",
+      "count": 118
+    },
+    {
+      "path": "api/export.py",
+      "qualname": "generate_visit_prep",
+      "count": 144
+    },
+    {
+      "path": "api/feedback.py",
+      "qualname": "export_dataset",
+      "count": 106
+    },
+    {
+      "path": "api/interpretations.py",
+      "qualname": "batch_generate_interpretations",
+      "count": 166
+    },
+    {
+      "path": "api/interpretations.py",
+      "qualname": "generate_grounded_interpretation",
+      "count": 208
+    },
+    {
+      "path": "api/interpretations.py",
+      "qualname": "generate_panel_interpretation",
+      "count": 112
+    },
+    {
+      "path": "api/medications.py",
+      "qualname": "get_adherence_stats",
+      "count": 137
+    },
+    {
+      "path": "api/medications.py",
+      "qualname": "learn_patterns",
+      "count": 130
+    },
+    {
+      "path": "api/medications.py",
+      "qualname": "log_dose",
+      "count": 151
+    },
+    {
+      "path": "api/notifications.py",
+      "qualname": "update_notification_settings",
+      "count": 105
+    },
+    {
+      "path": "api/observations.py",
+      "qualname": "get_analyte_trend",
+      "count": 237
+    },
+    {
+      "path": "api/observations.py",
+      "qualname": "verify_observation",
+      "count": 224
+    },
+    {
+      "path": "api/pinboards.py",
+      "qualname": "export_pinboard_packet",
+      "count": 140
+    },
+    {
+      "path": "api/profiles.py",
+      "qualname": "delete_profile",
+      "count": 201
+    },
+    {
+      "path": "api/profiles.py",
+      "qualname": "recover_profile",
+      "count": 126
+    },
+    {
+      "path": "core/external_runner.py",
+      "qualname": "ExternalModelRunner.generate_async",
+      "count": 141
+    },
+    {
+      "path": "core/migrations.py",
+      "qualname": "run_profile_migration",
+      "count": 189
+    },
+    {
+      "path": "core/profile_database.py",
+      "qualname": "PerProfileDatabaseManager.open_profile_database",
+      "count": 159
+    },
+    {
+      "path": "modules/adherence_patterns.py",
+      "qualname": "PatternLearner.save_patterns",
+      "count": 130
+    },
+    {
+      "path": "modules/agent/eval/scorer.py",
+      "qualname": "score_composed_drop_case",
+      "count": 102
+    },
+    {
+      "path": "modules/agent/guardrails/guard.py",
+      "qualname": "guard",
+      "count": 137
+    },
+    {
+      "path": "modules/agent/nodes/plan.py",
+      "qualname": "_default_planner",
+      "count": 119
+    },
+    {
+      "path": "modules/agent/tools/query_observations.py",
+      "qualname": "QueryObservationsTool.run",
+      "count": 111
+    },
+    {
+      "path": "modules/badge_evaluator.py",
+      "qualname": "evaluate_badges_after_dose",
+      "count": 109
+    },
+    {
+      "path": "modules/environment_diagnostics.py",
+      "qualname": "build_environment_diagnostics",
+      "count": 305
+    },
+    {
+      "path": "modules/export.py",
+      "qualname": "ExportModule.compose_visit_prep_packet",
+      "count": 181
+    },
+    {
+      "path": "modules/export.py",
+      "qualname": "ExportModule.generate_questions",
+      "count": 119
+    },
+    {
+      "path": "modules/extract.py",
+      "qualname": "ExtractModule._extract_dates",
+      "count": 167
+    },
+    {
+      "path": "modules/extract.py",
+      "qualname": "ExtractModule._parse_table_row",
+      "count": 101
+    },
+    {
+      "path": "modules/extract.py",
+      "qualname": "ExtractModule._parse_text_line",
+      "count": 115
+    },
+    {
+      "path": "modules/extract.py",
+      "qualname": "ExtractModule.extract_from_pdf",
+      "count": 149
+    },
+    {
+      "path": "modules/fhir_export.py",
+      "qualname": "build_fhir_bundle",
+      "count": 113
+    },
+    {
+      "path": "modules/interpret.py",
+      "qualname": "InterpretModule._generate_interpretation",
+      "count": 125
+    },
+    {
+      "path": "modules/interpret.py",
+      "qualname": "InterpretModule._saved_card_is_stale",
+      "count": 125
+    },
+    {
+      "path": "modules/interpret.py",
+      "qualname": "InterpretModule.interpret_observation",
+      "count": 172
+    },
+    {
+      "path": "modules/interpret.py",
+      "qualname": "InterpretModule.interpret_panel",
+      "count": 227
+    },
+    {
+      "path": "modules/interpret.py",
+      "qualname": "InterpretModule.interpret_with_model",
+      "count": 179
+    },
+    {
+      "path": "modules/rag.py",
+      "qualname": "RAGModule._get_observation_chunks",
+      "count": 187
+    },
+    {
+      "path": "modules/rag.py",
+      "qualname": "RAGModule._retrieve_memory_context",
+      "count": 110
+    },
+    {
+      "path": "modules/rag.py",
+      "qualname": "RAGModule._run_verification_pipeline",
+      "count": 113
+    },
+    {
+      "path": "modules/rag.py",
+      "qualname": "RAGModule._search_vectors_async",
+      "count": 118
+    },
+    {
+      "path": "modules/rag.py",
+      "qualname": "RAGModule.query",
+      "count": 109
+    },
+    {
+      "path": "modules/rl_dataset.py",
+      "qualname": "export_rl_datasets",
+      "count": 203
+    },
+    {
+      "path": "modules/search.py",
+      "qualname": "_build_rows",
+      "count": 135
+    }
+  ]
+}
