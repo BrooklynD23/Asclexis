@@ -193,8 +193,9 @@ async def test_hc_vnf_006_inverted_patient_typed_range_rejected(profile_db):
     assert obs.ref_low == 70.0
     assert obs.ref_high == 99.0
 
-    # Pin: one bound alone passes the check — it needs both (the other bound
-    # may already be stored).
+    # Pin: one bound alone passes the check when it leaves the pair in order
+    # (stored 12.0/16.0, low 14.0). A one-bound edit that would invert the pair
+    # is a 400 since RANGE-ORDER-BACKEND (owner Q2, HC-ROB-012).
     obs_id = await _seed_critical(profile_db)
-    resp = _post_verify(profile_db, obs_id, {"ref_low": 99.0})
+    resp = _post_verify(profile_db, obs_id, {"ref_low": 14.0})
     assert resp.status_code == 200, resp.text
