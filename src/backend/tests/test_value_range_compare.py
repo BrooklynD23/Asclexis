@@ -318,7 +318,7 @@ def test_hc_vrc_001_helper_takes_no_range_text():
         (-5.0, None, 0.0, "within"),
         (0.0, 0.0, 0.0, "within"),
         (1.0, 0.0, 0.0, "above"),
-        (85.0, HI, LO, "below"),       # inverted range: low is checked first, as Verify does
+        (85.0, HI, LO, "within"),      # inverted range: read low-to-high (RANGE-ORDER-BACKEND)
     ],
 )
 def test_hc_vrc_001_bounds_and_zero(value, lo, hi, want):
@@ -1120,7 +1120,7 @@ PARITY = [
     (69.99, LO, None), (70.0, LO, None), (9999.0, LO, None),
     (-0.01, 0.0, None), (0.0, 0.0, None), (5.0, 0.0, None),
     (0.01, None, 0.0), (0.0, None, 0.0), (-1.0, None, 0.0),
-    (85.0, HI, LO),   # inverted range: both readers check low first
+    (85.0, HI, LO),   # inverted range: every reader reads it low-to-high (RANGE-ORDER-BACKEND)
     (70.0, 0.0, 0.0), (0.0, 0.0, 0.0),
 ]
 VERIFY_FLAG = {"L": "below", "H": "above", None: "within"}

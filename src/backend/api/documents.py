@@ -52,6 +52,7 @@ from modules.extract_visit_notes import extract_visit_note_entities, llm_assist_
 from modules.highlights import Highlight, derive_highlights
 from modules.import_structured import parse_fhir_bundle, parse_lab_csv
 from modules.normalize import NormalizeModule
+from modules.recommend import ordered_range
 
 # Doc types handled by the structured-import pipeline (HC-M23) instead of the
 # OCR/regex extraction + rule-based classification pipeline.
@@ -1346,10 +1347,11 @@ def _plain_verify_recalc(obs: Observation) -> None:
     keeps_flag = obs.flag is not None and obs.flag.strip().upper() not in _NORMAL_FLAGS
     if keeps_flag or obs.value is None:
         return
-    if obs.ref_low is not None and obs.value < obs.ref_low:
+    range_low, range_high = ordered_range(obs.ref_low, obs.ref_high)  # RANGE-ORDER-BACKEND
+    if range_low is not None and obs.value < range_low:
         obs.is_abnormal = True
         obs.flag = "L"
-    elif obs.ref_high is not None and obs.value > obs.ref_high:
+    elif range_high is not None and obs.value > range_high:
         obs.is_abnormal = True
         obs.flag = "H"
     else:

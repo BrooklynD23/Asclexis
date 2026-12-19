@@ -22,6 +22,19 @@ from .knowledge_loader import (
 logger = logging.getLogger(__name__)
 
 
+def ordered_range(ref_low, ref_high):
+    """Return a stored reference pair low-to-high (RANGE-ORDER-BACKEND).
+
+    Rows stored before #558 can hold a pair upside down (99/70 for a printed 99-70). Every reader
+    that states a side or writes a flag reads the pair through this, so 99/70 reads as 70/99.
+    Pure: nothing stored is rewritten. A pair with a missing bound, or already in order, is
+    returned unchanged. Lives in modules/ so api and modules both import it without a layer edge.
+    """
+    if ref_low is not None and ref_high is not None and ref_low > ref_high:
+        return ref_high, ref_low
+    return ref_low, ref_high
+
+
 @dataclass
 class Recommendation:
     """A single recommendation for the user."""
@@ -244,6 +257,9 @@ class RecommendationEngine:
 
         Returns condition type for intervention lookup.
         """
+        # RANGE-ORDER-BACKEND: a stored pair upside down is read low-to-high, so the
+        # borderline band below sees the real range.
+        ref_low, ref_high = ordered_range(ref_low, ref_high)
         if ref_low is None and ref_high is None:
             return "normal"
 
