@@ -14,6 +14,12 @@ HC-SLG-010  plan-section tokens, alias map, union over all IDs in the title
 HC-SLG-011  parity with the rsi-loop.js DENY ask-first regexes (owner list is a superset)
 HC-SLG-012  the build queue still classifies docs_only=true (change_scope trap), found by glob
 HC-SLG-013  end to end in a throwaway git repo: diff, live ref, glob lookup, exit codes, warn mode
+HC-SLG-015  a row in a queue-archive file still licenses its PR, and keeps its section heading
+HC-SLG-016  a row id in both the queue and an archive: WARN, and the queue row is the one used
+HC-SLG-017  a file named like a changelog is never read, as queue, archive or owner-decisions
+HC-SLG-018  every owner-decisions match is read, not only the last-sorted one
+HC-SLG-019  a PR cannot license itself: a row only on the PR head (queue or archive) licenses nothing
+HC-SLG-020  two program folders: only the last-sorted queue and the archives in its own folder are read
 
 Self-reference rule (HC-SCOPE-015): this file never holds the queue file's path or quoted basename.
 It finds the queue by glob, and the fixtures use other names.
@@ -327,3 +333,183 @@ def test_hc_slg_014_recurring_failures_doc_is_always_licensed():
     # only that doc is exempt: a sibling doc outside the licence still fails
     f = run("fix(x): thing (ROW-ONE)", [("M", rf), ("M", "docs/agentic/harness.md")])
     assert levels(f, "FAIL") == [("outside-licence", "docs/agentic/harness.md")]
+
+
+# ---- DOCS-GATE-ARCHIVE: queue-archive files, every owner-decisions match, no self-licensing ----
+
+ARCHIVE = """\
+# Fixture queue archive
+
+## Archived wave
+
+| id | lane | kind | depends_on | owner gates | ask-first | files | est h | runtime | status |
+|---|---|---|---|---|---|---|---|---|---|
+| ARCH-ROW | B | PRODUCT | none | none | — | `be/api/widgets.py` | 1 | claude | done |
+| ROW-ONE | B | PRODUCT | none | none | — | `be/api/rogue.py` | 1 | claude | done |
+"""
+
+
+def _qdir(repo):
+    return repo / "docs" / "plans" / "2026-01-01-build-program"
+
+
+def _commit(repo, env, msg="c"):
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", msg, env=env)
+
+
+def _advance_main(repo, env):
+    """Commit the working tree and move the live ref (origin/main) to it."""
+    _commit(repo, env, "live")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+
+def _touch(repo, env, *names):
+    for n in names:
+        (repo / "src" / "backend" / "api" / n).write_text("z = 9\n", encoding="utf-8")
+    _commit(repo, env, "pr")
+
+
+def test_hc_slg_015_archived_row_still_licenses_its_pr(tmp_path):
+    repo, env = _make_repo(tmp_path)
+    (_qdir(repo) / ("queue" + "-archive-2026.md")).write_text(ARCHIVE, encoding="utf-8")
+    _advance_main(repo, env)
+    _touch(repo, env, "widgets.py")
+    ok = _run_cli(repo, "fix(x): t (ARCH-ROW)")
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    assert "0 FAIL, 0 WARN" in ok.stdout
+    # the archived row licenses only its own files
+    _touch(repo, env, "rogue.py", "other.py")
+    bad = _run_cli(repo, "fix(x): t (ARCH-ROW)")
+    assert bad.returncode == 1 and "outside-licence src/backend/api/other.py" in bad.stdout
+    # section headings survive the read, for the queue and for the archive
+    text, _, _ = gate.load_live(str(repo), "origin/main")
+    sections = {r["i"]: r["s"] for r in gate.parse(text)}
+    assert sections["ARCH-ROW"] == "Archived wave"
+    assert sections["ROW-BRACE"] == "Planned wave A"
+
+
+def test_hc_slg_016_duplicate_id_across_queue_and_archive_warns(tmp_path):
+    repo, env = _make_repo(tmp_path)
+    (_qdir(repo) / ("queue" + "-archive-2026.md")).write_text(ARCHIVE, encoding="utf-8")
+    _advance_main(repo, env)
+    # ROW-ONE is in both. The queue row (widgets.py) is the one used: WARN, exit 0.
+    _touch(repo, env, "widgets.py")
+    dup = _run_cli(repo, "fix(x): t (ROW-ONE)")
+    assert dup.returncode == 0, dup.stdout + dup.stderr
+    assert "WARN duplicate-queue-id" in dup.stdout and "ROW-ONE" in dup.stdout
+    assert "0 FAIL, 1 WARN" in dup.stdout
+    # the archive copy's files (rogue.py) are not licensed
+    _touch(repo, env, "rogue.py")
+    bad = _run_cli(repo, "fix(x): t (ROW-ONE)")
+    assert bad.returncode == 1 and "outside-licence src/backend/api/rogue.py" in bad.stdout
+    # an id the title does not name gives no WARN
+    quiet = _run_cli(repo, "fix(x): t (ARCH-ROW)")
+    assert "duplicate-queue-id" not in quiet.stdout
+    # one text with no file boundary (an id twice in one file): no WARN, the last row wins as before
+    f = run("fix(x): t (ROW-ONE)", [("M", "src/backend/api/rogue.py")], queue=QUEUE + "\n" + ARCHIVE)
+    assert f == []
+
+
+def test_hc_slg_017_changelog_named_file_is_never_read(tmp_path):
+    repo, env = _make_repo(tmp_path)
+    licensing = ARCHIVE.replace("ARCH-ROW", "LOG-ROW")
+    waiver = "| EVAL-WAIVE:ROW-PLAN-EXTRA:ask-first | LOG-WAIVER `core/auth.py` ROW-PLAN-EXTRA | owner |\n"
+    (repo / "docs" / "archive" / "changelogs").mkdir(parents=True)
+    (repo / "docs" / "archive" / "changelogs" / "queue-2026.md").write_text(licensing, encoding="utf-8")
+    (repo / "docs" / "archive" / "changelogs" / "owner-decisions-2026.md").write_text(waiver, encoding="utf-8")
+    # in the gate's own folders, and sorting after the real files
+    (_qdir(repo) / ("queue" + "-archive-changelog.md")).write_text(licensing, encoding="utf-8")
+    (_qdir(repo) / ("queue" + "-changelog.md")).write_text(licensing, encoding="utf-8")
+    (repo / "docs" / "capstone-report" / "owner-decisions-changelog-2026.md").write_text(waiver, encoding="utf-8")
+    _advance_main(repo, env)
+    text, path, owner = gate.load_live(str(repo), "origin/main")
+    assert "changelog" not in path
+    assert "LOG-ROW" not in text and "ROW-BRACE" in text
+    assert "LOG-WAIVER" not in owner and "ROW-ASK-DIFF" in owner
+    assert "no-queue-id" in _run_cli(repo, "fix(x): t (LOG-ROW)").stdout
+    # the real owner-decisions file is still the one read: its ROW-ASK row licenses redaction.py
+    (repo / "src" / "backend" / "modules").mkdir(parents=True)
+    (repo / "src" / "backend" / "modules" / "redaction.py").write_text("r = 1\n", encoding="utf-8")
+    _commit(repo, env, "pr")
+    ok = _run_cli(repo, "fix(x): t (ROW-ASK)")
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+    # and the changelog's waiver does not license core/auth.py
+    (repo / "src" / "backend" / "core").mkdir(parents=True)
+    (repo / "src" / "backend" / "core" / "auth.py").write_text("a = 1\n", encoding="utf-8")
+    _commit(repo, env, "auth")
+    bad = _run_cli(repo, "fix(x): t (ROW-PLAN-EXTRA)")
+    assert bad.returncode == 1 and "FAIL ask-first src/backend/core/auth.py" in bad.stdout
+
+
+def test_hc_slg_018_every_owner_decisions_match_is_read(tmp_path):
+    repo, env = _make_repo(tmp_path)
+    # a later-sorting owner-decisions file must not hide the first one, and its own rows count too
+    (repo / "docs" / "capstone-report" / "owner-decisions-2026-06-01.md").write_text(
+        "| LATER-Q | `core/auth.py` for ROW-PLAN-EXTRA | **Yes** |\n", encoding="utf-8")
+    _advance_main(repo, env)
+    for sub, name in (("modules", "redaction.py"), ("core", "auth.py")):
+        (repo / "src" / "backend" / sub).mkdir(parents=True)
+        (repo / "src" / "backend" / sub / name).write_text("x = 1\n", encoding="utf-8")
+    _commit(repo, env, "pr")
+    out = _run_cli(repo, "fix(x): t (ROW-ASK) (ROW-PLAN-EXTRA)").stdout
+    assert "ask-first" not in out, out
+
+
+def test_hc_slg_019_a_pr_cannot_license_itself(tmp_path):
+    repo, env = _make_repo(tmp_path)
+    (_qdir(repo) / ("queue" + "-archive-2026.md")).write_text(ARCHIVE, encoding="utf-8")
+    _advance_main(repo, env)
+    row = "| %s | B | P | none | none | — | `be/api/rogue.py` | 1 | claude | **READY** |\n"
+    # head-only rows: one in the queue, one in the existing archive, one in a new archive file
+    q = _qdir(repo) / ("queue" + ".md")
+    q.write_text(q.read_text(encoding="utf-8") + row % "SELF-Q", encoding="utf-8")
+    (_qdir(repo) / ("queue" + "-archive-2026.md")).write_text(ARCHIVE + row % "SELF-A", encoding="utf-8")
+    (_qdir(repo) / ("queue" + "-archive-2027.md")).write_text(ARCHIVE.replace("ARCH-ROW", "SELF-N"), encoding="utf-8")
+    # head-only owner-decisions text licenses no ask-first file either
+    (repo / "docs" / "capstone-report" / "owner-decisions-2027-01-01.md").write_text(
+        "| SELF-OWN | `core/auth.py` for ROW-PLAN-EXTRA | **Yes** |\n", encoding="utf-8")
+    (repo / "src" / "backend" / "core").mkdir(parents=True)
+    (repo / "src" / "backend" / "core" / "auth.py").write_text("a = 1\n", encoding="utf-8")
+    _touch(repo, env, "rogue.py")
+    for rid in ("SELF-Q", "SELF-A", "SELF-N"):
+        res = _run_cli(repo, f"fix(x): t ({rid})")
+        assert res.returncode == 1 and "no-queue-id" in res.stdout, rid + res.stdout
+    res = _run_cli(repo, "fix(x): t (ROW-PLAN-EXTRA)")
+    assert "FAIL ask-first src/backend/core/auth.py" in res.stdout
+    # the same rows on the live ref do license: the check above is about where they are read from
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    (repo / "src" / "backend" / "api" / "rogue.py").write_text("z = 10\n", encoding="utf-8")
+    _commit(repo, env, "pr2")
+    for rid in ("SELF-Q", "SELF-A"):
+        res = _run_cli(repo, f"fix(x): t ({rid})")
+        assert res.returncode == 0, rid + res.stdout + res.stderr
+
+
+def test_hc_slg_020_older_program_folder_licenses_nothing(tmp_path):
+    repo, env = _make_repo(tmp_path)  # the older folder: 2026-01-01-build-program
+    row = "| %s | B | P | none | none | — | `be/api/widgets.py` | 1 | claude | **READY** |\n"
+    old_q = _qdir(repo) / ("queue" + ".md")
+    old_q.write_text(old_q.read_text(encoding="utf-8") + row % "OLD-Q", encoding="utf-8")
+    (_qdir(repo) / ("queue" + "-archive-2026.md")).write_text(ARCHIVE.replace("ARCH-ROW", "OLD-A"), encoding="utf-8")
+    new = repo / "docs" / "plans" / "2026-02-01-build-program"
+    new.mkdir()
+    (new / ("queue" + ".md")).write_text(QUEUE + row % "NEW-Q", encoding="utf-8")
+    (new / ("queue" + "-archive-2026.md")).write_text(ARCHIVE.replace("ARCH-ROW", "NEW-A"), encoding="utf-8")
+    (new / "fixture_plan.md").write_text(PLAN, encoding="utf-8")
+    _advance_main(repo, env)
+    text, path, _ = gate.load_live(str(repo), "origin/main")
+    assert path == "docs/plans/2026-02-01-build-program/" + "queue" + ".md"
+    assert "OLD-Q" not in text and "OLD-A" not in text
+    assert "2026-01-01-build-program" not in text  # no source line names the older folder
+    _touch(repo, env, "widgets.py")
+    for rid in ("OLD-Q", "OLD-A"):
+        res = _run_cli(repo, f"fix(x): t ({rid})")
+        assert res.returncode == 1 and "no-queue-id" in res.stdout, rid + res.stdout
+    for rid in ("NEW-Q", "NEW-A"):
+        res = _run_cli(repo, f"fix(x): t ({rid})")
+        assert res.returncode == 0 and "0 FAIL, 0 WARN" in res.stdout, rid + res.stdout + res.stderr
+    # ROW-ONE is in both queues: the older folder is not read, so there is no cross-folder duplicate WARN
+    # (the newer folder's own archive also holds ROW-ONE, which is the one WARN)
+    res = _run_cli(repo, "fix(x): t (ROW-ONE)")
+    assert "2026-01-01-build-program" not in res.stdout and "0 FAIL, 1 WARN" in res.stdout, res.stdout
