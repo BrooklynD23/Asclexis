@@ -21,7 +21,17 @@ import re
 
 import pytest
 
-from tests.test_build_item_v2 import REPO_ROOT, SRC, _call, _count, _labels, _pack, _resp, _run, needs_node
+from tests.test_build_item_v2 import (
+    REPO_ROOT,
+    SRC,
+    _call,
+    _count,
+    _labels,
+    _pack,
+    _resp,
+    _run,
+    needs_node,
+)
 
 RUNBOOK = (REPO_ROOT / "docs/plans/2026-10-15-build-program/RUNBOOK.md").read_text(encoding="utf-8")
 ORCH = (REPO_ROOT / "docs/agentic/orchestration.md").read_text(encoding="utf-8")
@@ -88,13 +98,22 @@ def test_hc_xmr_002_the_prompts_require_command_observed_and_required_for_each_f
 def test_hc_xmr_003_a_blocker_proven_or_not_keeps_the_pr_in_draft_and_nothing_is_dropped(tmp_path) -> None:
     verify = _call(_arch(tmp_path), "verify+PR")["prompt"]
     assert "re-run each finding's COMMAND" in verify
-    assert "label the finding PROVEN" in verify and "UNPROVEN" in verify
+    assert "Label the finding PROVEN" in verify and "UNPROVEN" in verify
     assert "in the PR comment" in verify
     m = re.search(r"A BLOCKER, PROVEN or UNPROVEN, means: ([^\n]*)", verify)
     assert m, "the BLOCKER rule must name PROVEN and UNPROVEN"
     rule = m.group(1)
     assert "keep draft" in rule and 'retitle it "[blocked:claude] E-1' in rule and "return BLOCKED" in rule
     assert "Nothing is dropped" in verify
+    # Re-runs happen in a scratch worktree at the tested sha, never in the item worktree, and the item worktree is checked clean before the push.
+    assert "never in /root/wt/hc-e-1" in verify
+    assert "scratch detached worktree at the tested sha" in verify
+    assert "worktree add --detach /tmp/claude-1000/verify-e-1 <sha>" in verify
+    assert 'worktree remove --force /tmp/claude-1000/verify-e-1 2>/dev/null; git -C "/root/wt/hc-e-1" worktree prune' in verify
+    assert "status --porcelain must print nothing" in verify
+    assert verify.index("status --porcelain") < verify.index("\n4. Push")  # the clean check comes before the push step
+    assert "scripts/pyslot.sh" in verify.split("\n3. ", 1)[1].split("\n4. ", 1)[0]
+    assert "Put the proof-field line and the §10.4 adversarial variant in the codex-companion focus argument" in verify
     # The label must not become an exit: nothing in the architectural item says an UNPROVEN finding may be ignored or removed.
     item3 = verify.split("\n3. ", 1)[1].split("\n4. ", 1)[0]
     assert not re.search(r"UNPROVEN[^.\n]*(ignore|discard|omit|downgrade|not block)", item3, re.I)
@@ -113,7 +132,11 @@ def test_hc_xmr_004_the_breaker_is_sonnet_high_in_a_scratch_worktree_with_no_ver
     assert 'return "skipped: codex available"' in p
     assert "scratch" in p and "worktree add --detach /tmp/claude-1000/" in p
     assert "worktree remove --force /tmp/claude-1000/" in p
-    assert re.search(r"give no verdict", p, re.I) and "PASS" in p and "BLOCKER" in p  # no PASS / REVISE, no severity
+    assert "Rules: give no verdict (no PASS or REVISE, no BLOCKER or MAJOR severity)" in p
+    assert 'worktree remove --force /tmp/claude-1000/breaker-e-1 2>/dev/null; git -C "/root/wt/hc-e-1" worktree prune' in p  # a crashed run's leftover is cleared before the add
+    assert p.index("worktree prune") < p.index("worktree add --detach")
+    assert 'pyslot.sh" env HF_HUB_OFFLINE=1' in p and "src/backend" in p  # every pytest goes through pyslot, cwd src/backend
+    assert 'Return first the line "HEAD <the full sha you tested>"' in p  # Verify re-runs at this sha
     assert "never push" in p
     assert "never commit to the item branch" in p
     assert "HOW TO WAIT" in p  # ${STYLE}
@@ -127,6 +150,17 @@ def test_hc_xmr_004_the_breaker_is_sonnet_high_in_a_scratch_worktree_with_no_ver
     assert m, "breaker call not found"
     assert "spec.architectural" in m.group(1)
     assert "model: 'sonnet'" in m.group(2) and "effort: 'high'" in m.group(2)
+
+
+@needs_node
+def test_hc_xmr_004b_a_breaker_that_returns_nothing_leaves_the_verify_step_running(tmp_path) -> None:
+    run = _run(tmp_path, {"id": "E-1", "pack": _pack(architectural=True)}, breaker=_resp(r"^breaker ", ""))
+    assert "error" not in run, run
+    assert _count(run, r"^breaker ") == 1
+    verify = _call(run, "verify+PR")["prompt"]
+    assert "the breaker returned nothing: run the adversarial review without its repros and say so in the PR body" in verify
+    assert "Architectural item: run the Codex adversarial review" in verify
+    assert run["result"].startswith("https://example/pr/5 READY")
 
 
 # --------------------------------------------------------------------------- HC-XMR-005
