@@ -60,6 +60,7 @@ Behavioral rules for AI agents working in this repo. Repo facts, commands, and a
   instance of one — or a mode that is not listed — and add it, and its index row,
   in the same commit.
 - Done is defined once, in [AGENT.md](AGENT.md#definition-of-done). It requires seeing the output, not believing it.
+- [docs/agentic/rule-enforcers.md](docs/agentic/rule-enforcers.md) pairs the rules in this file (and in AGENT.md and harness.md) with the check that enforces each and the test that proves it, and lists the rules nothing enforces.
 
 ## Hard invariants (violations = broken build or broken trust)
 

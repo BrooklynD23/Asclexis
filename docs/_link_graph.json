@@ -402,6 +402,9 @@
       "docs/plans/2026-10-26-session-handoff.md",
       "README.md"
     ],
+    "docs/agentic/rule-enforcers.md": [
+      "CLAUDE.md"
+    ],
     "docs/agile/AGILE_PLAN.md": [
       "docs/architecture/overview.md",
       "docs/roles/product-and-prd.md"
@@ -764,6 +767,7 @@
       "docs/agentic/harness.md",
       "docs/agentic/l0-ledger.md",
       "docs/agentic/orchestration.md",
+      "docs/agentic/rule-enforcers.md",
       "docs/architecture/README.md",
       "docs/architecture/pipelines.md",
       "docs/archive/plans/2026-10-04-NPM-MAJORS-react-router7.md",
@@ -3090,6 +3094,7 @@
     "CLAUDE.md": [
       "AGENT.md",
       "docs/agentic/recurring-failures.md",
+      "docs/agentic/rule-enforcers.md",
       "docs/agentic/harness.md"
     ],
     "README.md": [
@@ -3283,6 +3288,9 @@
       "docs/agentic/rsi-runs/2026-10-24-gpubox/summary.json",
       "docs/agentic/rsi-runs/2026-10-26-gpubox/summary.json",
       "docs/agentic/rsi-runs/2026-10-31-gpubox/summary.json"
+    ],
+    "docs/agentic/rule-enforcers.md": [
+      "docs/capstone-report/owner-decisions-2026-09-27.md"
     ],
     "docs/agile/GROUNDING.md": [
       "docs/archive/agile/EXPLORATION_SUMMARY.md",
