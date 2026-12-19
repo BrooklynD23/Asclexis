@@ -396,7 +396,8 @@ So on main the in-range 85 is called low, and Verify writes that as a flag on a 
 | `src/backend/modules/interpret.py` | edit | the range sentence at :964-968; the severity check at :1142-1154; the model prompt's bounds at :1311-1312 | 10 |
 | `src/backend/modules/recommend.py` | edit | _classify_condition at :247-252 | 3 |
 | `src/backend/api/assistant.py` | edit | the HIGH or LOW label at :1904-1908 | 3 |
-| `src/backend/tests/test_range_order_backend.py` | new | HC-ROB-001..012 | 320 |
+| `src/backend/modules/agent/nodes/draft.py` | edit | `_range_sentences` (:137-182 at 4dc34804): the printed-range line at :165 only, so the agent prints an inverted stored pair low-to-high, the same as the card. Owner RANGE-ORDER-BACKEND-Q3 (2026-12-19) | 3 |
+| `src/backend/tests/test_range_order_backend.py` | new | HC-ROB-001..013 | 360 |
 | `src/backend/tests/test_value_range_compare.py` | edit | line 321 only: the expected word for the inverted case and its comment. Line 1123's comment may be reworded; no assertion is removed | 2 |
 | `docs/agentic/recurring-failures.md` | edit (always licensed) | one mode 9 instance at the end of §9 (ordered at the store, not at the readers or the one-bound edit) | 4 |
 
@@ -420,6 +421,7 @@ Prefix HC-ROB is free (`git grep -l -E "HC-ROB-" origin/main` prints nothing). R
 | HC-ROB-010 | After every read above, the stored row still holds 99/70 and "99-70" (no silent write) | pin |
 | HC-ROB-011 | The assistant's own-result block labels 85 against 99/70 with no HIGH or LOW mark and 300 with HIGH (the test reaches the block the way an existing assistant route test does; the builder names that test in Task 0, and stops if none goes through HTTP) | RED: HIGH for 85 (high is checked first there) |
 | HC-ROB-012 | Only if Q2 is yes. A verify request that sends one bound and would leave the stored pair inverted returns 400 with the approved text "ref_low must not exceed ref_high", stores nothing and writes no audit row. Pins: a plain Verify of a legacy inverted row still returns 200; sending one bound that makes the pair ordered returns 200 | RED: 200 and 120/99 stored |
+| HC-ROB-013 | Owner RANGE-ORDER-BACKEND-Q3. The agent's range sentences (modules/agent/nodes/draft.py `_range_sentences`) for an 85 against a stored 99/70 print "70.0-99.0" and the within sentence, and never print "99.0-70.0". Pins: an ordered stored pair prints unchanged | RED: "The reference range is 99.0-70.0" |
 
 The flip: test_value_range_compare.py:321 expects "below" for (85, 100, 70) today and "within" after.
 
