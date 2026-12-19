@@ -844,6 +844,32 @@ class InterpretModule:
             db=master_db,
         )
 
+        await self._read_history(observation, profile_db, context)
+
+        # Get recommendations
+        if observation.value is not None:
+            context.recommendations = await self._recommendation_engine.generate_recommendations(
+                analyte_canonical=observation.analyte_canonical,
+                value=observation.value,
+                ref_low=observation.ref_low,
+                ref_high=observation.ref_high,
+                db=master_db,
+            )
+
+        return context
+
+    async def _read_history(
+        self,
+        observation: Observation,
+        profile_db: AsyncSession,
+        context: InterpretationContext,
+    ) -> None:
+        """Read the earlier verified results and fill the context's comparison fields.
+
+        INTERPRET-STALE-CARDS: the one history read. `_assemble_context` calls it for a new
+        card and `_saved_card_is_stale` calls it to ask what a card would quote today, so the
+        check cannot drift from the read it guards (as `_panel_members` does for panels).
+        """
         # Get historical values for trend analysis. "Previous" means collected
         # strictly BEFORE this result (INTERPRET-PREV-EARLIER): the date condition
         # runs in SQL so LIMIT 5 cannot drop the earlier value. An undated result
@@ -921,18 +947,6 @@ class InterpretModule:
                 context.trend_direction = "increasing"
             else:
                 context.trend_direction = "decreasing"
-
-        # Get recommendations
-        if observation.value is not None:
-            context.recommendations = await self._recommendation_engine.generate_recommendations(
-                analyte_canonical=observation.analyte_canonical,
-                value=observation.value,
-                ref_low=observation.ref_low,
-                ref_high=observation.ref_high,
-                db=master_db,
-            )
-
-        return context
 
     async def _generate_interpretation(
         self,
