@@ -24,7 +24,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.observations import _NORMAL_FLAGS, observation_range_status, status_is_abnormal
+from api.observations import (
+    _NORMAL_FLAGS,
+    observation_range_status,
+    ordered_range,
+    status_is_abnormal,
+)
 from core.audit import audit_and_commit, audit_intent, log_document_event
 from core.auth import ProfileDbSession, RequireAuth, Session
 from core.config import compute_ocr_effective, settings, user_ocr_preference_enabled
@@ -1346,10 +1351,11 @@ def _plain_verify_recalc(obs: Observation) -> None:
     keeps_flag = obs.flag is not None and obs.flag.strip().upper() not in _NORMAL_FLAGS
     if keeps_flag or obs.value is None:
         return
-    if obs.ref_low is not None and obs.value < obs.ref_low:
+    range_low, range_high = ordered_range(obs.ref_low, obs.ref_high)  # RANGE-ORDER-BACKEND
+    if range_low is not None and obs.value < range_low:
         obs.is_abnormal = True
         obs.flag = "L"
-    elif obs.ref_high is not None and obs.value > obs.ref_high:
+    elif range_high is not None and obs.value > range_high:
         obs.is_abnormal = True
         obs.flag = "H"
     else:
