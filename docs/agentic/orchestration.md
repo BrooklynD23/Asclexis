@@ -1,5 +1,7 @@
 # Workflow Orchestration — Execution Program
 
+**Last Updated:** 2026-12-19 (CROSS-MODEL-REVIEW: §5 says what an architectural row triggers in `build-item.js` Verify now: Codex, or the Opus substitute plus a Sonnet breaker, with proof fields and PROVEN / UNPROVEN labels, owner XMR-Q); 2026-10-02 (current as of, see Status)
+
 **Status:** current as of 2026-10-02. Owner-directed. It applies to executing the program in [implementation-program.md](../capstone-report/implementation-program.md) (phases P1–P8, W-1…W-11b, S-1, G-C*). Behavioural rules stay in [CLAUDE.md](../../CLAUDE.md); definition of done stays in [AGENT.md](../../AGENT.md#definition-of-done). The paste-ready prompt for the next session is [handoff-2026-10-02-wave3.md](../../audit/2026-09-25/handoff-2026-10-02-wave3.md); the L1/L2 brief templates stay in [handoff-2026-09-28 §4-§7](../../audit/2026-09-25/handoff-2026-09-28-execution-orchestrator.md). Folder index: [audit/2026-09-25/README.md](../../audit/2026-09-25/README.md).
 
 ## 1. Three tiers
@@ -63,6 +65,7 @@ Codex reviews the decisions that are expensive to reverse. The phases below are 
 - **Plan review (before the wave):** `codex exec -s read-only -C <repo> -o <out>.txt "$(cat <prompt>.md)"`. The prompt template is the proven one at [`docs/reviews/2026-09-27-swarm/W04-r1-prompt.md`](../reviews/2026-09-27-swarm/W04-r1-prompt.md). Its output contract is `VERDICT: PASS | REVISE` plus one `[BLOCKER|MAJOR|MINOR]` line per finding.
 - **Rounds:** at most 2 per plan amendment. Store the prompt, output and response under `docs/reviews/<date>/`. Index: `docs/reviews/README.md`.
 - **Diff review (before the PR opens):** the `adversarial-review` command in §3 step 7.
+- **What an architectural `build-item` row triggers (CROSS-MODEL-REVIEW, owner XMR-Q):** the Verify step runs the Codex adversarial review, or, where Codex is unavailable (CODEX-UNAVAIL), the Opus adversarial reviewer plus one Sonnet breaker (effort high) that writes failing repros in a scratch worktree and gives no verdict. Every finding carries proof fields: COMMAND (the exact command), OBSERVED (the output it printed) and REQUIRED (the output the spec requires). The Verify agent re-runs each COMMAND and labels the finding PROVEN or UNPROVEN in the PR comment. Nothing is dropped: a BLOCKER, PROVEN or UNPROVEN, keeps the PR in draft. The prompt is the adversarial variant in [RUNBOOK §10.4](../plans/2026-10-15-build-program/RUNBOOK.md#104-reviewer-prompt-any-reviewing-runtime). A row that is not architectural gets neither.
 - **Not for:** docs-only phases (P4, P8, W-11a PR-4, G-C4), except where the owner asks.
 
 ## 6. Reports and records

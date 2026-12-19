@@ -1,6 +1,6 @@
 # Build Program 2026-10-15 — Multi-Runtime Runbook
 
-**Last Updated:** 2026-12-18 (DOCS-RULES-INDEX: by-role table of contents under the header); 2026-11-11 (BATCH-1111I: failure-mode count 21, the five env-only failures, the 24-CPU box and the resolved `.gitignore` point); 2026-11-10 (§10.1: quiet-box helper copies in `~/hc-quiet-logs/tools/`, and planner checklist item 1 also greps for assertions an owner answer changes, from BATCH-1110A); 2026-11-07 (§10.1: planner checklist items 4-7 — status freshness, plan age, symbol grep, acceptance scope — from the owner's 2026-11-07 stop analysis, BATCH-1107A); 2026-11-07 (§10.1: retitle before every resume, ports check after a frontend build, L0 checks CI itself before the owner readies a PR); 2026-11-02 (§10.1: dashboard drift check after a post-merge batch); 2026-11-02 (§10.1: HOW TO WAIT line in every build-item agent brief, and the newest-comment rule for `L0 ruling: preflight retitle`); 2026-11-01 (§10.1: L0 preflight, rulings as PR comments with batched docs, and the planner checklist, from L0's 2026-11-01 analysis; [harness speedup plan](../2026-11-01-harness-speedup-plan.md)); 2026-10-15
+**Last Updated:** 2026-12-19 (CROSS-MODEL-REVIEW: §10.2 and §10.4 gain the adversarial variant with proof fields COMMAND, OBSERVED and REQUIRED, PROVEN / UNPROVEN labels and the Sonnet breaker, owner XMR-Q); 2026-12-18 (DOCS-RULES-INDEX: by-role table of contents under the header); 2026-11-11 (BATCH-1111I: failure-mode count 21, the five env-only failures, the 24-CPU box and the resolved `.gitignore` point); 2026-11-10 (§10.1: quiet-box helper copies in `~/hc-quiet-logs/tools/`, and planner checklist item 1 also greps for assertions an owner answer changes, from BATCH-1110A); 2026-11-07 (§10.1: planner checklist items 4-7 — status freshness, plan age, symbol grep, acceptance scope — from the owner's 2026-11-07 stop analysis, BATCH-1107A); 2026-11-07 (§10.1: retitle before every resume, ports check after a frontend build, L0 checks CI itself before the owner readies a PR); 2026-11-02 (§10.1: dashboard drift check after a post-merge batch); 2026-11-02 (§10.1: HOW TO WAIT line in every build-item agent brief, and the newest-comment rule for `L0 ruling: preflight retitle`); 2026-11-01 (§10.1: L0 preflight, rulings as PR comments with batched docs, and the planner checklist, from L0's 2026-11-01 analysis; [harness speedup plan](../2026-11-01-harness-speedup-plan.md)); 2026-10-15
 **Owner:** repository owner
 **Status:** PROPOSED (L0 runbook author). No owner approval is recorded here. Every gate keeps its state in [owner-decisions](../../capstone-report/owner-decisions-2026-09-27.md).
 **Refresh Trigger:** any edit to [queue.md](queue.md) scheduling rules, [contracts.md](contracts.md) §b–§d, or [orchestration.md](../../agentic/orchestration.md); a new runtime; a change to `codex exec` flags or the Devin MCP tools; a claim race or stale claim that this file did not resolve.
@@ -318,7 +318,7 @@ node ~/.claude/plugins/cache/openai-codex/codex/1.0.4/scripts/codex-companion.mj
 # or: codex exec -s read-only -C "$WT" -o "/tmp/claude-1000/codex-review-$id.txt" "$(cat review-prompt.md)" </dev/null
 ```
 
-Use the reviewer prompt in §10.4.
+Use the reviewer prompt in §10.4. For the architectural adversarial review, use its adversarial variant, which adds the proof fields (CROSS-MODEL-REVIEW).
 
 ### 10.3 Devin
 
@@ -369,6 +369,22 @@ Output: first line VERDICT: PASS | REVISE, then one line per finding:
 [BLOCKER|MAJOR|MINOR] file:line — issue — fix.
 Output style: follow ~/.claude/rules/common/subagent-output.md (i-have-adhd)
 ```
+
+**Adversarial variant** (CROSS-MODEL-REVIEW, owner XMR-Q; the architectural extra review in `build-item.js` Verify item 3). Same prompt, with these changes: the reviewer tries to break the diff, and every finding must carry the proof below.
+
+```text
+Proof fields (literal labels): COMMAND | OBSERVED | REQUIRED
+Per finding, after the severity line: COMMAND: the exact command; OBSERVED:
+the output it printed when you ran it; REQUIRED: the output the spec requires.
+A finding with no command to run still gets a line, with COMMAND: none.
+Then the Verify agent re-runs each COMMAND and labels the finding in the PR
+comment: PROVEN (it printed OBSERVED and not REQUIRED) or UNPROVEN (anything
+else, including no command). Nothing is dropped. Any BLOCKER, PROVEN or
+UNPROVEN, keeps the PR in draft: comment it, retitle it "[blocked:claude]
+<ID> <slug>", return BLOCKED. The label only lets L0 rule faster (XMR-Q2).
+```
+
+Where Codex is unavailable (CODEX-UNAVAIL), the Opus adversarial reviewer keeps the verdicts and one Sonnet (effort high) breaker runs first (XMR-Q1). The breaker's brief starts with `command -v codex` and returns "skipped: codex available" if it finds Codex. Otherwise it works in a scratch detached worktree under `/tmp/claude-1000`, writes failing repro tests or scripts only, gives no verdict, never commits to the item branch and never pushes, removes the worktree, and returns each repro with COMMAND, OBSERVED and REQUIRED. Its output goes into the Verify prompt; the Opus reviewer judges it.
 
 ---
 
