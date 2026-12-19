@@ -98,7 +98,7 @@ Status: accepted
 
 ## `docs/adr/0002-export-redaction-scope.md`
 
-**Only the patient's own CSV and JSON exports are unredacted**
+**Only the patient's own CSV and JSON exports are exempt from redaction**
 
 Status: accepted
 

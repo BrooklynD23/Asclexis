@@ -14,7 +14,7 @@ Files are `NNNN-slug.md`, numbered 0001, 0002, ... in the order they are added. 
 
 - A title.
 - A status line: `proposed`, `accepted`, `deprecated`, or `superseded by ADR-NNNN`.
-- The owner-decisions row id and the owner's choice and note, quoted verbatim.
+- The owner-decisions row id and the owner's choice and the option text, quoted verbatim.
 - One to three sentences on what was decided and why.
 - A line saying the owner-decisions file wins on any difference.
 
@@ -23,5 +23,5 @@ Files are `NNNN-slug.md`, numbered 0001, 0002, ... in the order they are added. 
 | ADR | Decision | Owner-decisions row |
 |---|---|---|
 | [0001](0001-llm-calls-go-through-modelrunner.md) | Every LLM call goes through ModelRunner; one named exception | D7, D12 |
-| [0002](0002-export-redaction-scope.md) | Only the patient's own CSV and JSON exports are unredacted | D3 |
+| [0002](0002-export-redaction-scope.md) | Only the patient's own CSV and JSON exports are exempt from redaction | D3 |
 | [0003](0003-import-layers-by-ast-test.md) | Backend import layers are enforced by an AST test | AGENTIC-UP-Q2 |

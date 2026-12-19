@@ -53,7 +53,7 @@ The on-screen card that gives the educational explanation of one result or panel
 _Avoid_: insight, analysis, diagnosis
 
 **Citation marker**:
-The `[cite:N]` mark in an answer that ties a claim to numbered source material. It is the validated marker (owner decision D11).
+On the legacy RAG path, the `[cite:N]` mark in an answer that ties a claim to numbered source material. It is the validated marker there (owner decision D11); the agent path carries structured citations instead.
 _Avoid_: reference tag, footnote, source tag
 
 **Context label**:
@@ -71,11 +71,11 @@ _Avoid_: bot, autonomous agent, assistant (the assistant is what the patient see
 ### Privacy and models
 
 **Redaction**:
-Removing identifying details from text before it leaves the patient's device. Its levels run from minimal to strict, and **strict** is the most thorough: it is the level required for the doctor summary and for every call to the cloud runner.
+Removing identifying details from text before it goes into a third-party export (the doctor summary) or to the cloud runner. Its levels run from minimal to strict, and **strict** is the most thorough: it is the level required for the doctor summary and for every call to the cloud runner, except under break-glass.
 _Avoid_: anonymization, scrubbing, masking
 
 **Break-glass**:
-A deliberate, audited override that lets text out with weaker redaction than strict. It must leave an audit record and show a warning in the UI.
+A deliberate, audited exception that lets text out with weaker redaction than strict, or none. It must leave an audit record and show a warning in the UI.
 _Avoid_: bypass, dev flag, override
 
 **ModelRunner**:
@@ -88,7 +88,7 @@ _Avoid_: backend, model, runner
 
 **Glossary**:
 Not this file. In the code, "glossary" already names a module of plain-language definitions of medical terms, which AGENT.md lists alongside analyte-synonym normalization. Call this file "CONTEXT.md" or "the project glossary".
-_Avoid_: using "glossary" for the analyte or term list in the code
+_Avoid_: bare "glossary" for this file; say "CONTEXT.md" or "the project glossary"
 
 ### How the work is governed
 
@@ -101,7 +101,7 @@ One unit of planned work in the build queue, with its own id, files and gates.
 _Avoid_: ticket, task, issue
 
 **Licence**:
-The set of files a queue row permits a change to touch. A change outside its row's licence is out of scope.
+The set of files a queue row permits a change to touch. A change to any other file is not covered by it.
 _Avoid_: permission, scope, allowlist
 
 **Baseline**:
