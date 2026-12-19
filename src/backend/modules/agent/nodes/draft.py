@@ -145,7 +145,7 @@ def _range_sentences(row: dict, unit: str) -> str:
     range gets its status sentence without a printed bound (a bound would be new wording).
     """
     # Lazy, as InterpretModule does it: api imports modules.
-    from api.observations import observation_range_status
+    from api.observations import observation_range_status, ordered_range
     from modules.interpret import (
         SENTENCE_ABOVE,
         SENTENCE_BELOW,
@@ -163,7 +163,8 @@ def _range_sentences(row: dict, unit: str) -> str:
     # A "keep" under a printed flag the helper does not read (A, ABN, CRIT, H*) prints no range
     # line either: the range alone would invite a "normal" reading of a value the lab flagged.
     if low is not None and high is not None and not (status == "keep" and flag_word):
-        parts.append(f"The reference range is {low}-{high}{unit}.")
+        shown_low, shown_high = ordered_range(low, high)  # RANGE-ORDER-BACKEND-Q3: print low-to-high
+        parts.append(f"The reference range is {shown_low}-{shown_high}{unit}.")
     picked = {
         "above": SENTENCE_ABOVE,
         "below": SENTENCE_BELOW,

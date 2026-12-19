@@ -244,6 +244,11 @@ class RecommendationEngine:
 
         Returns condition type for intervention lookup.
         """
+        # RANGE-ORDER-BACKEND: a stored pair upside down is read low-to-high, so the
+        # borderline band below sees the real range. Lazy: modules must not import api at load.
+        from api.observations import ordered_range
+
+        ref_low, ref_high = ordered_range(ref_low, ref_high)
         if ref_low is None and ref_high is None:
             return "normal"
 
