@@ -42,7 +42,11 @@ from .recommend import (
     RecommendationEngine,
     RecommendationSet,
     get_recommendation_engine,
+)
+from .reference_range import (
+    observation_range_status,
     ordered_range,
+    status_is_abnormal,
 )
 
 logger = logging.getLogger(__name__)
@@ -500,11 +504,6 @@ class InterpretModule:
             )
         )).scalars().all())
 
-        from api.observations import (  # lazy: api imports modules
-            observation_range_status,
-            status_is_abnormal,
-        )
-
         for obs in observations:
             observation_ids.append(obs.id)
             interp_result = await self.interpret_observation(
@@ -730,8 +729,6 @@ class InterpretModule:
                     card.severity_level != new_severity or saved_flag != new_critical
                 ):
                     return True
-        from api.observations import observation_range_status  # lazy: api imports modules
-
         status = observation_range_status(
             observation.flag, observation.value, observation.ref_low, observation.ref_high,
             bool((observation.ref_range_text or "").strip()),
@@ -836,11 +833,6 @@ class InterpretModule:
         members = [o for o in observations if o.id in set(saved_ids)]
         if not members:
             return False
-        from api.observations import (  # lazy: api imports modules
-            observation_range_status,
-            status_is_abnormal,
-        )
-
         have_card = set((await profile_db.execute(
             select(LabInterpretation.observation_id).where(
                 LabInterpretation.observation_id.in_([o.id for o in members])
@@ -1032,8 +1024,6 @@ class InterpretModule:
         # numeric range. "keep" takes today's branch by the stored is_abnormal and the
         # flag exactly as printed. KEPT-FLAG-DISAGREES: "disagrees" says so, in one
         # sentence, and writes no knowledge-base text.
-        from api.observations import observation_range_status  # lazy: api imports modules
-
         status = observation_range_status(
             obs.flag, obs.value, obs.ref_low, obs.ref_high,
             bool((obs.ref_range_text or "").strip()),
@@ -1344,8 +1334,6 @@ class InterpretModule:
         # H or L, not "normal". A printed flag stays exactly as printed.
         flag = obs.flag
         if flag is None:
-            from api.observations import observation_range_status  # lazy: api imports modules
-
             flag = {"above": "H", "below": "L"}.get(
                 observation_range_status(None, obs.value, obs.ref_low, obs.ref_high)
             )

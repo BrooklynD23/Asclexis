@@ -24,7 +24,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.observations import _NORMAL_FLAGS, observation_range_status, status_is_abnormal
 from core.audit import audit_and_commit, audit_intent, log_document_event
 from core.auth import ProfileDbSession, RequireAuth, Session
 from core.config import compute_ocr_effective, settings, user_ocr_preference_enabled
@@ -52,7 +51,12 @@ from modules.extract_visit_notes import extract_visit_note_entities, llm_assist_
 from modules.highlights import Highlight, derive_highlights
 from modules.import_structured import parse_fhir_bundle, parse_lab_csv
 from modules.normalize import NormalizeModule
-from modules.recommend import ordered_range
+from modules.reference_range import (
+    NORMAL_FLAGS,
+    observation_range_status,
+    ordered_range,
+    status_is_abnormal,
+)
 
 # Doc types handled by the structured-import pipeline (HC-M23) instead of the
 # OCR/regex extraction + rule-based classification pipeline.
@@ -1340,11 +1344,11 @@ def _plain_verify_recalc(obs: Observation) -> None:
     VERIFY-ALL-RECALC. Source of truth: the no-edit branch of
     `api/observations.py::verify_observation` (a plain Verify has no real number
     change, so the recalculation runs only for a row with no flag or a normal word,
-    `_NORMAL_FLAGS`, and only when it has a value). Any other stored flag is kept
+    `NORMAL_FLAGS`, and only when it has a value). Any other stored flag is kept
     with its is_abnormal. Parity with that route is pinned by
     `tests/test_verify_all_recalc.py::test_hc_var_001`. Keep the two in step.
     """
-    keeps_flag = obs.flag is not None and obs.flag.strip().upper() not in _NORMAL_FLAGS
+    keeps_flag = obs.flag is not None and obs.flag.strip().upper() not in NORMAL_FLAGS
     if keeps_flag or obs.value is None:
         return
     range_low, range_high = ordered_range(obs.ref_low, obs.ref_high)  # RANGE-ORDER-BACKEND

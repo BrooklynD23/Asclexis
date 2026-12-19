@@ -33,6 +33,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
 
+from modules.reference_range import ordered_range
+
 IMPORT_CONFIDENCE = 0.6
 IMPORT_EXTRACTION_VERSION = "import-v1"
 
@@ -69,19 +71,6 @@ def _parse_float(raw: Optional[str]) -> Optional[float]:
         return float(raw.replace(",", ""))
     except ValueError:
         return None
-
-
-def _ordered_bounds(
-    ref_low: Optional[float], ref_high: Optional[float]
-) -> tuple[Optional[float], Optional[float]]:
-    """RANGE-ORDER (owner answer 2026-11-07: swap the bounds, keep the
-    printed text). A lab interval is low->high by definition, so a
-    backwards-printed pair stores ordered; ref_range_text keeps the
-    printed order verbatim.
-    """
-    if ref_low is not None and ref_high is not None and ref_low > ref_high:
-        return ref_high, ref_low
-    return ref_low, ref_high
 
 
 _DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y")
@@ -193,7 +182,7 @@ def parse_lab_csv(text: str) -> StructuredImportResult:
         raw_unit = (row.get(header_map["unit"]) or "").strip() if "unit" in header_map else ""
         raw_flag = (row.get(header_map["flag"]) or "").strip() if "flag" in header_map else ""
 
-        ref_low, ref_high = _ordered_bounds(
+        ref_low, ref_high = ordered_range(
             _parse_float(row.get(header_map["ref_low"])) if "ref_low" in header_map else None,
             _parse_float(row.get(header_map["ref_high"])) if "ref_high" in header_map else None,
         )
@@ -291,7 +280,7 @@ def _map_fhir_observation(resource: dict) -> Optional[dict]:
     effective = resource.get("effectiveDateTime")
     collected_at = _parse_date(effective) if isinstance(effective, str) else None
 
-    ref_low, ref_high = _ordered_bounds(ref_low, ref_high)
+    ref_low, ref_high = ordered_range(ref_low, ref_high)
 
     return {
         "analyte_raw": _cap(analyte_raw),

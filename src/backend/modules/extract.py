@@ -22,6 +22,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import BinaryIO, Optional, Union
 
+from modules.reference_range import ordered_range
+
 logger = logging.getLogger(__name__)
 
 
@@ -60,12 +62,7 @@ class ExtractedObservation:
         # _parse_table_row) is covered at one site. ref_range_text and the
         # provenance snippet keep the printed order verbatim, so the swap
         # stays auditable.
-        if (
-            self.ref_low is not None
-            and self.ref_high is not None
-            and self.ref_low > self.ref_high
-        ):
-            self.ref_low, self.ref_high = self.ref_high, self.ref_low
+        self.ref_low, self.ref_high = ordered_range(self.ref_low, self.ref_high)
 
 
 @dataclass

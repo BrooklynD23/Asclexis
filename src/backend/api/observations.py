@@ -32,7 +32,12 @@ from modules.normalize import (
     convert_to_canonical,
     normalize_unit,
 )
-from modules.recommend import ordered_range
+from modules.reference_range import (
+    NORMAL_FLAGS,
+    observation_range_status,
+    ordered_range,
+    status_is_abnormal,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -74,65 +79,6 @@ async def verify_observation_access(observation: Observation, session: Session) 
 
 
 router = APIRouter()
-
-# Words (after strip().upper()) that mean "within range". A plain Verify
-# recalculates a row with a value whose stored flag is one of these, or that
-# has no flag; any other stored flag is kept, even one that disagrees with
-# the number. NO, FALSE and 0 are the plain negative of an `abnormal` column
-# (modules/import_structured.py:115, the `abnormal` alias).
-_NORMAL_FLAGS = frozenset({"NORMAL", "N", "WNL", "NO", "FALSE", "0"})
-_HIGH_FLAGS = frozenset({"H", "HH", "HIGH"})
-_LOW_FLAGS = frozenset({"L", "LL", "LOW"})
-
-
-def observation_range_status(flag, value, ref_low, ref_high, has_range_text=False) -> str:
-    """Read a result from its printed flag and its numeric range (VALUE-RANGE-COMPARE).
-
-    Returns one of: "above", "below", "within", "normal_uncompared", "disagrees", "keep".
-    "disagrees" is a printed normal word against a value outside the range, or a printed
-    H/L word against a value on the other side or inside: no wording is decided for it,
-    so callers fall back to the stored is_abnormal. "keep" is any case this helper does
-    not decide (another flag, or no flag and nothing to compare).
-
-    A value equal to a bound is inside, a bound of 0.0 is a real bound, and low is checked
-    first, as Verify and InterpretModule._classify_severity do. A stored pair whose low is above
-    its high is read low-to-high (ordered_range). ref_range_text is never parsed;
-    callers pass only whether it is non-blank. A printed normal word on a numeric value whose
-    range exists only as text cannot be compared, and nothing says it is normal, so that
-    case is "keep" (today's sentence by the stored is_abnormal), not "normal_uncompared".
-    """
-    ref_low, ref_high = ordered_range(ref_low, ref_high)
-    if value is None or (ref_low is None and ref_high is None):
-        place = None
-    elif ref_low is not None and value < ref_low:
-        place = "below"
-    elif ref_high is not None and value > ref_high:
-        place = "above"
-    else:
-        place = "inside"
-
-    if flag is None:
-        return {"above": "above", "below": "below", "inside": "within"}.get(place, "keep")
-    word = flag.strip().upper()
-    if word in _NORMAL_FLAGS:
-        if place is None and value is not None and has_range_text:
-            return "keep"
-        return {"inside": "within", None: "normal_uncompared"}.get(place, "disagrees")
-    if word in _HIGH_FLAGS:
-        return "above" if place in (None, "above") else "disagrees"
-    if word in _LOW_FLAGS:
-        return "below" if place in (None, "below") else "disagrees"
-    return "keep"
-
-
-def status_is_abnormal(status: str, fallback) -> bool:
-    """is_abnormal for a status; "disagrees" and "keep" return the fallback (the stored value)."""
-    if status in ("above", "below"):
-        return True
-    if status in ("within", "normal_uncompared"):
-        return False
-    return bool(fallback)
-
 
 # Panel definitions - maps panel IDs to the analyte names the normalizer stores, plus the
 # older names listed before it, kept so existing matches still match (order = display order).
@@ -613,7 +559,7 @@ async def verify_observation(
 
     # Recalculate abnormal status when this request really changed value,
     # ref_low or ref_high AND a range exists after the edit, or whenever the
-    # row has no flag or a normal word (_NORMAL_FLAGS). Any other stored flag
+    # row has no flag or a normal word (NORMAL_FLAGS). Any other stored flag
     # is kept with its is_abnormal exactly, by a plain Verify (even one that
     # disagrees with the number) and by a real edit with both bounds null after
     # the edit (owner row VERIFY-EDIT-NO-RANGE; normal words per
@@ -629,7 +575,7 @@ async def verify_observation(
     )
     keeps_flag = (
         observation.flag is not None
-        and observation.flag.strip().upper() not in _NORMAL_FLAGS
+        and observation.flag.strip().upper() not in NORMAL_FLAGS
     )
     has_range = observation.ref_low is not None or observation.ref_high is not None
     recalculate = (numbers_changed and has_range) or not keeps_flag
