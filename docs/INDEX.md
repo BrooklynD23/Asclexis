@@ -12,7 +12,7 @@
 
 Onboarding for any AI agent or new contributor. Behavioral rules are in CLAUDE.md. Treat this file like a new-hire briefing: what the project is, where things live, how to verify your work.
 
-Links to: `.claude/skills/README.md`, `CLAUDE.md`, `docs/00_architecture_plans_index.md`, `docs/agentic/recurring-failures.md`, `docs/architecture/frontend.md`, `docs/roles/00_roles_index.md`, `openwiki/README.md`, `skills/README.md`
+Links to: `.claude/skills/README.md`, `CLAUDE.md`, `CONTEXT.md`, `docs/00_architecture_plans_index.md`, `docs/adr/README.md`, `docs/agentic/recurring-failures.md`, `docs/architecture/frontend.md`, `docs/roles/00_roles_index.md`, `openwiki/README.md`, `skills/README.md`
 
 ## `CLAUDE.md`
 
@@ -89,6 +89,32 @@ This board is a repo-aligned, test-first execution plan. It is meant to be used 
 ****1. Executive summary****
 
 Local-first application for patients to import medical documents, extract structured information with user verification, visualize trends, and generate grounded explanations and clinician-ready…
+
+## `docs/adr/0001-llm-calls-go-through-modelrunner.md`
+
+**Every LLM call goes through ModelRunner**
+
+Status: accepted
+
+## `docs/adr/0002-export-redaction-scope.md`
+
+**Only the patient's own CSV and JSON exports are unredacted**
+
+Status: accepted
+
+## `docs/adr/0003-import-layers-by-ast-test.md`
+
+**Backend import layers are enforced by an AST test**
+
+Status: accepted
+
+## `docs/adr/README.md`
+
+**Architecture decision records**
+
+An ADR here records one decision that is hard to reverse, surprising without context, and a real trade-off, so a later reader or agent does not re-argue it. Every ADR so far records a decision the…
+
+Links to: `docs/adr/0001-llm-calls-go-through-modelrunner.md`, `docs/adr/0002-export-redaction-scope.md`, `docs/adr/0003-import-layers-by-ast-test.md`
 
 ## `docs/agentic/FEATURE_MAP.md`
 
