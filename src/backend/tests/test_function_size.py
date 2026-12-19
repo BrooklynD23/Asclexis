@@ -33,8 +33,6 @@ import ast
 import json
 from pathlib import Path
 
-import pytest
-
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 BASELINE_PATH = Path(__file__).resolve().parents[3] / "scripts" / "baselines" / "function_size.json"
 
