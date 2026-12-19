@@ -1,4 +1,5 @@
-"""HC-LAY-001..010 -- backend import layering (AGU-LAYERS).
+"""HC-LAY-001..013 and HC-PKG-001..007 -- backend import layering (AGU-LAYERS)
+and deep-package roots (BACKEND-PACKAGE-BOUNDARIES).
 
 Layers, top to bottom (a module may import only from its own tier or below)::
 
@@ -51,6 +52,35 @@ a different entry and always fails. Counting occurrences instead would turn
 every unrelated refactor of a line into baseline churn without making the
 boundary any stricter. The allowlist only shrinks: an entry whose edge no
 longer exists fails the test until it is deleted.
+
+Package roots (HC-PKG, a second rule on the same scan): modules.agent,
+core.llm and modules.wearables (``DEEP_PACKAGES``) are deep packages. A product
+module outside one may import its root only (``import modules.agent``,
+``from modules.agent import run_agent``), never a module inside it
+(``from modules.agent.graph import x``). Files inside the package, and inside
+its subpackages, import each other freely. One level only: modules.agent.guardrails
+is internal to modules.agent, not a deep package of its own.
+
+What counts as "imported": the module the statement loads, resolved with the
+same ``_module_files``/``_resolve_from`` as the layer rule. ``from pkg import x``
+where ``pkg.x`` is a module is an import of ``pkg.x`` (so ``from modules.agent
+import graph`` is reported, ``from modules.agent import some_name`` is not).
+``from pkg.sub import x`` imports ``pkg.sub.x`` when that is a module, else
+``pkg.sub`` itself, which is an internal module and is reported. Module-level,
+in-function, relative and ``TYPE_CHECKING`` imports all count. An edge is
+keyed by (importer, imported module) with no name: a repeat import of the
+same internal module by the same importer is the same edge.
+
+Baseline: scripts/baselines/packages.json (a new file; layers.json is not
+touched). It holds today's internal imports, only shrinks, and a new entry is
+never the fix: export the name from the package root, keep that export list
+small, and import it from the root.
+
+What a green suite could miss: a dynamic import (importlib, a string passed to
+a loader) is invisible to an AST scan; attribute access through an allowed root
+import is not checked; the rule says nothing about whether a package root is a
+good interface; and tests (tests/) are not scanned, so they may still reach
+internals.
 """
 
 from __future__ import annotations
@@ -62,6 +92,7 @@ from typing import NamedTuple
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ALLOWLIST_PATH = Path(__file__).resolve().parents[3] / "scripts" / "baselines" / "layers.json"
+PACKAGES_PATH = Path(__file__).resolve().parents[3] / "scripts" / "baselines" / "packages.json"
 
 # Lower rank = higher layer. A module may import equal or greater rank only.
 LAYER_RANK = {
@@ -90,6 +121,11 @@ KIND_LAYER = "layer"
 KIND_API = "api"
 KIND_PRIVATE = "private"
 KIND_TESTS = "tests"
+KIND_PACKAGE = "package"
+
+# Deep packages: outside code imports the root only. One level; subpackages
+# (modules.agent.guardrails, modules.agent.nodes) are internal to their package.
+DEEP_PACKAGES = ("modules.agent", "core.llm", "modules.wearables")
 
 
 class Edge(NamedTuple):
@@ -291,6 +327,76 @@ def check_tree(root: Path, allowed: list[Edge]) -> list[str]:
     return [format_violation(e) for e in new] + [format_stale(e) for e in stale]
 
 
+def _deep_package_of(module: str) -> str | None:
+    """The deep package a module lives inside (not the root itself), or None."""
+    for pkg in DEEP_PACKAGES:
+        if module.startswith(f"{pkg}."):
+            return pkg
+    return None
+
+
+def _inside(module: str, pkg: str) -> bool:
+    return module == pkg or module.startswith(f"{pkg}.")
+
+
+def scan_package_tree(root: Path) -> list[Edge]:
+    """Every distinct (importer, internal module) edge into a deep package, sorted."""
+    files = _module_files(root)
+    edges: set[Edge] = set()
+
+    def consider(importer: str, imported: str) -> None:
+        pkg = _deep_package_of(imported)
+        if pkg is not None and not _inside(importer, pkg):
+            edges.add(Edge(importer, imported, None, KIND_PACKAGE))
+
+    for module, path in files.items():
+        tree = ast.parse(path.read_bytes(), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    consider(module, alias.name)
+            elif isinstance(node, ast.ImportFrom):
+                base = _resolve_from(node, module, path)
+                if base is None:
+                    continue
+                for alias in node.names:
+                    submodule = f"{base}.{alias.name}"
+                    consider(module, submodule if submodule in files else base)
+    return sorted(edges, key=_sort_key)
+
+
+def load_package_baseline(path: Path) -> list[Edge]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return [Edge(e["importer"], e["imported"], None, KIND_PACKAGE) for e in data["entries"]]
+
+
+def format_package_violation(edge: Edge) -> str:
+    pkg = _deep_package_of(edge.imported) or edge.imported
+    init = f"{pkg.replace('.', '/')}/__init__.py"
+    return (
+        f"Package boundary violation: {edge.importer} imports {edge.imported}, which is "
+        f"inside {pkg}. Why banned: {pkg} is a deep package; code outside it may use its "
+        "root only, so the package can change inside without touching its importers. "
+        f"Fix: export the name from {init} (keep that export list small) and import it "
+        f"from {pkg} instead. Do not add a baseline entry."
+    )
+
+
+def format_package_stale(edge: Edge) -> str:
+    return (
+        f"Stale package baseline entry: {edge.importer} -> {edge.imported} no longer "
+        "exists in the tree. Why: the baseline only shrinks. Fix: delete this entry "
+        "from scripts/baselines/packages.json. Do not leave it as a placeholder for a "
+        "future violation."
+    )
+
+
+def check_package_tree(root: Path, allowed: list[Edge]) -> list[str]:
+    """All failure messages for a tree against the package baseline (empty = pass)."""
+    new, stale = compare(scan_package_tree(root), allowed)
+    return [format_package_violation(e) for e in new] + [format_package_stale(e) for e in stale]
+
+
 # --------------------------------------------------------------------------
 # Real tree
 # --------------------------------------------------------------------------
@@ -322,6 +428,21 @@ def _dump(edges: list[Edge]) -> str:
             "The allowlist only shrinks: never add an entry, fix the import instead."
         ),
         "entries": [e._asdict() for e in sorted(edges, key=_sort_key)],
+    }
+    return json.dumps(payload, indent=2) + "\n"
+
+
+def _dump_packages(edges: list[Edge]) -> str:
+    payload = {
+        "description": (
+            "Today's imports of a module inside a deep package (modules.agent, core.llm, "
+            "modules.wearables) from outside it (see tests/test_layer_boundaries.py). "
+            "The baseline only shrinks: never add an entry, export the name from the "
+            "package root instead."
+        ),
+        "entries": [
+            {"importer": e.importer, "imported": e.imported} for e in sorted(edges, key=_sort_key)
+        ],
     }
     return json.dumps(payload, indent=2) + "\n"
 
@@ -620,7 +741,9 @@ def test_hc_pkg_005_root_imports_pass_and_from_package_import_submodule_is_repor
     files["api/notes.py"] += "from modules.agent import guardrails\n"
     files["modules/svc.py"] += "from modules.agent.guardrails import classifier\n"
     files["modules/util.py"] += "from modules.agent.guardrails import some_name\n"
-    files["main.py"] += "import modules.agent.cache as c\nfrom core.llm import factory, LLMProvider\n"
+    files["main.py"] += (
+        "import modules.agent.cache as c\nfrom core.llm import factory, LLMProvider\n"
+    )
     assert scan_package_tree(_write_tree(tmp_path, files)) == [
         _pkg_edge("api.docs", "modules.agent.graph"),
         _pkg_edge("api.notes", "modules.agent.guardrails"),
@@ -658,8 +781,7 @@ def test_hc_pkg_007_baseline_hides_known_edge_but_not_a_new_importer_or_a_stale_
     assert check_package_tree(root, [known]) == []
     # a repeat import of the same module, with other names or in a function, is the same edge
     files["api/docs.py"] += (
-        "from modules.agent.graph import other\n"
-        "def f():\n    import modules.agent.graph\n"
+        "from modules.agent.graph import other\ndef f():\n    import modules.agent.graph\n"
     )
     assert check_package_tree(_write_tree(tmp_path, files), [known]) == []
     # the same internal module imported by a NEW importer must fail
