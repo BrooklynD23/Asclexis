@@ -191,11 +191,21 @@ def symbol_problems(rows: list[Row], read) -> list[str]:
     return problems
 
 
+def _ci_names_script(path: str, ci_text: str) -> bool:
+    """True when a non-comment line of ci.yml holds the whole `scripts/<name>` path token.
+
+    A basename substring is not enough: `scripts/lint.py` must not match `scripts/agent_lint.py`, and a
+    name that only a YAML comment mentions is not a step CI runs.
+    """
+    code = "\n".join(re.sub(r"(^|\s)#.*$", "", line) for line in ci_text.splitlines())
+    return re.search(rf"(?<![\w./-]){re.escape(path)}(?![\w-])", code) is not None
+
+
 def _runs_in_ci(path: str, ci_text: str) -> bool | None:
     """True: a check CI runs. False: the path looks like one but CI would not run it. None: neither."""
     p = Path(path)
     if path.startswith("scripts/") and p.suffix in (".py", ".sh"):
-        return p.name in ci_text
+        return _ci_names_script(path, ci_text)
     if path.startswith("src/backend/tests/") and p.suffix == ".py":
         return p.name.startswith("test_")  # pytest collects test_*.py only
     if path.startswith("src/frontend/src/") and re.search(r"\.test\.tsx?$", p.name):
@@ -520,6 +530,21 @@ def test_hc_enf_004_an_enforced_row_must_name_something_runnable_first():
     rows, problems = parse_table(mutated)
     assert problems == []
     assert any("must start with" in p for p in ci_problems(rows, _read(CI_PATH)))
+
+
+def test_hc_enf_004_a_script_is_named_by_its_path_not_by_a_basename_substring():
+    # CI_STUB names scripts/agent_lint.py. These names are substrings of it and must not count as run.
+    for path in ("scripts/lint.py", "scripts/agent.py", "scripts/_lint.py", "scripts/gent_lint.py"):
+        rows, _ = parse_table(_table(enforcer=f"`{path}::x`"))
+        assert any("must start with" in p for p in ci_problems(rows, CI_STUB)), path
+    # A name that only a YAML comment mentions is not a step CI runs.
+    commented = CI_STUB.replace("python scripts/agent_lint.py", "# python scripts/agent_lint.py")
+    rows, _ = parse_table(_table(enforcer="`scripts/agent_lint.py::TID251`"))
+    assert any("must start with" in p for p in ci_problems(rows, commented))
+    trailing = CI_STUB.replace("python scripts/agent_lint.py", "echo hi  # scripts/agent_lint.py")
+    assert any("must start with" in p for p in ci_problems(rows, trailing))
+    # The real names still resolve against the real ci.yml.
+    assert _runs_in_ci("scripts/agent_lint.py", _read(CI_PATH))
 
 
 # ---------------------------------------------------------------------------
