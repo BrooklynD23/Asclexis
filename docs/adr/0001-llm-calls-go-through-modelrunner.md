@@ -14,7 +14,7 @@ Row **D7** (dormant `model_selector` `llama_cpp` path). The owner's choice: "Rou
 
 ## What was decided and why
 
-Feature code reaches a language model only through ModelRunner, so provider choice, redaction and audit have one place to hold. The opt-in cloud runner is the one named exception, and it is kept only with strict redaction on every call. The dormant `llama_cpp` import in `model_selector` is not an exception: D7 routes that path through ModelRunner, and the backlog row B-5 is the work that removes the import, so it is not yet removed.
+Feature code reaches a language model only through ModelRunner, so provider choice stays behind one facade in `core/llm`. The opt-in cloud runner is the one named exception, and it is kept only with strict redaction on every call, with break-glass only under an audit record and a UI warning. The dormant `llama_cpp` import in `model_selector` is not an exception: D7 routes that path through ModelRunner. MODEL-SELECTOR-DORMANT-LLAMA (owner answer TID251-PREREQ-Q) has already removed that import; routing the tiered-interpretation feature through ModelRunner under D7 is still B-5's work.
 
 ## Precedence
 

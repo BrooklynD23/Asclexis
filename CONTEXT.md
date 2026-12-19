@@ -7,7 +7,7 @@ A local-first, privacy-first app where a patient imports their own lab reports, 
 ### People and data
 
 **Profile**:
-One person's account in the app. Each profile owns its own vault.
+One person's separate space in the app. Each profile owns its own vault.
 _Avoid_: user, account, patient record
 
 **Vault**:
@@ -35,15 +35,15 @@ The low and high bounds an observation is compared against, held as numbers.
 _Avoid_: normal range, normal values, limits
 
 **Printed range text**:
-The range exactly as the lab wrote it on the report, kept as text and never turned into numbers. It is a record of what the report said, not a bound to compare against.
+The range exactly as the lab wrote it on the report, kept as text and never parsed after extraction. It is a record of what the report said, not a bound to compare against.
 _Avoid_: range string, raw range
 
 **Flag**:
-The abnormal-value mark the lab printed beside a result, such as H or L. It is the lab's mark, not the app's own judgement.
+The abnormal-value mark on an observation, such as H or L. Extraction reads it from the lab's printed mark; Verify may set or clear it by comparing the value with the reference range.
 _Avoid_: alert, warning, abnormal status
 
 **Verify**:
-The step where the patient confirms, or corrects, what extraction read from a document. A verified observation is one the patient has checked against the source.
+The step where the patient checks, and corrects if needed, what extraction read from a document. A verified observation is one the patient has checked against the source.
 _Avoid_: approve, validate, confirm
 
 ### Explaining results

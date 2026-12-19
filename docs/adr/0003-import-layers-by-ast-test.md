@@ -4,7 +4,7 @@ Status: accepted
 
 ## Owner decision quoted
 
-Row **AGENTIC-UP-Q2** (2026-12-08, Phase 1 agentic-upgrade audit Q2). The owner's choice: "AST pytest + allowlist (Recommended)". The option text as presented:
+Row **AGENTIC-UP-Q2** (2026-12-08, Phase 1 agentic-upgrade audit Q2). The owner's choice: "AST pytest + allowlist (Recommended)". The ledger's option cell:
 
 > "Option (a): an AST pytest with a shrinking allowlist and custom fix messages, no new dependency (matches the existing callgraph guard). Queue row AGU-LAYERS."
 
