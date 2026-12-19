@@ -30,6 +30,7 @@ from .security import (
     create_access_token,
     verify_token,
     verify_password,
+    profile_session_generation,
     ACCESS_TOKEN_EXPIRE_MINUTES,
     KeySealingError,
     EncryptionManager,
@@ -147,6 +148,7 @@ def create_session_token(profile: "Profile") -> TokenResponse:
         "sub": profile.id,
         "name": profile.display_name,
         "type": "session",
+        "gen": profile_session_generation(profile.id),
     }
 
     access_token = create_access_token(token_data, expires_delta)
@@ -190,6 +192,11 @@ async def get_current_session(
 
     profile_id = payload.get("sub")
     if not profile_id:
+        return None
+
+    # LOCK-REVOKE-ALL: a lock or logout ended every session minted before it, and so
+    # did the loss of the session file (a token with no `gen` predates both).
+    if payload.get("gen") != profile_session_generation(profile_id):
         return None
 
     # Verify profile still exists
