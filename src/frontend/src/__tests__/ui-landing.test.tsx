@@ -367,7 +367,7 @@ describe('HC-UILAND-002 (vitest half): after the first import the page shows the
 });
 
 describe('HC-UILAND-002 (range words): a chip is shown only where the report\'s flag and the numbers agree', () => {
-  // The backend rule is observation_range_status (api/observations.py, VALUE-RANGE-COMPARE): an unknown flag is not
+  // The backend rule is observation_range_status (modules/reference_range.py, VALUE-RANGE-COMPARE): an unknown flag is not
   // decided, and a flag that disagrees with the numbers gets no wording.
   async function chipsFor(over: Partial<Observation>) {
     server.documents = [makeDoc()];

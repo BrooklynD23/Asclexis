@@ -53,12 +53,12 @@ const LATEST_LIMIT = 5;
 
 const HIGH_FLAGS = new Set(['H', 'HH', 'HIGH']);
 const LOW_FLAGS = new Set(['L', 'LL', 'LOW']);
-// The same words the backend reads as "normal" (api/observations.py _NORMAL_FLAGS).
+// The same words the backend reads as "normal" (modules/reference_range.py NORMAL_FLAGS).
 const NORMAL_FLAGS = new Set(['NORMAL', 'N', 'WNL', 'NO', 'FALSE', '0']);
 
 /**
  * Which side of the report's range a value sits on, in words. This follows the backend's observation_range_status
- * (VALUE-RANGE-COMPARE): a chip is drawn only where the report's flag and the numbers agree. A flag this page does
+ * (modules/reference_range.py, VALUE-RANGE-COMPARE): a chip is drawn only where the report's flag and the numbers agree. A flag this page does
  * not know (A, ABNORMAL, CRIT, *) is not decided, and neither is a flag that disagrees with the numbers (a normal
  * word on a value outside the range, H on a value inside it, L on a value above it): those get no range chip. With
  * no range to compare, only an H or L flag makes a claim, and no range is never read as "in range". One difference:
