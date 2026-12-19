@@ -486,7 +486,7 @@ Recommendation: option 1. It never rewrites stored lab data, it matches the rule
 - **ask-first:** none under options 1 and 3; option 2 adds a profile migration (human verification)
 - **files:** the paths of §C3 (option 1), with a link to this section (anchor c-range-order-backend)
 - **est h:** 4 (option 1)
-- **status:** blocked: owner question RANGE-ORDER-BACKEND-Q1
+- **status:** READY after INTERPRET-STALE-CARDS merges (owner answered RANGE-ORDER-BACKEND-Q1 "Order when read (Recommended)" and Q2 "Yes, in this row (Recommended)" on 2026-12-19)
 
 ---
 
