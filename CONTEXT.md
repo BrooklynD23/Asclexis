@@ -71,11 +71,11 @@ _Avoid_: bot, autonomous agent, assistant (the assistant is what the patient see
 ### Privacy and models
 
 **Redaction**:
-Removing identifying details from text before it goes into any export except the patient's own CSV and JSON exports, or to the cloud runner. Its levels run from minimal to strict, and **strict** is the most thorough. It is required for the doctor summary and for every call to the cloud runner. Only the cloud runner has a break-glass exception.
+Removing identifying details from text before it goes into any export except the patient's own CSV and JSON exports, or to the cloud runner, at levels from minimal to **strict** (the most thorough); strict is required for the doctor summary and every cloud-runner call. A backup is not an export and stays full-fidelity, like those two exports (D3).
 _Avoid_: anonymization, scrubbing, masking
 
 **Break-glass**:
-A deliberate, audited exception that lets text reach the cloud runner with weaker redaction than strict, or none. It applies to the cloud runner only, not to exports. It must leave an audit record and show a warning in the UI.
+A deliberate exception that lets text reach the cloud runner with weaker redaction than strict, or none; it applies to the cloud runner only, not to exports. It must leave an audit record and show a warning in the UI.
 _Avoid_: bypass, dev flag, override
 
 **ModelRunner**:
@@ -87,13 +87,13 @@ A concrete engine that runs a model behind ModelRunner, such as the default loca
 _Avoid_: backend, model, runner
 
 **Glossary**:
-Not this file. In the code, "glossary" already names a module of plain-language definitions of medical terms. Call this file "CONTEXT.md" or "the project glossary".
+Not this file: in the code, "glossary" names a module of plain-language definitions of medical terms. Call this file "CONTEXT.md" or "the project glossary".
 _Avoid_: bare "glossary" for this file; say "CONTEXT.md" or "the project glossary"
 
 ### How the work is governed
 
 **Owner decision**:
-A recorded choice by the repo's owner, kept with its row id in the owner-decisions file. It outranks any other document that differs from it.
+A recorded choice by the repo's owner, kept with its row id in the owner-decisions file. That file wins over an ADR that differs from it.
 _Avoid_: preference, requirement, convention
 
 **Queue row**:

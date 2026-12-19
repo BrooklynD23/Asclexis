@@ -112,9 +112,7 @@ Status: accepted
 
 **Architecture decision records**
 
-An ADR here records one decision that is hard to reverse, surprising without context, and a real trade-off, so a later reader or agent does not re-argue it. Every ADR so far records a decision the…
-
-Links to: `docs/adr/0001-llm-calls-go-through-modelrunner.md`, `docs/adr/0002-export-redaction-scope.md`, `docs/adr/0003-import-layers-by-ast-test.md`
+An ADR here records one decision that is hard to reverse, surprising without context, and a real trade-off, so a later reader or agent does not re-argue it. An ADR that records an owner decision…
 
 ## `docs/agentic/FEATURE_MAP.md`
 
