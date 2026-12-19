@@ -42,6 +42,7 @@ from .recommend import (
     RecommendationEngine,
     RecommendationSet,
     get_recommendation_engine,
+    ordered_range,
 )
 
 logger = logging.getLogger(__name__)
@@ -1018,9 +1019,11 @@ class InterpretModule:
         parts.append(value_sentence)
 
         # Reference range context
-        if obs.ref_low is not None and obs.ref_high is not None:
+        # RANGE-ORDER-BACKEND: a stored pair upside down prints low-to-high, as the status reads it.
+        range_low, range_high = ordered_range(obs.ref_low, obs.ref_high)
+        if range_low is not None and range_high is not None:
             parts.append(
-                f"The reference range is {obs.ref_low}-{obs.ref_high} {unit_str}."
+                f"The reference range is {range_low}-{range_high} {unit_str}."
             )
         elif (obs.ref_range_text or "").strip():
             parts.append(f"Reference range: {obs.ref_range_text}.")
@@ -1195,7 +1198,8 @@ class InterpretModule:
                 if biomarker_info.critical_high and in_kb_unit > biomarker_info.critical_high:
                     return "critical_high"
 
-        # Check against reference range
+        # Check against reference range, read low-to-high (RANGE-ORDER-BACKEND)
+        ref_low, ref_high = ordered_range(ref_low, ref_high)
         if ref_low is not None and value < ref_low:
             pct_below = (ref_low - value) / ref_low * 100 if ref_low > 0 else 100
             if pct_below > 20:
@@ -1360,12 +1364,13 @@ class InterpretModule:
                 logger.warning("Neutralized prompt-injection content in an observation field")
             return cleaned
 
+        prompt_low, prompt_high = ordered_range(obs.ref_low, obs.ref_high)  # RANGE-ORDER-BACKEND
         return LLM_INTERPRETATION_PROMPT.format(
             analyte=kb.display_name if kb else _scrub(obs.analyte_canonical.upper()),
             value=obs.value if obs.value is not None else _scrub(obs.value_text) or "N/A",
             unit=_scrub(obs.unit) or "",
-            ref_low=obs.ref_low or "N/A",
-            ref_high=obs.ref_high or "N/A",
+            ref_low=prompt_low or "N/A",
+            ref_high=prompt_high or "N/A",
             flag=_scrub(flag) or "normal",
             knowledge_text=knowledge_text,
         )
