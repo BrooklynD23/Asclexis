@@ -347,6 +347,12 @@ def test_hc_enf_001_planted_breaks_are_caught():
     assert any("not one of" in p for p in shape_problems(rows))
     rows, _ = parse_table(_table(level="prose only"))
     assert any("does not match the enforcer" in p for p in shape_problems(rows))
+    # A where-stated cell with no `path::phrase` reference: plain text, or a path with no phrase.
+    for stated in ("CLAUDE.md Hard invariants", "`CLAUDE.md`", "see the docs"):
+        rows, _ = parse_table(_table(stated=stated))
+        assert any("where stated" in p and "path::phrase" in p for p in shape_problems(rows)), stated
+    rows, _ = parse_table(_table(stated="`CLAUDE.md::Hard invariants`, `AGENT.md`"))
+    assert shape_problems(rows) == []
 
 
 def test_hc_enf_001_a_missing_table_file_fails_with_its_path(tmp_path):
@@ -447,6 +453,54 @@ def test_hc_enf_004_planted_enforcers_that_ci_does_not_run_fail():
     assert any("agent_lint.py is not named" in p for p in ci_problems(_real_rows(), broken_ci))
 
 
+CI_STUB = (
+    "run: bash scripts/run-backend-tests.sh\nrun: npx vitest run\nrun: python scripts/agent_lint.py\n"
+)
+
+
+def test_hc_enf_004_an_enforced_row_must_name_something_runnable_first():
+    ok = (
+        "`scripts/agent_lint.py::TID251`, baseline `scripts/baselines/ruff.json`",
+        "`scripts/agent_lint.py`, `src/frontend/eslint.config.js`, `scripts/baselines/ruff.json`",
+        f"`{GOOD_PROOF_PATH}::{GOOD_PROOF_TEST}`, baseline `scripts/baselines/ruff.json`",
+        "`src/frontend/src/__tests__/dep-boundaries.test.ts::HC-FDC-001`",
+    )
+    for enforcer in ok:
+        rows, _ = parse_table(_table(enforcer=enforcer))
+        assert ci_problems(rows, CI_STUB) == [], enforcer
+    # Each of these names no check that runs: all four passed every validator before this check.
+    bad = (
+        "agent_lint TID251",  # no backticks, so no reference at all
+        "`docs/agentic/harness.md`",  # a doc is not a check
+        "`CLAUDE.md::Local-first`",  # the rule's own text is not a check
+        "`src/frontend/eslint.config.js`",  # config alone
+        "`scripts/baselines/ruff.json`",  # data alone
+        "`src/frontend/eslint.config.js`, `scripts/agent_lint.py`",  # data first, check second
+    )
+    for enforcer in bad:
+        rows, _ = parse_table(_table(enforcer=enforcer))
+        problems = ci_problems(rows, CI_STUB)
+        assert any("must start with" in p for p in problems), enforcer
+        assert all("row at line" in p for p in problems), enforcer
+    # Data files are never a valid proof.
+    rows, _ = parse_table(_table(proof="`scripts/baselines/ruff.json`"))
+    assert any("under no directory CI runs" in p for p in ci_problems(rows, CI_STUB))
+    # A prose-only row has no enforcer to check.
+    rows, _ = parse_table(
+        _table(enforcer=f"{PROSE_ONLY}: nothing checks this", level="prose only", proof="none")
+    )
+    assert ci_problems(rows, CI_STUB) == []
+    # The real table with the check removed from the front of one row.
+    mutated = _plant(
+        _real_text(),
+        "`scripts/baseline_ratchet.py`, `src/frontend/eslint.config.js`",
+        "`src/frontend/eslint.config.js`",
+    )
+    rows, problems = parse_table(mutated)
+    assert problems == []
+    assert any("must start with" in p for p in ci_problems(rows, _read(CI_PATH)))
+
+
 # ---------------------------------------------------------------------------
 # HC-ENF-005: no orphan baseline
 # ---------------------------------------------------------------------------
@@ -475,12 +529,21 @@ def test_hc_enf_005_an_orphan_baseline_fails():
     kept = [
         r
         for r in _real_rows()
-        if f"{BASELINE_DIR}/route_direct_calls.json" not in "|".join(r.cells.values())
+        if f"{BASELINE_DIR}/route_direct_calls.json" not in r.cells["enforcer"]
     ]
     assert len(kept) < len(_real_rows())
     assert baseline_problems(kept, _real_baselines()) == [
         f"{BASELINE_DIR}/route_direct_calls.json is named by no row; add the row for the rule that reads it"
     ]
+    # Only the enforcer cell counts: a baseline named in the Rule, Where-stated, Proof or Exception cell is still an orphan.
+    named = f"{BASELINE_DIR}/x.json"
+    for col in ("rule", "stated", "proof", "exc"):
+        rows, _ = parse_table(_table(**{col: f"`{named}`"}))
+        assert baseline_problems(rows, [named]) == [
+            f"{named} is named by no row; add the row for the rule that reads it"
+        ], col
+    rows, _ = parse_table(_table(enforcer=f"`scripts/agent_lint.py`, baseline `{named}`"))
+    assert baseline_problems(rows, [named]) == []
 
 
 # ---------------------------------------------------------------------------
