@@ -11,7 +11,7 @@ One person's separate space in the app. Each profile owns its own vault.
 _Avoid_: user, account, patient record
 
 **Vault**:
-A profile's encrypted private store, holding everything that profile imported or derived. It opens only when its owner unlocks it.
+A profile's encrypted private store, holding that profile's medical data: what it imported and what was derived from it. It opens only when its owner unlocks it.
 _Avoid_: database, storage, folder
 
 **Document**:
@@ -71,11 +71,11 @@ _Avoid_: bot, autonomous agent, assistant (the assistant is what the patient see
 ### Privacy and models
 
 **Redaction**:
-Removing identifying details from text before it goes into a third-party export (the doctor summary) or to the cloud runner. Its levels run from minimal to strict, and **strict** is the most thorough: it is the level required for the doctor summary and for every call to the cloud runner, except under break-glass.
+Removing identifying details from text before it goes into any export except the patient's own CSV and JSON exports, or to the cloud runner. Its levels run from minimal to strict, and **strict** is the most thorough: every redacted export uses it today, and it is required for the doctor summary and for every call to the cloud runner. Only the cloud runner has a break-glass exception.
 _Avoid_: anonymization, scrubbing, masking
 
 **Break-glass**:
-A deliberate, audited exception that lets text out with weaker redaction than strict, or none. It must leave an audit record and show a warning in the UI.
+A deliberate, audited exception that lets text reach the cloud runner with weaker redaction than strict, or none. It applies to the cloud runner only, not to exports. It must leave an audit record and show a warning in the UI.
 _Avoid_: bypass, dev flag, override
 
 **ModelRunner**:
@@ -87,7 +87,7 @@ A concrete engine that runs a model behind ModelRunner, such as the default loca
 _Avoid_: backend, model, runner
 
 **Glossary**:
-Not this file. In the code, "glossary" already names a module of plain-language definitions of medical terms, which AGENT.md lists alongside analyte-synonym normalization. Call this file "CONTEXT.md" or "the project glossary".
+Not this file. In the code, "glossary" already names a module of plain-language definitions of medical terms. Call this file "CONTEXT.md" or "the project glossary".
 _Avoid_: bare "glossary" for this file; say "CONTEXT.md" or "the project glossary"
 
 ### How the work is governed
