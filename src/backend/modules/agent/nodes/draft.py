@@ -152,6 +152,7 @@ def _range_sentences(row: dict, unit: str) -> str:
         SENTENCE_FLAG_RANGE_DISAGREE,
         SENTENCE_WITHIN,
     )
+    from modules.recommend import ordered_range
 
     low, high = row.get("ref_low"), row.get("ref_high")
     has_text = bool(row.get("has_range_text"))
@@ -163,7 +164,8 @@ def _range_sentences(row: dict, unit: str) -> str:
     # A "keep" under a printed flag the helper does not read (A, ABN, CRIT, H*) prints no range
     # line either: the range alone would invite a "normal" reading of a value the lab flagged.
     if low is not None and high is not None and not (status == "keep" and flag_word):
-        parts.append(f"The reference range is {low}-{high}{unit}.")
+        shown_low, shown_high = ordered_range(low, high)  # RANGE-ORDER-BACKEND-Q3: print low-to-high
+        parts.append(f"The reference range is {shown_low}-{shown_high}{unit}.")
     picked = {
         "above": SENTENCE_ABOVE,
         "below": SENTENCE_BELOW,

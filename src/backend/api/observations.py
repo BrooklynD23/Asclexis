@@ -32,6 +32,7 @@ from modules.normalize import (
     convert_to_canonical,
     normalize_unit,
 )
+from modules.recommend import ordered_range
 
 logger = logging.getLogger(__name__)
 
@@ -94,11 +95,13 @@ def observation_range_status(flag, value, ref_low, ref_high, has_range_text=Fals
     not decide (another flag, or no flag and nothing to compare).
 
     A value equal to a bound is inside, a bound of 0.0 is a real bound, and low is checked
-    first, as Verify and InterpretModule._classify_severity do. ref_range_text is never parsed;
+    first, as Verify and InterpretModule._classify_severity do. A stored pair whose low is above
+    its high is read low-to-high (ordered_range). ref_range_text is never parsed;
     callers pass only whether it is non-blank. A printed normal word on a numeric value whose
     range exists only as text cannot be compared, and nothing says it is normal, so that
     case is "keep" (today's sentence by the stored is_abnormal), not "normal_uncompared".
     """
+    ref_low, ref_high = ordered_range(ref_low, ref_high)
     if value is None or (ref_low is None and ref_high is None):
         place = None
     elif ref_low is not None and value < ref_low:
@@ -515,6 +518,17 @@ async def verify_observation(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="ref_low must not exceed ref_high",
         )
+    # RANGE-ORDER-BACKEND (owner Q2): one bound sent against the stored other bound must not leave
+    # the pair upside down either. Same text, nothing stored, no audit row. A plain Verify of a
+    # legacy inverted row sends no bound and is not refused.
+    if (verify_data.ref_low is None) != (verify_data.ref_high is None):
+        kept_low = observation.ref_low if verify_data.ref_low is None else verify_data.ref_low
+        kept_high = observation.ref_high if verify_data.ref_high is None else verify_data.ref_high
+        if kept_low is not None and kept_high is not None and kept_low > kept_high:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="ref_low must not exceed ref_high",
+            )
 
     # VERIFY-SINGLE-NOOP (owner answer VERIFY-SINGLE-NOOP-Q): a Verify that sends
     # no edit on a row already verified returns it unchanged, with no version
@@ -621,10 +635,12 @@ async def verify_observation(
     recalculate = (numbers_changed and has_range) or not keeps_flag
     if recalculate and observation.value is not None:
         old_flag, old_abnormal = observation.flag, observation.is_abnormal
-        if observation.ref_low is not None and observation.value < observation.ref_low:
+        # Read the pair low-to-high; the stored pair is never written back (RANGE-ORDER-BACKEND).
+        range_low, range_high = ordered_range(observation.ref_low, observation.ref_high)
+        if range_low is not None and observation.value < range_low:
             observation.is_abnormal = True
             observation.flag = "L"
-        elif observation.ref_high is not None and observation.value > observation.ref_high:
+        elif range_high is not None and observation.value > range_high:
             observation.is_abnormal = True
             observation.flag = "H"
         else:
