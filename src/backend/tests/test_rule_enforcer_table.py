@@ -146,6 +146,10 @@ def shape_problems(rows: list[Row]) -> list[str]:
         level = row.cells["level"]
         if level not in LEVELS:
             problems.append(f"{row.label}: level {level!r} is not one of {LEVELS}")
+        if not any(r.symbol for r in refs(row.cells["where stated"])):
+            problems.append(
+                f"{row.label}: where stated names no `path::phrase` reference to the text that states the rule"
+            )
         prose = row.cells["enforcer"].startswith(PROSE_ONLY)
         if prose != (level == "prose only"):
             problems.append(f"{row.label}: level {level!r} does not match the enforcer cell")
@@ -187,6 +191,18 @@ def symbol_problems(rows: list[Row], read) -> list[str]:
     return problems
 
 
+def _runs_in_ci(path: str, ci_text: str) -> bool | None:
+    """True: a check CI runs. False: the path looks like one but CI would not run it. None: neither."""
+    p = Path(path)
+    if path.startswith("scripts/") and p.suffix in (".py", ".sh"):
+        return p.name in ci_text
+    if path.startswith("src/backend/tests/") and p.suffix == ".py":
+        return p.name.startswith("test_")  # pytest collects test_*.py only
+    if path.startswith("src/frontend/src/") and re.search(r"\.test\.tsx?$", p.name):
+        return True  # vitest run covers src/**/*.test.ts(x)
+    return None
+
+
 def ci_problems(rows: list[Row], ci_text: str) -> list[str]:
     problems: list[str] = []
     # The two test runners CI uses for the directories below. Fail loudly if CI stops running them.
@@ -195,25 +211,30 @@ def ci_problems(rows: list[Row], ci_text: str) -> list[str]:
     if "vitest run" not in ci_text:
         problems.append("ci.yml no longer runs vitest")
     for row in rows:
+        enforcer_refs = refs(row.cells["enforcer"])
+        if not row.cells["enforcer"].startswith(PROSE_ONLY) and not (
+            enforcer_refs and _runs_in_ci(enforcer_refs[0].path, ci_text)
+        ):
+            problems.append(
+                f"{row.label}: enforcer must start with a `path` that is a script named in {CI_PATH} "
+                f"or a test CI runs; a config or data file may only come after it"
+            )
         for col in ("enforcer", "proof"):
             for ref in refs(row.cells[col]):
                 p = Path(ref.path)
-                if ref.path.startswith("scripts/") and p.suffix in (".py", ".sh"):
-                    if p.name not in ci_text:
-                        problems.append(
-                            f"{row.label}: {col} script {ref.path} is not named in {CI_PATH}"
-                        )
-                elif ref.path.startswith("src/backend/tests/") and p.suffix == ".py":
-                    if not (p.name.startswith("test_") and p.name.endswith(".py")):
-                        problems.append(
-                            f"{row.label}: {col} {ref.path} is not a test_*.py file, so pytest skips it"
-                        )
-                elif ref.path.startswith("src/frontend/src/") and re.search(
-                    r"\.test\.tsx?$", p.name
-                ):
-                    pass  # vitest run covers src/**/*.test.ts(x)
-                elif col == "enforcer" and p.suffix in DATA_SUFFIXES:
-                    pass  # config or data the enforcer reads
+                runs = _runs_in_ci(ref.path, ci_text)
+                if runs:
+                    continue
+                if runs is None and col == "enforcer" and p.suffix in DATA_SUFFIXES:
+                    continue  # config or data the enforcer reads
+                if ref.path.startswith("scripts/") and runs is False:
+                    problems.append(
+                        f"{row.label}: {col} script {ref.path} is not named in {CI_PATH}"
+                    )
+                elif ref.path.startswith("src/backend/tests/") and runs is False:
+                    problems.append(
+                        f"{row.label}: {col} {ref.path} is not a test_*.py file, so pytest skips it"
+                    )
                 else:
                     problems.append(
                         f"{row.label}: {col} {ref.path} is under no directory CI runs "
@@ -223,7 +244,7 @@ def ci_problems(rows: list[Row], ci_text: str) -> list[str]:
 
 
 def baseline_problems(rows: list[Row], baselines: list[str]) -> list[str]:
-    haystack = "\n".join("|".join(r.cells.values()) for r in rows)
+    haystack = "\n".join(r.cells["enforcer"] for r in rows)  # the rule that reads it, not a mention
     return [
         f"{b} is named by no row; add the row for the rule that reads it"
         for b in baselines
@@ -350,7 +371,9 @@ def test_hc_enf_001_planted_breaks_are_caught():
     # A where-stated cell with no `path::phrase` reference: plain text, or a path with no phrase.
     for stated in ("CLAUDE.md Hard invariants", "`CLAUDE.md`", "see the docs"):
         rows, _ = parse_table(_table(stated=stated))
-        assert any("where stated" in p and "path::phrase" in p for p in shape_problems(rows)), stated
+        assert any("where stated" in p and "path::phrase" in p for p in shape_problems(rows)), (
+            stated
+        )
     rows, _ = parse_table(_table(stated="`CLAUDE.md::Hard invariants`, `AGENT.md`"))
     assert shape_problems(rows) == []
 
@@ -453,9 +476,7 @@ def test_hc_enf_004_planted_enforcers_that_ci_does_not_run_fail():
     assert any("agent_lint.py is not named" in p for p in ci_problems(_real_rows(), broken_ci))
 
 
-CI_STUB = (
-    "run: bash scripts/run-backend-tests.sh\nrun: npx vitest run\nrun: python scripts/agent_lint.py\n"
-)
+CI_STUB = "run: bash scripts/run-backend-tests.sh\nrun: npx vitest run\nrun: python scripts/agent_lint.py\n"
 
 
 def test_hc_enf_004_an_enforced_row_must_name_something_runnable_first():
