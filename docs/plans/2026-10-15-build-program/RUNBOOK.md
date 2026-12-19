@@ -377,7 +377,9 @@ Proof fields (literal labels): COMMAND | OBSERVED | REQUIRED
 Per finding, after the severity line: COMMAND: the exact command; OBSERVED:
 the output it printed when you ran it; REQUIRED: the output the spec requires.
 A finding with no command to run still gets a line, with COMMAND: none.
-Then the Verify agent re-runs each COMMAND and labels the finding in the PR
+Then the Verify agent re-runs each COMMAND in a scratch detached worktree at
+the tested sha (never in the item worktree; pytest through scripts/pyslot.sh)
+and labels the finding in the PR
 comment: PROVEN (it printed OBSERVED and not REQUIRED) or UNPROVEN (anything
 else, including no command). Nothing is dropped. Any BLOCKER, PROVEN or
 UNPROVEN, keeps the PR in draft: comment it, retitle it "[blocked:claude]
