@@ -844,17 +844,23 @@ class InterpretModule:
             db=master_db,
         )
 
-        # Get historical values for trend analysis
-        historical = await profile_db.execute(
-            select(Observation).where(
-                Observation.profile_id == observation.profile_id,
-                Observation.analyte_canonical == observation.analyte_canonical,
-                Observation.value.isnot(None),
-                Observation.id != observation.id,
-                Observation.user_verified == True,  # noqa: E712
-            ).order_by(Observation.collected_at.desc()).limit(5)
-        )
-        hist_obs = historical.scalars().all()
+        # Get historical values for trend analysis. "Previous" means collected
+        # strictly BEFORE this result (INTERPRET-PREV-EARLIER): the date condition
+        # runs in SQL so LIMIT 5 cannot drop the earlier value. An undated result
+        # has no earlier result, and comparing against None raises in SQLAlchemy.
+        hist_obs = []
+        if observation.collected_at is not None:
+            historical = await profile_db.execute(
+                select(Observation).where(
+                    Observation.profile_id == observation.profile_id,
+                    Observation.analyte_canonical == observation.analyte_canonical,
+                    Observation.value.isnot(None),
+                    Observation.id != observation.id,
+                    Observation.user_verified == True,  # noqa: E712
+                    Observation.collected_at < observation.collected_at,
+                ).order_by(Observation.collected_at.desc()).limit(5)
+            )
+            hist_obs = historical.scalars().all()
 
         current_canonical_unit = canonical_unit_for(observation.analyte_canonical)
         current_conv = None
