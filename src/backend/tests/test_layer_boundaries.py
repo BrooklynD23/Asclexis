@@ -851,3 +851,135 @@ def test_hc_pkg_007_baseline_hides_known_edge_but_not_a_new_importer_or_a_stale_
     assert "Stale" in messages[0] and "api.docs -> modules.agent.graph" in messages[0]
     assert "only shrinks" in messages[0]
     assert "scripts/baselines/packages.json" in messages[0]
+
+
+# --------------------------------------------------------------------------
+# Import cycles (HC-CYC, BACKEND-IMPORT-CYCLES)
+# --------------------------------------------------------------------------
+
+_CYC_BASE = {
+    "modules/__init__.py": "",
+    "modules/a.py": "from modules import b\n",
+    "modules/b.py": "x = 1\n",
+    "modules/c.py": "from modules import a\n",
+}
+
+
+def _cyc_tree(tmp_path: Path, **overrides: str) -> Path:
+    """A small acyclic tree; ``overrides`` maps module name (a, b, c, d) to its new source."""
+    files = dict(_CYC_BASE)
+    for name, body in overrides.items():
+        files[f"modules/{name}.py"] = body
+    return _write_tree(tmp_path, files)
+
+
+def test_hc_cyc_001_real_tree_has_no_module_level_cycle():
+    messages = check_module_cycles(BACKEND_DIR)
+    assert not messages, "\n\n".join(messages)
+
+
+def test_hc_cyc_002_planted_module_level_cycle_is_reported_with_the_fix(tmp_path):
+    root = _cyc_tree(tmp_path)
+    assert check_module_cycles(root) == []  # control: the unplanted tree is clean
+    # b -> a closes a -> b -> a at module level
+    root = _cyc_tree(tmp_path, b="from modules import a\n")
+    messages = check_module_cycles(root)
+    assert len(messages) == 1, messages
+    msg = messages[0]
+    assert "modules.a" in msg and "modules.b" in msg
+    assert "modules.c" not in msg  # c only imports into the cycle; it is not part of it
+    assert "Fix: move the shared name down a layer" in msg
+    assert "pass it in as an argument" in msg
+    assert "a lazy (in-function) import is not a fix" in msg
+    assert "there is no baseline for this rule" in msg
+    # a ring of three is one cycle, not three pairs; members come out sorted
+    root = _cyc_tree(tmp_path, b="from modules import c\n")
+    assert find_cycles(import_graph(root, lazy=False)) == [["modules.a", "modules.b", "modules.c"]]
+    assert len(check_module_cycles(root)) == 1
+
+
+def test_hc_cyc_003_lazy_members_equal_the_baseline(tmp_path):
+    members = ["modules.a", "modules.b"]
+    real = check_lazy_cycles(BACKEND_DIR, load_cycle_baseline(CYCLES_PATH))
+    assert not real, "\n\n".join(real)
+    # a -> b at module level, b -> a inside a function: a lazy cycle, no module-level one
+    root = _cyc_tree(tmp_path, b="def f():\n    from modules import a\n")
+    assert check_module_cycles(root) == []
+    assert check_lazy_cycles(root, members) == []
+    # a member that is not in the baseline fails and names the fix
+    messages = check_lazy_cycles(root, [])
+    assert len(messages) == 2
+    for module, msg in zip(members, messages):
+        assert f"{module} sits in a lazy import cycle" in msg
+        assert "Fix: break the cycle" in msg
+        assert "do not add a baseline entry" in msg
+    # a baselined module that is in no cycle is stale and names the fix
+    messages = check_lazy_cycles(root, [*members, "modules.c"])
+    assert len(messages) == 1, messages
+    assert "Stale cycle baseline entry: modules.c" in messages[0]
+    assert "Fix: delete this entry from scripts/baselines/import_cycles.json" in messages[0]
+    # an entry for a module that does not exist at all is stale too
+    messages = check_lazy_cycles(root, [*members, "modules.ghost"])
+    assert len(messages) == 1 and "modules.ghost" in messages[0]
+    # a second cycle elsewhere is a new member even when the first one is baselined
+    root = _cyc_tree(tmp_path, b="def f():\n    from modules import a\n", c="x = 1\n")
+    files = {
+        "modules/d.py": "from modules import e\n",
+        "modules/e.py": "def f():\n    import modules.d\n",
+    }
+    root = _write_tree(root, files)
+    messages = check_lazy_cycles(root, members)
+    assert len(messages) == 2
+    assert "modules.d sits in a lazy import cycle" in messages[0]
+    assert "modules.e sits in a lazy import cycle" in messages[1]
+
+
+def test_hc_cyc_004_type_checking_closes_no_cycle_and_in_function_closes_only_a_lazy_one(tmp_path):
+    def graphs(**overrides: str) -> tuple[list[list[str]], list[list[str]]]:
+        root = _cyc_tree(tmp_path, **overrides)
+        return (
+            find_cycles(import_graph(root, lazy=False)),
+            find_cycles(import_graph(root, lazy=True)),
+        )
+
+    cycle = [["modules.a", "modules.b"]]
+    # control: the same b -> a edge at module level closes a cycle in both graphs
+    assert graphs(b="from modules import a\n") == (cycle, cycle)
+    # TYPE_CHECKING imports never run: no cycle in either graph
+    for guard in ("TYPE_CHECKING", "typing.TYPE_CHECKING"):
+        body = f"import typing\nfrom typing import TYPE_CHECKING\nif {guard}:\n    from modules import a\n"
+        assert graphs(b=body) == ([], []), guard
+    # an import in a function nested in a TYPE_CHECKING block still never runs
+    nested = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    def f():\n        from modules import a\n"
+    assert graphs(b=nested) == ([], [])
+    # the else branch of a TYPE_CHECKING guard does run
+    orelse = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    pass\nelse:\n    from modules import a\n"
+    assert graphs(b=orelse) == (cycle, cycle)
+    # in-function imports (def and async def) close a cycle in the lazy graph only
+    assert graphs(b="def f():\n    from modules import a\n") == ([], cycle)
+    assert graphs(b="async def f():\n    import modules.a\n") == ([], cycle)
+    # a class body, a try block and a plain module-level if all run on import
+    for wrapper in (
+        "class K:\n    from modules import a\n",
+        "try:\n    from modules import a\nexcept ImportError:\n    pass\n",
+        "if True:\n    from modules import a\n",
+    ):
+        assert graphs(b=wrapper) == (cycle, cycle), wrapper
+    # a self-import is not a cycle
+    assert graphs(b="from modules import b\n") == ([], [])
+    # an import of a name inside a module (not a submodule) is an edge to that module
+    assert graphs(b="from modules.a import thing\n") == (cycle, cycle)
+
+
+def test_hc_cyc_005_cycle_baseline_is_sorted_distinct_and_canonical():
+    raw = json.loads(CYCLES_PATH.read_text(encoding="utf-8"))
+    assert set(raw) == {"description", "entries"}
+    for entry in raw["entries"]:
+        assert set(entry) == {"module"}, entry
+    modules = load_cycle_baseline(CYCLES_PATH)
+    assert modules == sorted(modules), "import_cycles.json entries must be sorted"
+    assert len(set(modules)) == len(modules), "import_cycles.json has duplicate entries"
+    assert CYCLES_PATH.read_text(encoding="utf-8") == _dump_cycles(modules), (
+        "import_cycles.json is not in canonical form (indent=2, trailing newline)"
+    )
+    assert "only shrinks" in raw["description"]
