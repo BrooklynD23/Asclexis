@@ -1,5 +1,6 @@
-"""HC-LAY-001..013 and HC-PKG-001..007 -- backend import layering (AGU-LAYERS)
-and deep-package roots (BACKEND-PACKAGE-BOUNDARIES).
+"""HC-LAY-001..013, HC-PKG-001..007 and HC-CYC-001..005 -- backend import layering
+(AGU-LAYERS), deep-package roots (BACKEND-PACKAGE-BOUNDARIES) and import cycles
+(BACKEND-IMPORT-CYCLES).
 
 Layers, top to bottom (a module may import only from its own tier or below)::
 
@@ -81,18 +82,45 @@ a loader) is invisible to an AST scan; attribute access through an allowed root
 import is not checked; the rule says nothing about whether a package root is a
 good interface; and tests (tests/) are not scanned, so they may still reach
 internals.
+
+Import cycles (HC-CYC, a third rule on the same import walk, ``iter_imports``):
+two graphs over the product modules, an edge per resolved import to another
+product module (the module the statement loads, as above; self-edges ignored).
+The module-level graph holds imports that run when the module is imported: not
+inside a def or lambda, not under ``if TYPE_CHECKING:`` or ``if
+typing.TYPE_CHECKING:`` (class bodies, try/except, plain ``if`` and the ``else``
+of a TYPE_CHECKING test do run). The lazy graph adds in-function imports.
+TYPE_CHECKING imports never run, so they are in neither graph. A cycle is a
+strongly connected component of two or more modules.
+
+- Module-level cycle: fails. There is no baseline (0 today). Fix: move the shared
+  name down a layer, or pass it in as an argument; a lazy import is not a fix.
+- Lazy cycles: the modules that sit in any lazy cycle must equal
+  scripts/baselines/import_cycles.json. A module that joins a cycle fails; a
+  baselined module no longer in any cycle fails as stale. The baseline only
+  shrinks.
+
+Known limits, on top of the dynamic-import gap above: a new lazy edge between two
+modules already in the same baselined cycle is not caught (the baseline is by
+module, not by edge); importing ``a.b.c`` also runs ``a/__init__`` and
+``a/b/__init__``, which is not modelled (adding those edges merges the lazy graph
+into one 108-module component, which is not the rule); ``if not TYPE_CHECKING:``
+and ``if TYPE_CHECKING and x:`` are not recognised as guards; and scripts/ and
+migrations/ are unscanned, so a cycle through them is not seen.
 """
 
 from __future__ import annotations
 
 import ast
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ALLOWLIST_PATH = Path(__file__).resolve().parents[3] / "scripts" / "baselines" / "layers.json"
 PACKAGES_PATH = Path(__file__).resolve().parents[3] / "scripts" / "baselines" / "packages.json"
+CYCLES_PATH = Path(__file__).resolve().parents[3] / "scripts" / "baselines" / "import_cycles.json"
 
 # Lower rank = higher layer. A module may import equal or greater rank only.
 LAYER_RANK = {
@@ -212,31 +240,92 @@ def _classify(importer: str, imported: str, name: str | None) -> list[Edge]:
     return out
 
 
+CTX_MODULE = "module"  # runs when the module is imported
+CTX_FUNCTION = "function"  # inside a def or lambda: runs when it is called
+CTX_TYPE_CHECKING = "type_checking"  # under ``if TYPE_CHECKING:``: never runs
+
+
+class ImportRef(NamedTuple):
+    """One resolved import, one per imported name.
+
+    ``imported`` is the module the statement loads: the submodule when
+    ``from base import x`` names one, else ``base``. ``name`` is the imported
+    name when ``imported`` is not itself that name (None for a plain ``import``,
+    a star import or a submodule). ``base`` and ``member`` are the raw
+    ``from base import member`` parts (None for a plain ``import``).
+    """
+
+    importer: str
+    imported: str
+    name: str | None
+    context: str
+    base: str | None
+    member: str | None
+
+
+def _is_type_checking_test(test: ast.expr) -> bool:
+    if isinstance(test, ast.Name):
+        return test.id == "TYPE_CHECKING"
+    return isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+
+
+def _walk_with_context(tree: ast.AST) -> Iterator[tuple[ast.AST, str]]:
+    """Every node with the context it runs in (a TYPE_CHECKING body stays TYPE_CHECKING)."""
+    stack: list[tuple[ast.AST, str]] = [(tree, CTX_MODULE)]
+    while stack:
+        node, ctx = stack.pop()
+        yield node, ctx
+        if isinstance(node, ast.If) and _is_type_checking_test(node.test):
+            stack.extend((child, CTX_TYPE_CHECKING) for child in node.body)
+            stack.extend((child, ctx) for child in node.orelse)
+            continue
+        child_ctx = ctx
+        if ctx == CTX_MODULE and isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+        ):
+            child_ctx = CTX_FUNCTION
+        stack.extend((child, child_ctx) for child in ast.iter_child_nodes(node))
+
+
+def iter_imports(module: str, path: Path, files: dict[str, Path]) -> Iterator[ImportRef]:
+    """Every import in one product module, resolved the way both scanners need.
+
+    The one import walk: the layer, package and cycle rules all read it, so they
+    cannot drift apart on how an import is resolved. Relative imports are
+    resolved; an unresolvable one is skipped. Each rule applies its own filter.
+    """
+    tree = ast.parse(path.read_bytes(), filename=str(path))
+    for node, ctx in _walk_with_context(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield ImportRef(module, alias.name, None, ctx, None, None)
+        elif isinstance(node, ast.ImportFrom):
+            base = _resolve_from(node, module, path)
+            if base is None:
+                continue
+            for alias in node.names:
+                submodule = f"{base}.{alias.name}"
+                if alias.name == "*":
+                    yield ImportRef(module, base, None, ctx, base, alias.name)
+                elif submodule in files:
+                    yield ImportRef(module, submodule, None, ctx, base, alias.name)
+                else:
+                    yield ImportRef(module, base, alias.name, ctx, base, alias.name)
+
+
 def scan_tree(root: Path) -> list[Edge]:
     """Every distinct violating edge in the tree under ``root``, sorted."""
     files = _module_files(root)
     edges: set[Edge] = set()
     for module, path in files.items():
-        tree = ast.parse(path.read_bytes(), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    edges.update(_classify(module, alias.name, None))
-            elif isinstance(node, ast.ImportFrom):
-                base = _resolve_from(node, module, path)
-                if base is None or (_layer_of(base) is None and base.split(".")[0] != "tests"):
-                    continue
-                for alias in node.names:
-                    if alias.name == "*":
-                        edges.update(_classify(module, base, None))
-                        continue
-                    submodule = f"{base}.{alias.name}"
-                    if submodule in files:
-                        edges.update(_classify(module, submodule, None))
-                    else:
-                        edges.update(_classify(module, base, alias.name))
-                    if _is_private(alias.name) and base != module:
-                        edges.add(Edge(module, base, alias.name, KIND_PRIVATE))
+        for ref in iter_imports(module, path, files):
+            if ref.base is not None and (
+                _layer_of(ref.base) is None and ref.base.split(".")[0] != "tests"
+            ):
+                continue
+            edges.update(_classify(module, ref.imported, ref.name))
+            if ref.member is not None and _is_private(ref.member) and ref.base != module:
+                edges.add(Edge(module, ref.base, ref.member, KIND_PRIVATE))
     return sorted(edges, key=_sort_key)
 
 
@@ -350,18 +439,8 @@ def scan_package_tree(root: Path) -> list[Edge]:
             edges.add(Edge(importer, imported, None, KIND_PACKAGE))
 
     for module, path in files.items():
-        tree = ast.parse(path.read_bytes(), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    consider(module, alias.name)
-            elif isinstance(node, ast.ImportFrom):
-                base = _resolve_from(node, module, path)
-                if base is None:
-                    continue
-                for alias in node.names:
-                    submodule = f"{base}.{alias.name}"
-                    consider(module, submodule if submodule in files else base)
+        for ref in iter_imports(module, path, files):
+            consider(module, ref.imported)
     return sorted(edges, key=_sort_key)
 
 
@@ -395,6 +474,113 @@ def check_package_tree(root: Path, allowed: list[Edge]) -> list[str]:
     """All failure messages for a tree against the package baseline (empty = pass)."""
     new, stale = compare(scan_package_tree(root), allowed)
     return [format_package_violation(e) for e in new] + [format_package_stale(e) for e in stale]
+
+
+def import_graph(root: Path, *, lazy: bool) -> dict[str, set[str]]:
+    """Product module -> product modules it imports.
+
+    ``lazy=False``: imports that run on import. ``lazy=True``: those plus
+    in-function imports. TYPE_CHECKING imports are in neither.
+    """
+    files = _module_files(root)
+    wanted = {CTX_MODULE, CTX_FUNCTION} if lazy else {CTX_MODULE}
+    graph: dict[str, set[str]] = {module: set() for module in files}
+    for module, path in files.items():
+        for ref in iter_imports(module, path, files):
+            if ref.context in wanted and ref.imported in files and ref.imported != module:
+                graph[module].add(ref.imported)
+    return graph
+
+
+def find_cycles(graph: dict[str, set[str]]) -> list[list[str]]:
+    """Strongly connected components of two or more nodes (iterative Tarjan), sorted."""
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    on_stack: set[str] = set()
+    stack: list[str] = []
+    cycles: list[list[str]] = []
+    for start in sorted(graph):
+        if start in index:
+            continue
+        index[start] = low[start] = len(index)
+        stack.append(start)
+        on_stack.add(start)
+        work = [(start, iter(sorted(graph[start])))]
+        while work:
+            node, neighbours = work[-1]
+            for nxt in neighbours:
+                if nxt not in index:
+                    index[nxt] = low[nxt] = len(index)
+                    stack.append(nxt)
+                    on_stack.add(nxt)
+                    work.append((nxt, iter(sorted(graph[nxt]))))
+                    break
+                if nxt in on_stack:
+                    low[node] = min(low[node], index[nxt])
+            else:
+                work.pop()
+                if work:
+                    parent = work[-1][0]
+                    low[parent] = min(low[parent], low[node])
+                if low[node] == index[node]:
+                    component = []
+                    while True:
+                        member = stack.pop()
+                        on_stack.discard(member)
+                        component.append(member)
+                        if member == node:
+                            break
+                    if len(component) >= 2:
+                        cycles.append(sorted(component))
+    return sorted(cycles)
+
+
+def load_cycle_baseline(path: Path) -> list[str]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return [e["module"] for e in data["entries"]]
+
+
+def format_module_cycle(members: list[str]) -> str:
+    return (
+        f"Module-level import cycle: {', '.join(members)}. Why banned: these modules "
+        "import each other while they load, so whether the app starts depends on which "
+        "one is imported first. Fix: move the shared name down a layer (into a lower "
+        "module both can import), or pass it in as an argument; a lazy (in-function) "
+        "import is not a fix; there is no baseline for this rule."
+    )
+
+
+def format_new_cycle_member(module: str) -> str:
+    return (
+        f"Import cycle: {module} sits in a lazy import cycle (a loop that closes only "
+        "through in-function imports) and is not in the baseline. Why banned: the lazy "
+        "import hides a loop between these modules, and a later move to module level "
+        "breaks startup. Fix: break the cycle by moving the shared name down a layer or "
+        "passing it in as an argument; do not add a baseline entry."
+    )
+
+
+def format_stale_cycle_member(module: str) -> str:
+    return (
+        f"Stale cycle baseline entry: {module} is in no lazy import cycle any more. "
+        "Why: the baseline only shrinks. Fix: delete this entry from "
+        "scripts/baselines/import_cycles.json. Do not leave it as a placeholder for a "
+        "future cycle."
+    )
+
+
+def check_module_cycles(root: Path) -> list[str]:
+    """One failure message per module-level import cycle (empty = pass)."""
+    return [format_module_cycle(c) for c in find_cycles(import_graph(root, lazy=False))]
+
+
+def check_lazy_cycles(root: Path, baseline: list[str]) -> list[str]:
+    """Failure messages for lazy-cycle members that differ from the baseline."""
+    members = {m for cycle in find_cycles(import_graph(root, lazy=True)) for m in cycle}
+    allowed = set(baseline)
+    return [format_new_cycle_member(m) for m in sorted(members - allowed)] + [
+        format_stale_cycle_member(m) for m in sorted(allowed - members)
+    ]
 
 
 # --------------------------------------------------------------------------
@@ -443,6 +629,18 @@ def _dump_packages(edges: list[Edge]) -> str:
         "entries": [
             {"importer": e.importer, "imported": e.imported} for e in sorted(edges, key=_sort_key)
         ],
+    }
+    return json.dumps(payload, indent=2) + "\n"
+
+
+def _dump_cycles(modules: list[str]) -> str:
+    payload = {
+        "description": (
+            "Modules that sit in an import cycle closed only through in-function imports "
+            "(see tests/test_layer_boundaries.py). The baseline only shrinks: never add an "
+            "entry, break the cycle instead."
+        ),
+        "entries": [{"module": m} for m in sorted(modules)],
     }
     return json.dumps(payload, indent=2) + "\n"
 
@@ -799,3 +997,135 @@ def test_hc_pkg_007_baseline_hides_known_edge_but_not_a_new_importer_or_a_stale_
     assert "Stale" in messages[0] and "api.docs -> modules.agent.graph" in messages[0]
     assert "only shrinks" in messages[0]
     assert "scripts/baselines/packages.json" in messages[0]
+
+
+# --------------------------------------------------------------------------
+# Import cycles (HC-CYC, BACKEND-IMPORT-CYCLES)
+# --------------------------------------------------------------------------
+
+_CYC_BASE = {
+    "modules/__init__.py": "",
+    "modules/a.py": "from modules import b\n",
+    "modules/b.py": "x = 1\n",
+    "modules/c.py": "from modules import a\n",
+}
+
+
+def _cyc_tree(tmp_path: Path, **overrides: str) -> Path:
+    """A small acyclic tree; ``overrides`` maps module name (a, b, c, d) to its new source."""
+    files = dict(_CYC_BASE)
+    for name, body in overrides.items():
+        files[f"modules/{name}.py"] = body
+    return _write_tree(tmp_path, files)
+
+
+def test_hc_cyc_001_real_tree_has_no_module_level_cycle():
+    messages = check_module_cycles(BACKEND_DIR)
+    assert not messages, "\n\n".join(messages)
+
+
+def test_hc_cyc_002_planted_module_level_cycle_is_reported_with_the_fix(tmp_path):
+    root = _cyc_tree(tmp_path)
+    assert check_module_cycles(root) == []  # control: the unplanted tree is clean
+    # b -> a closes a -> b -> a at module level
+    root = _cyc_tree(tmp_path, b="from modules import a\n")
+    messages = check_module_cycles(root)
+    assert len(messages) == 1, messages
+    msg = messages[0]
+    assert "modules.a" in msg and "modules.b" in msg
+    assert "modules.c" not in msg  # c only imports into the cycle; it is not part of it
+    assert "Fix: move the shared name down a layer" in msg
+    assert "pass it in as an argument" in msg
+    assert "a lazy (in-function) import is not a fix" in msg
+    assert "there is no baseline for this rule" in msg
+    # a ring of three is one cycle, not three pairs; members come out sorted
+    root = _cyc_tree(tmp_path, b="from modules import c\n")
+    assert find_cycles(import_graph(root, lazy=False)) == [["modules.a", "modules.b", "modules.c"]]
+    assert len(check_module_cycles(root)) == 1
+
+
+def test_hc_cyc_003_lazy_members_equal_the_baseline(tmp_path):
+    members = ["modules.a", "modules.b"]
+    real = check_lazy_cycles(BACKEND_DIR, load_cycle_baseline(CYCLES_PATH))
+    assert not real, "\n\n".join(real)
+    # a -> b at module level, b -> a inside a function: a lazy cycle, no module-level one
+    root = _cyc_tree(tmp_path, b="def f():\n    from modules import a\n")
+    assert check_module_cycles(root) == []
+    assert check_lazy_cycles(root, members) == []
+    # a member that is not in the baseline fails and names the fix
+    messages = check_lazy_cycles(root, [])
+    assert len(messages) == 2
+    for module, msg in zip(members, messages):
+        assert f"{module} sits in a lazy import cycle" in msg
+        assert "Fix: break the cycle" in msg
+        assert "do not add a baseline entry" in msg
+    # a baselined module that is in no cycle is stale and names the fix
+    messages = check_lazy_cycles(root, [*members, "modules.c"])
+    assert len(messages) == 1, messages
+    assert "Stale cycle baseline entry: modules.c" in messages[0]
+    assert "Fix: delete this entry from scripts/baselines/import_cycles.json" in messages[0]
+    # an entry for a module that does not exist at all is stale too
+    messages = check_lazy_cycles(root, [*members, "modules.ghost"])
+    assert len(messages) == 1 and "modules.ghost" in messages[0]
+    # a second cycle elsewhere is a new member even when the first one is baselined
+    root = _cyc_tree(tmp_path, b="def f():\n    from modules import a\n", c="x = 1\n")
+    files = {
+        "modules/d.py": "from modules import e\n",
+        "modules/e.py": "def f():\n    import modules.d\n",
+    }
+    root = _write_tree(root, files)
+    messages = check_lazy_cycles(root, members)
+    assert len(messages) == 2
+    assert "modules.d sits in a lazy import cycle" in messages[0]
+    assert "modules.e sits in a lazy import cycle" in messages[1]
+
+
+def test_hc_cyc_004_type_checking_closes_no_cycle_and_in_function_closes_only_a_lazy_one(tmp_path):
+    def graphs(**overrides: str) -> tuple[list[list[str]], list[list[str]]]:
+        root = _cyc_tree(tmp_path, **overrides)
+        return (
+            find_cycles(import_graph(root, lazy=False)),
+            find_cycles(import_graph(root, lazy=True)),
+        )
+
+    cycle = [["modules.a", "modules.b"]]
+    # control: the same b -> a edge at module level closes a cycle in both graphs
+    assert graphs(b="from modules import a\n") == (cycle, cycle)
+    # TYPE_CHECKING imports never run: no cycle in either graph
+    for guard in ("TYPE_CHECKING", "typing.TYPE_CHECKING"):
+        body = f"import typing\nfrom typing import TYPE_CHECKING\nif {guard}:\n    from modules import a\n"
+        assert graphs(b=body) == ([], []), guard
+    # an import in a function nested in a TYPE_CHECKING block still never runs
+    nested = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    def f():\n        from modules import a\n"
+    assert graphs(b=nested) == ([], [])
+    # the else branch of a TYPE_CHECKING guard does run
+    orelse = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    pass\nelse:\n    from modules import a\n"
+    assert graphs(b=orelse) == (cycle, cycle)
+    # in-function imports (def and async def) close a cycle in the lazy graph only
+    assert graphs(b="def f():\n    from modules import a\n") == ([], cycle)
+    assert graphs(b="async def f():\n    import modules.a\n") == ([], cycle)
+    # a class body, a try block and a plain module-level if all run on import
+    for wrapper in (
+        "class K:\n    from modules import a\n",
+        "try:\n    from modules import a\nexcept ImportError:\n    pass\n",
+        "if True:\n    from modules import a\n",
+    ):
+        assert graphs(b=wrapper) == (cycle, cycle), wrapper
+    # a self-import is not a cycle
+    assert graphs(b="from modules import b\n") == ([], [])
+    # an import of a name inside a module (not a submodule) is an edge to that module
+    assert graphs(b="from modules.a import thing\n") == (cycle, cycle)
+
+
+def test_hc_cyc_005_cycle_baseline_is_sorted_distinct_and_canonical():
+    raw = json.loads(CYCLES_PATH.read_text(encoding="utf-8"))
+    assert set(raw) == {"description", "entries"}
+    for entry in raw["entries"]:
+        assert set(entry) == {"module"}, entry
+    modules = load_cycle_baseline(CYCLES_PATH)
+    assert modules == sorted(modules), "import_cycles.json entries must be sorted"
+    assert len(set(modules)) == len(modules), "import_cycles.json has duplicate entries"
+    assert CYCLES_PATH.read_text(encoding="utf-8") == _dump_cycles(modules), (
+        "import_cycles.json is not in canonical form (indent=2, trailing newline)"
+    )
+    assert "only shrinks" in raw["description"]

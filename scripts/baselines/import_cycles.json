@@ -1,0 +1,104 @@
+{
+  "description": "Modules that sit in an import cycle closed only through in-function imports (see tests/test_layer_boundaries.py). The baseline only shrinks: never add an entry, break the cycle instead.",
+  "entries": [
+    {
+      "module": "core.config"
+    },
+    {
+      "module": "core.llm.factory"
+    },
+    {
+      "module": "core.llm.llama_cpp_provider"
+    },
+    {
+      "module": "core.llm.ollama_provider"
+    },
+    {
+      "module": "core.migrations"
+    },
+    {
+      "module": "core.model_runner"
+    },
+    {
+      "module": "core.profile_database"
+    },
+    {
+      "module": "core.time"
+    },
+    {
+      "module": "core.vault_conversion"
+    },
+    {
+      "module": "models"
+    },
+    {
+      "module": "models.audit"
+    },
+    {
+      "module": "models.backup_schedule"
+    },
+    {
+      "module": "models.care_plan_task"
+    },
+    {
+      "module": "models.chat_session"
+    },
+    {
+      "module": "models.chunk"
+    },
+    {
+      "module": "models.data_donation"
+    },
+    {
+      "module": "models.document"
+    },
+    {
+      "module": "models.document_category"
+    },
+    {
+      "module": "models.embedding"
+    },
+    {
+      "module": "models.export_artifact"
+    },
+    {
+      "module": "models.gamification"
+    },
+    {
+      "module": "models.interpretation"
+    },
+    {
+      "module": "models.knowledge_base"
+    },
+    {
+      "module": "models.medication"
+    },
+    {
+      "module": "models.memory_item"
+    },
+    {
+      "module": "models.model_settings"
+    },
+    {
+      "module": "models.observation"
+    },
+    {
+      "module": "models.pinboard"
+    },
+    {
+      "module": "models.response_feedback"
+    },
+    {
+      "module": "models.wearable"
+    },
+    {
+      "module": "modules.agent.knowledge_lookup"
+    },
+    {
+      "module": "modules.agent.tools.lookup_reference"
+    },
+    {
+      "module": "modules.extract"
+    }
+  ]
+}
