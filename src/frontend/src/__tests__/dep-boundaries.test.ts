@@ -4,8 +4,9 @@
  *
  * The checker parses every product .ts/.tsx under src (no type check), resolves
  * each import the way tsc does (tsconfig paths), and applies four rules:
- *   cycle   - no cycles among value imports (type-only and lazy import() edges
- *             vanish at load time, so they are left out of this rule only)
+ *   cycle   - no cycles among static value imports. Type-only edges are erased
+ *             at build time and lazy import() edges load later, so both are left
+ *             out of this rule only; they still feed every other rule
  *   layer   - services/stores/utils/theme/motion never import components, pages
  *             or hooks; components and hooks never import pages
  *   tests   - product code never imports __tests__ or e2e
@@ -82,7 +83,9 @@ function cycles(nodes: string[], adj: Map<string, string[]>): string[][] {
 }
 
 /** `sources` maps a path relative to src/ to its text. `frontendDir` is the directory holding src/ and e2e/. */
-function analyze(sources: Record<string, string>, frontendDir: string): Analysis {
+function analyze(sources: Record<string, string>, rootDir: string): Analysis {
+  // TS normalizes candidate paths to '/', so a Windows root must too or nothing resolves.
+  const frontendDir = rootDir.replace(/\\/g, '/');
   const srcAbs = posix.join(frontendDir, 'src');
   const abs = new Map(Object.entries(sources).map(([rel, text]) => [posix.join(srcAbs, rel), text]));
   const dirs = new Set<string>();
@@ -103,7 +106,8 @@ function analyze(sources: Record<string, string>, frontendDir: string): Analysis
     if (!isProduct(from)) continue;
     for (const imp of readImports(from, text)) {
       const fromAbs = posix.join(srcAbs, from);
-      if (imp.spec.startsWith('.') && posix.join(posix.dirname(fromAbs), imp.spec).startsWith(`${frontendDir}/e2e/`)) {
+      const joined = imp.spec.startsWith('.') ? posix.join(posix.dirname(fromAbs), imp.spec) : '';
+      if (joined === `${frontendDir}/e2e` || joined.startsWith(`${frontendDir}/e2e/`)) {
         violations.push(`[tests] ${from} imports e2e code (${imp.spec}): product code must not import tests; move shared code down a layer.`);
         continue;
       }
@@ -180,6 +184,11 @@ describe('frontend import boundaries', () => {
       'services/a.ts': "import type { B } from './b';\nexport type A = B;",
       'services/b.ts': "import { x } from './a';\nexport type B = typeof x;",
     }).violations).toEqual([]);
+    // Same for a cycle closed only by lazy import() edges.
+    expect(run({
+      'services/a.ts': "export const a = () => import('./b');",
+      'services/b.ts': "export const b = () => import('./a');",
+    }).violations).toEqual([]);
   });
 
   it('HC-FDC-003: a service importing a component and a component importing a page are reported', () => {
@@ -191,6 +200,14 @@ describe('frontend import boundaries', () => {
     }).violations;
     expect(v.some((m) => m.includes('services/api.ts') && m.includes('components/ui/Button.tsx'))).toBe(true);
     expect(v.some((m) => m.includes('components/Card.tsx') && m.includes('pages/Home.tsx'))).toBe(true);
+    // Type-only and lazy edges still feed the layer rule.
+    const t = run({
+      'services/types.ts': "import type { Props } from '../components/Card';\nexport type P = Props;",
+      'components/Card.tsx': "export type Props = {};\nexport const L = () => import('../pages/Home');",
+      'pages/Home.tsx': 'export const Home = 1;',
+    }).violations;
+    expect(t.some((m) => /layer/.test(m) && m.includes('services/types.ts') && m.includes('components/Card.tsx'))).toBe(true);
+    expect(t.some((m) => /layer/.test(m) && m.includes('components/Card.tsx') && m.includes('pages/Home.tsx'))).toBe(true);
   });
 
   it('HC-FDC-004: a product file importing from __tests__ is reported', () => {
@@ -202,6 +219,8 @@ describe('frontend import boundaries', () => {
     // e2e sits beside src/, outside it, so it is caught from the relative path.
     const e2e = run({ 'components/Bar.tsx': "import { t } from '../../e2e/helpers';\nexport const Bar = t;" }).violations;
     expect(e2e.some((m) => m.includes('components/Bar.tsx') && m.includes('e2e'))).toBe(true);
+    const bare = run({ 'components/Baz.tsx': "import '../../e2e';" }).violations;
+    expect(bare.some((m) => m.includes('components/Baz.tsx') && m.includes('e2e'))).toBe(true);
   });
 
   it('HC-FDC-005: a deep import into a listed component folder is reported; a service by path is not', () => {
@@ -227,5 +246,13 @@ describe('frontend import boundaries', () => {
     const target = (from: string) => edges.find((e) => e.from === from)?.to;
     expect(target('pages/A.tsx')).toBe('utils/x.ts');
     expect(target('pages/B.tsx')).toBe('utils/x.ts');
+  });
+
+  it('HC-FDC-006b: a Windows-style backslash root still resolves', () => {
+    const { edges } = analyze({
+      'pages/A.tsx': "import { x } from '@/utils/x';\nexport const A = x;",
+      'utils/x.ts': 'export const x = 1;',
+    }, 'C:\\Users\\o\\frontend');
+    expect(edges.map((e) => `${e.from}>${e.to}`)).toEqual(['pages/A.tsx>utils/x.ts']);
   });
 });
