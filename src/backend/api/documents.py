@@ -24,11 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.observations import (
-    _NORMAL_FLAGS,
-    observation_range_status,
-    status_is_abnormal,
-)
+from api.observations import _NORMAL_FLAGS, observation_range_status, status_is_abnormal
 from core.audit import audit_and_commit, audit_intent, log_document_event
 from core.auth import ProfileDbSession, RequireAuth, Session
 from core.config import compute_ocr_effective, settings, user_ocr_preference_enabled
