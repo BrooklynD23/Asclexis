@@ -35,7 +35,13 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 MODULE_PATH = BACKEND_DIR / "modules" / "reference_range.py"
 SCAN_ROOTS = ("api", "modules", "core", "models", "monitoring", "security")
 
-PUBLIC_NAMES = {"NORMAL_FLAGS", "observation_range_status", "ordered_range", "status_is_abnormal"}
+PUBLIC_NAMES = {
+    "NORMAL_FLAGS",
+    "observation_range_status",
+    "ordered_range",
+    "recalc_verified_flag",
+    "status_is_abnormal",
+}
 # Every function name the range logic has ever had outside the module (the swap had two copies).
 MOVED_FUNCTIONS = {"observation_range_status", "status_is_abnormal", "ordered_range", "_ordered_bounds"}
 MOVED_SETS = {"_NORMAL_FLAGS", "_HIGH_FLAGS", "_LOW_FLAGS"}
@@ -444,6 +450,49 @@ async def test_hc_rdm_011_verify_all_gives_the_plain_verify_grid_row_for_row(pro
     got = await _verify_all_grid(profile_db, master, GRID_FLAGS)
     want = {(f, b): letters for f in GRID_FLAGS for b, letters in EXPECTED_PLAIN[f].items()}
     assert got == want
+
+
+# HC-RDM-012 -------------------------------------------------------------------------------------
+
+VALUE_OPERANDS = {"value"}
+BOUND_OPERANDS = {"ref_low", "ref_high", "range_low", "range_high", "low", "high"}
+
+
+def _operand_name(node: ast.AST):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
+
+
+def _value_vs_bound_compares(tree: ast.AST) -> list[int]:
+    """Line numbers of a comparison with a value-like operand beside a bound-like operand."""
+    lines: list[int] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Compare):
+            continue
+        names = [_operand_name(n) for n in [node.left, *node.comparators]]
+        if any(n in VALUE_OPERANDS for n in names) and any(n in BOUND_OPERANDS for n in names):
+            lines.append(node.lineno)
+    return lines
+
+
+def test_hc_rdm_012_the_detector_flags_value_against_bound_and_allows_bound_against_bound():
+    flagged = "if observation.value < range_low:\n    pass\nelif obs.value > ref_high:\n    pass\n"
+    assert _value_vs_bound_compares(ast.parse(flagged)) == [1, 3]
+    allowed = "if verify_data.ref_low > verify_data.ref_high:\n    pass\n"
+    assert _value_vs_bound_compares(ast.parse(allowed)) == []
+
+
+@pytest.mark.parametrize("router_file", ["api/observations.py", "api/documents.py"])
+def test_hc_rdm_012_no_route_compares_a_value_against_a_bound(router_file):
+    path = BACKEND_DIR / router_file
+    found = _value_vs_bound_compares(ast.parse(path.read_text(encoding="utf-8")))
+    assert not found, (
+        f"{router_file} lines {found} compare a value against a bound: "
+        "the flag recalculation lives in modules/reference_range.py (recalc_verified_flag)"
+    )
 
 
 # HC-RDM-013 -------------------------------------------------------------------------------------
