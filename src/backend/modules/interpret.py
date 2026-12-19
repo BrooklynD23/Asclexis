@@ -42,6 +42,7 @@ from .recommend import (
     RecommendationEngine,
     RecommendationSet,
     get_recommendation_engine,
+    ordered_range,
 )
 
 logger = logging.getLogger(__name__)
@@ -1019,8 +1020,6 @@ class InterpretModule:
 
         # Reference range context
         # RANGE-ORDER-BACKEND: a stored pair upside down prints low-to-high, as the status reads it.
-        from api.observations import ordered_range  # lazy: api imports modules
-
         range_low, range_high = ordered_range(obs.ref_low, obs.ref_high)
         if range_low is not None and range_high is not None:
             parts.append(
@@ -1200,8 +1199,6 @@ class InterpretModule:
                     return "critical_high"
 
         # Check against reference range, read low-to-high (RANGE-ORDER-BACKEND)
-        from api.observations import ordered_range  # lazy: api imports modules
-
         ref_low, ref_high = ordered_range(ref_low, ref_high)
         if ref_low is not None and value < ref_low:
             pct_below = (ref_low - value) / ref_low * 100 if ref_low > 0 else 100
@@ -1366,8 +1363,6 @@ class InterpretModule:
             if cleaned != text:
                 logger.warning("Neutralized prompt-injection content in an observation field")
             return cleaned
-
-        from api.observations import ordered_range  # lazy: api imports modules
 
         prompt_low, prompt_high = ordered_range(obs.ref_low, obs.ref_high)  # RANGE-ORDER-BACKEND
         return LLM_INTERPRETATION_PROMPT.format(

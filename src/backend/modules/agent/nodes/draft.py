@@ -145,13 +145,14 @@ def _range_sentences(row: dict, unit: str) -> str:
     range gets its status sentence without a printed bound (a bound would be new wording).
     """
     # Lazy, as InterpretModule does it: api imports modules.
-    from api.observations import observation_range_status, ordered_range
+    from api.observations import observation_range_status
     from modules.interpret import (
         SENTENCE_ABOVE,
         SENTENCE_BELOW,
         SENTENCE_FLAG_RANGE_DISAGREE,
         SENTENCE_WITHIN,
     )
+    from modules.recommend import ordered_range
 
     low, high = row.get("ref_low"), row.get("ref_high")
     has_text = bool(row.get("has_range_text"))

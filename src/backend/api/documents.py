@@ -27,7 +27,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.observations import (
     _NORMAL_FLAGS,
     observation_range_status,
-    ordered_range,
     status_is_abnormal,
 )
 from core.audit import audit_and_commit, audit_intent, log_document_event
@@ -57,6 +56,7 @@ from modules.extract_visit_notes import extract_visit_note_entities, llm_assist_
 from modules.highlights import Highlight, derive_highlights
 from modules.import_structured import parse_fhir_bundle, parse_lab_csv
 from modules.normalize import NormalizeModule
+from modules.recommend import ordered_range
 
 # Doc types handled by the structured-import pipeline (HC-M23) instead of the
 # OCR/regex extraction + rule-based classification pipeline.

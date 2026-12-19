@@ -1903,7 +1903,7 @@ async def _build_knowledge_fallback(
                         flag_str = f"  **[{obs.flag.upper()}]**"
                     elif obs.is_abnormal:
                         # RANGE-ORDER-BACKEND: the label reads the pair low-to-high.
-                        from api.observations import ordered_range
+                        from modules.recommend import ordered_range
 
                         label_low, label_high = ordered_range(obs.ref_low, obs.ref_high)
                         if label_high is not None and obs.value > label_high:
