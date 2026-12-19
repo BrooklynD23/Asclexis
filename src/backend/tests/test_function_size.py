@@ -47,12 +47,70 @@ FIX = (
 )
 
 
+def _product_files(root: Path) -> list[Path]:
+    files: list[Path] = []
+    main = root / "main.py"
+    if main.is_file():
+        files.append(main)
+    for pkg in SCAN_ROOTS:
+        base = root / pkg
+        if base.is_dir():
+            files.extend(p for p in sorted(base.rglob("*.py")) if "__pycache__" not in p.parts)
+    return files
+
+
+def _collect(node: ast.AST, prefix: str, out: dict[str, int]) -> None:
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            qualname = f"{prefix}{child.name}"
+            size = child.end_lineno - child.lineno + 1
+            # Same qualname twice (if/else defs): keep the larger, never hide a long one.
+            out[qualname] = max(size, out.get(qualname, 0))
+            _collect(child, f"{qualname}.", out)
+        elif isinstance(child, ast.ClassDef):
+            _collect(child, f"{prefix}{child.name}.", out)
+        else:
+            _collect(child, prefix, out)
+
+
 def scan_functions(root: Path) -> dict[tuple[str, str], int]:
-    return {}
+    """Map (path relative to root, qualname) -> size in lines, for every product function."""
+    sizes: dict[tuple[str, str], int] = {}
+    for path in _product_files(root):
+        per_file: dict[str, int] = {}
+        _collect(ast.parse(path.read_text(encoding="utf-8")), "", per_file)
+        rel = path.relative_to(root).as_posix()
+        for qualname, size in per_file.items():
+            sizes[(rel, qualname)] = size
+    return sizes
 
 
 def check(sizes: dict[tuple[str, str], int], entries: list[dict]) -> list[str]:
-    return []
+    """Return one message per violation; empty means the tree matches the baseline."""
+    baseline = {(e["path"], e["qualname"]): e["count"] for e in entries}
+    problems: list[str] = []
+    for (path, qualname), size in sorted(sizes.items()):
+        name = f"{path}::{qualname}"
+        if size <= LIMIT:
+            continue
+        if (path, qualname) not in baseline:
+            problems.append(f"{name} is {size} lines, over the limit of {LIMIT}. Fix: {FIX}")
+        elif size > baseline[(path, qualname)]:
+            problems.append(
+                f"{name} is {size} lines, over its baseline count of {baseline[(path, qualname)]} "
+                f"(limit {LIMIT}). Fix: {FIX}"
+            )
+    for (path, qualname), count in sorted(baseline.items()):
+        name = f"{path}::{qualname}"
+        size = sizes.get((path, qualname))
+        if size is None:
+            problems.append(f"{name} is in the baseline (count {count}) but the function is gone: delete the entry.")
+        elif size <= LIMIT:
+            problems.append(
+                f"{name} is in the baseline (count {count}) but is now {size} lines, "
+                f"within the limit of {LIMIT}: delete the entry."
+            )
+    return problems
 
 
 def _load_entries() -> list[dict]:
