@@ -40,7 +40,7 @@ from models import Observation
 from models.audit import AuditLog
 from modules.agent.guardrails.templates import ABSTAIN_TEMPLATE, ESCALATE_TEMPLATE
 from modules.rag import RetrievedChunk, VerificationMetadata
-from tests.legacy_eval.harness import build_chunks
+from tests.legacy_eval.harness import AllowJudge, build_chunks
 from tests.support.routes import route_client
 
 PROFILE_ID = "profile-a"  # route_client's default session profile_id
@@ -208,7 +208,9 @@ def _set_strict(profile_db, value: bool) -> None:
 
 
 def _chat(profile_db, master):
-    with route_client(assistant_router, "/assistant", profile_id=PROFILE_ID, master_db=master) as client:
+    # B-3 R-2: the local advice judge is an explicit ALLOW fake, never a bypass.
+    with patch("modules.rag.get_model_runner", return_value=AllowJudge()), \
+         route_client(assistant_router, "/assistant", profile_id=PROFILE_ID, master_db=master) as client:
         async def _profile_db():
             return profile_db
         client.app.dependency_overrides[get_profile_db_session] = _profile_db
@@ -216,7 +218,9 @@ def _chat(profile_db, master):
 
 
 def _interp(profile_db, master, obs_id):
-    with route_client(interpretations_router, "/interpretations", profile_id=PROFILE_ID, master_db=master) as client:
+    # B-3 R-2: the local advice judge is an explicit ALLOW fake, never a bypass.
+    with patch("modules.rag.get_model_runner", return_value=AllowJudge()), \
+         route_client(interpretations_router, "/interpretations", profile_id=PROFILE_ID, master_db=master) as client:
         async def _profile_db():
             return profile_db
         client.app.dependency_overrides[get_profile_db_session] = _profile_db
