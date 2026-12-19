@@ -297,7 +297,9 @@ class InterpretModule:
             if existing_interp:
                 # VALUE-RANGE-COMPARE: a saved template card the range check disagrees
                 # with is rebuilt by the force path below (one copy of the card logic).
-                if await self._saved_card_is_stale(existing_interp, observation, master_db):
+                if await self._saved_card_is_stale(
+                    existing_interp, observation, master_db, profile_db
+                ):
                     force_regenerate = True
                 else:
                     return InterpretationResult(
@@ -659,6 +661,7 @@ class InterpretModule:
         card: LabInterpretation,
         observation: Observation,
         master_db: AsyncSession,
+        profile_db: AsyncSession,
     ) -> bool:
         """VALUE-RANGE-COMPARE: does a saved template card say the opposite of the range check?
 
@@ -672,9 +675,14 @@ class InterpretModule:
         is stale when it does not already hold SENTENCE_FLAG_RANGE_DISAGREE and does state one
         of today's status claims (the four literals, or a KB text with its marker). A card with
         no readable claim stays as it is, like every other status.
+
+        INTERPRET-STALE-CARDS: a template card that quotes an earlier result is also stale when
+        that result is no longer what the history read gives today (it was un-verified or edited).
         """
         if card.model_tier != self.MODEL_TIER_TEMPLATE or card.model_id != self.MODEL_ID_TEMPLATE:
             return False
+        if await self._quoted_earlier_result_changed(card, observation, profile_db):
+            return True
         # KB-UNIT-BADGE (D3): the unit fix changes a result only when the observation's unit is
         # missing or is not the KB's unit. A card counts as critical when its badge says so or it
         # carries the physician-review flag (template cards get that flag only from the critical
@@ -773,6 +781,34 @@ class InterpretModule:
             "within": ("outside", "above", "below"),
         }[status]
         return any(says(place) for place in wrong)
+
+    async def _quoted_earlier_result_changed(
+        self,
+        card: LabInterpretation,
+        observation: Observation,
+        profile_db: AsyncSession,
+    ) -> bool:
+        """INTERPRET-STALE-CARDS: does the card quote an earlier result the history read no longer gives?
+
+        The stored context is read, not the sentence (the card and its context are written from
+        one context object, so a rebuilt card always agrees with the read: no rewrite loop). A
+        card with no readable prev_value quotes nothing and is never stale by this check. One
+        that quotes is stale when today's pair differs or there is no earlier result any more.
+        Reads only: no write, no model.
+        """
+        try:
+            stored = json.loads(card.context_json) if card.context_json else None
+            if not isinstance(stored, dict) or stored.get("prev_value") is None:
+                return False
+            stored_value = float(stored["prev_value"])
+        except (TypeError, ValueError):
+            return False
+        context = InterpretationContext(observation=observation)
+        await self._read_history(observation, profile_db, context)
+        today = json.loads(self._build_context_json(context))  # the serialization the card used
+        return (today.get("prev_value"), today.get("prev_date")) != (
+            stored_value, stored.get("prev_date")
+        )
 
     async def _saved_panel_is_stale(
         self,
@@ -1766,7 +1802,9 @@ async def saved_card_needs_rebuild(
     )).scalar_one_or_none()
     if saved is None:
         return False
-    return await get_interpret_module()._saved_card_is_stale(saved, observation, master_db)
+    return await get_interpret_module()._saved_card_is_stale(
+        saved, observation, master_db, profile_db
+    )
 
 
 async def _panel_members(
