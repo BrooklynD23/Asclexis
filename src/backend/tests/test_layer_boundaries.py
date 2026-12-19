@@ -1,5 +1,6 @@
-"""HC-LAY-001..013 and HC-PKG-001..007 -- backend import layering (AGU-LAYERS)
-and deep-package roots (BACKEND-PACKAGE-BOUNDARIES).
+"""HC-LAY-001..013, HC-PKG-001..007 and HC-CYC-001..005 -- backend import layering
+(AGU-LAYERS), deep-package roots (BACKEND-PACKAGE-BOUNDARIES) and import cycles
+(BACKEND-IMPORT-CYCLES).
 
 Layers, top to bottom (a module may import only from its own tier or below)::
 
@@ -81,6 +82,31 @@ a loader) is invisible to an AST scan; attribute access through an allowed root
 import is not checked; the rule says nothing about whether a package root is a
 good interface; and tests (tests/) are not scanned, so they may still reach
 internals.
+
+Import cycles (HC-CYC, a third rule on the same import walk, ``iter_imports``):
+two graphs over the product modules, an edge per resolved import to another
+product module (the module the statement loads, as above; self-edges ignored).
+The module-level graph holds imports that run when the module is imported: not
+inside a def or lambda, not under ``if TYPE_CHECKING:`` or ``if
+typing.TYPE_CHECKING:`` (class bodies, try/except, plain ``if`` and the ``else``
+of a TYPE_CHECKING test do run). The lazy graph adds in-function imports.
+TYPE_CHECKING imports never run, so they are in neither graph. A cycle is a
+strongly connected component of two or more modules.
+
+- Module-level cycle: fails. There is no baseline (0 today). Fix: move the shared
+  name down a layer, or pass it in as an argument; a lazy import is not a fix.
+- Lazy cycles: the modules that sit in any lazy cycle must equal
+  scripts/baselines/import_cycles.json. A module that joins a cycle fails; a
+  baselined module no longer in any cycle fails as stale. The baseline only
+  shrinks.
+
+Known limits, on top of the dynamic-import gap above: a new lazy edge between two
+modules already in the same baselined cycle is not caught (the baseline is by
+module, not by edge); importing ``a.b.c`` also runs ``a/__init__`` and
+``a/b/__init__``, which is not modelled (adding those edges merges the lazy graph
+into one 108-module component, which is not the rule); ``if not TYPE_CHECKING:``
+and ``if TYPE_CHECKING and x:`` are not recognised as guards; and scripts/ and
+migrations/ are unscanned, so a cycle through them is not seen.
 """
 
 from __future__ import annotations
@@ -94,6 +120,7 @@ from typing import NamedTuple
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ALLOWLIST_PATH = Path(__file__).resolve().parents[3] / "scripts" / "baselines" / "layers.json"
 PACKAGES_PATH = Path(__file__).resolve().parents[3] / "scripts" / "baselines" / "packages.json"
+CYCLES_PATH = Path(__file__).resolve().parents[3] / "scripts" / "baselines" / "import_cycles.json"
 
 # Lower rank = higher layer. A module may import equal or greater rank only.
 LAYER_RANK = {
@@ -449,6 +476,113 @@ def check_package_tree(root: Path, allowed: list[Edge]) -> list[str]:
     return [format_package_violation(e) for e in new] + [format_package_stale(e) for e in stale]
 
 
+def import_graph(root: Path, *, lazy: bool) -> dict[str, set[str]]:
+    """Product module -> product modules it imports.
+
+    ``lazy=False``: imports that run on import. ``lazy=True``: those plus
+    in-function imports. TYPE_CHECKING imports are in neither.
+    """
+    files = _module_files(root)
+    wanted = {CTX_MODULE, CTX_FUNCTION} if lazy else {CTX_MODULE}
+    graph: dict[str, set[str]] = {module: set() for module in files}
+    for module, path in files.items():
+        for ref in iter_imports(module, path, files):
+            if ref.context in wanted and ref.imported in files and ref.imported != module:
+                graph[module].add(ref.imported)
+    return graph
+
+
+def find_cycles(graph: dict[str, set[str]]) -> list[list[str]]:
+    """Strongly connected components of two or more nodes (iterative Tarjan), sorted."""
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    on_stack: set[str] = set()
+    stack: list[str] = []
+    cycles: list[list[str]] = []
+    for start in sorted(graph):
+        if start in index:
+            continue
+        index[start] = low[start] = len(index)
+        stack.append(start)
+        on_stack.add(start)
+        work = [(start, iter(sorted(graph[start])))]
+        while work:
+            node, neighbours = work[-1]
+            for nxt in neighbours:
+                if nxt not in index:
+                    index[nxt] = low[nxt] = len(index)
+                    stack.append(nxt)
+                    on_stack.add(nxt)
+                    work.append((nxt, iter(sorted(graph[nxt]))))
+                    break
+                if nxt in on_stack:
+                    low[node] = min(low[node], index[nxt])
+            else:
+                work.pop()
+                if work:
+                    parent = work[-1][0]
+                    low[parent] = min(low[parent], low[node])
+                if low[node] == index[node]:
+                    component = []
+                    while True:
+                        member = stack.pop()
+                        on_stack.discard(member)
+                        component.append(member)
+                        if member == node:
+                            break
+                    if len(component) >= 2:
+                        cycles.append(sorted(component))
+    return sorted(cycles)
+
+
+def load_cycle_baseline(path: Path) -> list[str]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return [e["module"] for e in data["entries"]]
+
+
+def format_module_cycle(members: list[str]) -> str:
+    return (
+        f"Module-level import cycle: {', '.join(members)}. Why banned: these modules "
+        "import each other while they load, so whether the app starts depends on which "
+        "one is imported first. Fix: move the shared name down a layer (into a lower "
+        "module both can import), or pass it in as an argument; a lazy (in-function) "
+        "import is not a fix; there is no baseline for this rule."
+    )
+
+
+def format_new_cycle_member(module: str) -> str:
+    return (
+        f"Import cycle: {module} sits in a lazy import cycle (a loop that closes only "
+        "through in-function imports) and is not in the baseline. Why banned: the lazy "
+        "import hides a loop between these modules, and a later move to module level "
+        "breaks startup. Fix: break the cycle by moving the shared name down a layer or "
+        "passing it in as an argument; do not add a baseline entry."
+    )
+
+
+def format_stale_cycle_member(module: str) -> str:
+    return (
+        f"Stale cycle baseline entry: {module} is in no lazy import cycle any more. "
+        "Why: the baseline only shrinks. Fix: delete this entry from "
+        "scripts/baselines/import_cycles.json. Do not leave it as a placeholder for a "
+        "future cycle."
+    )
+
+
+def check_module_cycles(root: Path) -> list[str]:
+    """One failure message per module-level import cycle (empty = pass)."""
+    return [format_module_cycle(c) for c in find_cycles(import_graph(root, lazy=False))]
+
+
+def check_lazy_cycles(root: Path, baseline: list[str]) -> list[str]:
+    """Failure messages for lazy-cycle members that differ from the baseline."""
+    members = {m for cycle in find_cycles(import_graph(root, lazy=True)) for m in cycle}
+    allowed = set(baseline)
+    return [format_new_cycle_member(m) for m in sorted(members - allowed)] + [
+        format_stale_cycle_member(m) for m in sorted(allowed - members)
+    ]
+
+
 # --------------------------------------------------------------------------
 # Real tree
 # --------------------------------------------------------------------------
@@ -495,6 +629,18 @@ def _dump_packages(edges: list[Edge]) -> str:
         "entries": [
             {"importer": e.importer, "imported": e.imported} for e in sorted(edges, key=_sort_key)
         ],
+    }
+    return json.dumps(payload, indent=2) + "\n"
+
+
+def _dump_cycles(modules: list[str]) -> str:
+    payload = {
+        "description": (
+            "Modules that sit in an import cycle closed only through in-function imports "
+            "(see tests/test_layer_boundaries.py). The baseline only shrinks: never add an "
+            "entry, break the cycle instead."
+        ),
+        "entries": [{"module": m} for m in sorted(modules)],
     }
     return json.dumps(payload, indent=2) + "\n"
 
