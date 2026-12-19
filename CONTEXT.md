@@ -71,7 +71,7 @@ _Avoid_: bot, autonomous agent, assistant (the assistant is what the patient see
 ### Privacy and models
 
 **Redaction**:
-Removing identifying details from text before it goes into any export except the patient's own CSV and JSON exports, or to the cloud runner. Its levels run from minimal to strict, and **strict** is the most thorough: every redacted export uses it today, and it is required for the doctor summary and for every call to the cloud runner. Only the cloud runner has a break-glass exception.
+Removing identifying details from text before it goes into any export except the patient's own CSV and JSON exports, or to the cloud runner. Its levels run from minimal to strict, and **strict** is the most thorough. It is required for the doctor summary and for every call to the cloud runner. Only the cloud runner has a break-glass exception.
 _Avoid_: anonymization, scrubbing, masking
 
 **Break-glass**:
