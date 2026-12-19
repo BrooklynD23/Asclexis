@@ -113,6 +113,12 @@ def test_hc_xmr_003_a_blocker_proven_or_not_keeps_the_pr_in_draft_and_nothing_is
     assert "status --porcelain must print nothing" in verify
     assert verify.index("status --porcelain") < verify.index("\n4. Push")  # the clean check comes before the push step
     assert "scripts/pyslot.sh" in verify.split("\n3. ", 1)[1].split("\n4. ", 1)[0]
+    # Every re-run goes through the absolute pyslot prefix, with cwd in the verify scratch worktree's src/backend.
+    assert '"/root/wt/hc-e-1/scripts/pyslot.sh" env HF_HUB_OFFLINE=1 ~/venvs/asclexis-311/bin/python -m pytest -p no:cacheprovider' in verify
+    assert "with cwd /tmp/claude-1000/verify-e-1/src/backend" in verify
+    # A dirty item worktree stops the run; the agent must never clean it up itself (git clean/checkout/reset would destroy work).
+    assert "if it prints anything, stop and report it, and never run git clean, checkout or reset" in verify
+    assert "Commit the step-1 docs index regeneration before this check" in verify
     assert "Put the proof-field line and the §10.4 adversarial variant in the codex-companion focus argument" in verify
     # The label must not become an exit: nothing in the architectural item says an UNPROVEN finding may be ignored or removed.
     item3 = verify.split("\n3. ", 1)[1].split("\n4. ", 1)[0]
@@ -135,7 +141,9 @@ def test_hc_xmr_004_the_breaker_is_sonnet_high_in_a_scratch_worktree_with_no_ver
     assert "Rules: give no verdict (no PASS or REVISE, no BLOCKER or MAJOR severity)" in p
     assert 'worktree remove --force /tmp/claude-1000/breaker-e-1 2>/dev/null; git -C "/root/wt/hc-e-1" worktree prune' in p  # a crashed run's leftover is cleared before the add
     assert p.index("worktree prune") < p.index("worktree add --detach")
-    assert 'pyslot.sh" env HF_HUB_OFFLINE=1' in p and "src/backend" in p  # every pytest goes through pyslot, cwd src/backend
+    assert '"/root/wt/hc-e-1/scripts/pyslot.sh" env HF_HUB_OFFLINE=1 ~/venvs/asclexis-311/bin/python -m pytest -p no:cacheprovider <file>' in p  # every pytest goes through the absolute pyslot
+    assert "with cwd /tmp/claude-1000/breaker-e-1/src/backend" in p
+    assert "Write each COMMAND relative to src/backend, with no scratch path in it" in p  # Verify re-runs it in its own scratch worktree
     assert 'Return first the line "HEAD <the full sha you tested>"' in p  # Verify re-runs at this sha
     assert "never push" in p
     assert "never commit to the item branch" in p
@@ -180,6 +188,9 @@ def test_hc_xmr_005_runbook_variant_and_workflow_name_the_same_proof_fields() ->
     assert rb.group(1) == js.group(1) == "COMMAND | OBSERVED | REQUIRED"
     for label in ("PROVEN", "UNPROVEN"):
         assert label in variant and label in SRC
+    # The scratch worktree is the named exception to §9 item 7 (no pytest outside the item's worktree).
+    assert "/tmp/claude-1000/{breaker,verify}-<id>" in variant
+    assert "§9 item 7's rule against running pytest outside the item's" in variant
     # §10.2 points the adversarial reviewer at the variant; orchestration §5 says what architectural triggers.
     s102 = RUNBOOK.split("### 10.2 Codex CLI", 1)[1].split("### 10.3", 1)[0]
     assert "adversarial variant" in s102 and "§10.4" in s102

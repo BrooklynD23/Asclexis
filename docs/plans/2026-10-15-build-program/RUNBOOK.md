@@ -378,8 +378,10 @@ Per finding, after the severity line: COMMAND: the exact command; OBSERVED:
 the output it printed when you ran it; REQUIRED: the output the spec requires.
 A finding with no command to run still gets a line, with COMMAND: none.
 Then the Verify agent re-runs each COMMAND in a scratch detached worktree at
-the tested sha (never in the item worktree; pytest through scripts/pyslot.sh)
-and labels the finding in the PR
+the tested sha (never in the item worktree; pytest through scripts/pyslot.sh;
+that scratch worktree, /tmp/claude-1000/{breaker,verify}-<id>, is the allowed
+exception to §9 item 7's rule against running pytest outside the item's
+worktree) and labels the finding in the PR
 comment: PROVEN (it printed OBSERVED and not REQUIRED) or UNPROVEN (anything
 else, including no command). Nothing is dropped. Any BLOCKER, PROVEN or
 UNPROVEN, keeps the PR in draft: comment it, retitle it "[blocked:claude]
