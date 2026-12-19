@@ -4,7 +4,7 @@
     {
       "path": "api/assistant.py",
       "qualname": "_build_knowledge_fallback",
-      "count": 197
+      "count": 201
     },
     {
       "path": "api/assistant.py",
@@ -129,7 +129,7 @@
     {
       "path": "api/observations.py",
       "qualname": "verify_observation",
-      "count": 211
+      "count": 224
     },
     {
       "path": "api/pinboards.py",
@@ -234,7 +234,7 @@
     {
       "path": "modules/interpret.py",
       "qualname": "InterpretModule._generate_interpretation",
-      "count": 123
+      "count": 125
     },
     {
       "path": "modules/interpret.py",
