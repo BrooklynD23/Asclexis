@@ -87,6 +87,7 @@ from __future__ import annotations
 
 import ast
 import json
+from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -212,31 +213,92 @@ def _classify(importer: str, imported: str, name: str | None) -> list[Edge]:
     return out
 
 
+CTX_MODULE = "module"  # runs when the module is imported
+CTX_FUNCTION = "function"  # inside a def or lambda: runs when it is called
+CTX_TYPE_CHECKING = "type_checking"  # under ``if TYPE_CHECKING:``: never runs
+
+
+class ImportRef(NamedTuple):
+    """One resolved import, one per imported name.
+
+    ``imported`` is the module the statement loads: the submodule when
+    ``from base import x`` names one, else ``base``. ``name`` is the imported
+    name when ``imported`` is not itself that name (None for a plain ``import``,
+    a star import or a submodule). ``base`` and ``member`` are the raw
+    ``from base import member`` parts (None for a plain ``import``).
+    """
+
+    importer: str
+    imported: str
+    name: str | None
+    context: str
+    base: str | None
+    member: str | None
+
+
+def _is_type_checking_test(test: ast.expr) -> bool:
+    if isinstance(test, ast.Name):
+        return test.id == "TYPE_CHECKING"
+    return isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
+
+
+def _walk_with_context(tree: ast.AST) -> Iterator[tuple[ast.AST, str]]:
+    """Every node with the context it runs in (a TYPE_CHECKING body stays TYPE_CHECKING)."""
+    stack: list[tuple[ast.AST, str]] = [(tree, CTX_MODULE)]
+    while stack:
+        node, ctx = stack.pop()
+        yield node, ctx
+        if isinstance(node, ast.If) and _is_type_checking_test(node.test):
+            stack.extend((child, CTX_TYPE_CHECKING) for child in node.body)
+            stack.extend((child, ctx) for child in node.orelse)
+            continue
+        child_ctx = ctx
+        if ctx == CTX_MODULE and isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+        ):
+            child_ctx = CTX_FUNCTION
+        stack.extend((child, child_ctx) for child in ast.iter_child_nodes(node))
+
+
+def iter_imports(module: str, path: Path, files: dict[str, Path]) -> Iterator[ImportRef]:
+    """Every import in one product module, resolved the way both scanners need.
+
+    The one import walk: the layer, package and cycle rules all read it, so they
+    cannot drift apart on how an import is resolved. Relative imports are
+    resolved; an unresolvable one is skipped. Each rule applies its own filter.
+    """
+    tree = ast.parse(path.read_bytes(), filename=str(path))
+    for node, ctx in _walk_with_context(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield ImportRef(module, alias.name, None, ctx, None, None)
+        elif isinstance(node, ast.ImportFrom):
+            base = _resolve_from(node, module, path)
+            if base is None:
+                continue
+            for alias in node.names:
+                submodule = f"{base}.{alias.name}"
+                if alias.name == "*":
+                    yield ImportRef(module, base, None, ctx, base, alias.name)
+                elif submodule in files:
+                    yield ImportRef(module, submodule, None, ctx, base, alias.name)
+                else:
+                    yield ImportRef(module, base, alias.name, ctx, base, alias.name)
+
+
 def scan_tree(root: Path) -> list[Edge]:
     """Every distinct violating edge in the tree under ``root``, sorted."""
     files = _module_files(root)
     edges: set[Edge] = set()
     for module, path in files.items():
-        tree = ast.parse(path.read_bytes(), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    edges.update(_classify(module, alias.name, None))
-            elif isinstance(node, ast.ImportFrom):
-                base = _resolve_from(node, module, path)
-                if base is None or (_layer_of(base) is None and base.split(".")[0] != "tests"):
-                    continue
-                for alias in node.names:
-                    if alias.name == "*":
-                        edges.update(_classify(module, base, None))
-                        continue
-                    submodule = f"{base}.{alias.name}"
-                    if submodule in files:
-                        edges.update(_classify(module, submodule, None))
-                    else:
-                        edges.update(_classify(module, base, alias.name))
-                    if _is_private(alias.name) and base != module:
-                        edges.add(Edge(module, base, alias.name, KIND_PRIVATE))
+        for ref in iter_imports(module, path, files):
+            if ref.base is not None and (
+                _layer_of(ref.base) is None and ref.base.split(".")[0] != "tests"
+            ):
+                continue
+            edges.update(_classify(module, ref.imported, ref.name))
+            if ref.member is not None and _is_private(ref.member) and ref.base != module:
+                edges.add(Edge(module, ref.base, ref.member, KIND_PRIVATE))
     return sorted(edges, key=_sort_key)
 
 
@@ -350,18 +412,8 @@ def scan_package_tree(root: Path) -> list[Edge]:
             edges.add(Edge(importer, imported, None, KIND_PACKAGE))
 
     for module, path in files.items():
-        tree = ast.parse(path.read_bytes(), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                for alias in node.names:
-                    consider(module, alias.name)
-            elif isinstance(node, ast.ImportFrom):
-                base = _resolve_from(node, module, path)
-                if base is None:
-                    continue
-                for alias in node.names:
-                    submodule = f"{base}.{alias.name}"
-                    consider(module, submodule if submodule in files else base)
+        for ref in iter_imports(module, path, files):
+            consider(module, ref.imported)
     return sorted(edges, key=_sort_key)
 
 
