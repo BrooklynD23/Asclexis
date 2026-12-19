@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-19
 **Owner:** repository owner
-**Status:** PROPOSED, not executed. Eleven queue rows, all "planned (owner approves plan)". Nothing is built until the owner approves this plan.
+**Status:** APPROVED by the owner on 2026-12-19 (owner-decisions MODULARITY-PLAN-APPROVE, "Approve + merge, build waves (Recommended)"); rows build in the waves of "Recommended build order". The four owner questions are answered (see "Owner questions"). Row statuses are in the table there and in the queue (BATCH-1219C). Earlier status: PROPOSED (BATCH-1219B).
 **Base measured:** origin/main @ `4dc34804`. Every path, symbol and number below was read or measured there, with the command named, or is marked unverified.
 **Refresh Trigger:** the merge of RANGE-ORDER-BACKEND (draft #804); any commit to `src/backend/tests/test_layer_boundaries.py`, `scripts/baseline_ratchet.py`, `scripts/agent_lint.py` or `.claude/workflows/build-item.js`; an owner answer to any question in "Owner questions".
 **Authority:** owner request of 2026-12-19 and the owner's row selection, both verbatim in owner-decisions row MODULARITY-PLAN-Q. That row licenses planned rows only.
@@ -23,13 +23,13 @@ The idea in one paragraph: a rule that lives only in prose is skipped by an agen
 | 2 | BACKEND-IMPORT-CYCLES | no import cycles at module level; lazy cycles baselined | 2.5 | row 1 merged (same test file) | none | after 1 |
 | 3 | FUNCTION-SIZE-RATCHET | no new function over 100 lines; the 58 existing ones baselined | 2.5 | none | none | A |
 | 4 | RULE-ENFORCER-TABLE | a rule-to-enforcer table and a test that every named enforcer exists | 2.5 | rows 1-3 merged (it lists them) | owner merge (CLAUDE.md line) | after 1-3 |
-| 5 | GLOSSARY-ADR | the glossary file and three ADRs for decisions already recorded | 2.5 | owner question GLOSSARY-NAME-Q | owner reads (restates owner decisions) | A |
+| 5 | GLOSSARY-ADR | the glossary file and three ADRs for decisions already recorded | 2.5 | owner question GLOSSARY-NAME-Q (answered: CONTEXT.md at root) | owner reads (restates owner decisions) | A |
 | 6 | HOTSPOT-ASSESSMENT | docs only: candidate refactors of three hot files, judged by the deletion test | 3.5 | row 5 merged | none (no code) | B |
 | 7 | RANGE-DOMAIN-MOVE | one module owns the range helpers; callers migrated, old copies deleted | 3 | RANGE-ORDER-BACKEND merged | medical-safety path, "+ Codex" review | C1 |
 | 8 | RANGE-DOMAIN-VERIFY | the two Verify recalculations share one function | 2 | row 7 merged | medical-safety path, "+ Codex" review | C2 |
 | 9 | RANGE-DOMAIN-READERS | the remaining inline side checks read through the module | 2.5 | row 8 merged | medical-safety path, "+ Codex" review | C3 |
-| 10 | FRONTEND-DEP-CRUISER | frontend import rules (no cycles, layer direction) | 3 | owner question FRONTEND-DEP-Q | new devDependency: human verification | D |
-| 11 | CROSS-MODEL-REVIEW | adversarial findings carry a run that proves them; a second model as breaker | 3 | owner questions XMR-Q1, XMR-Q2 | changes `.claude/`: always human merge | D |
+| 10 | FRONTEND-DEP-CRUISER | frontend import rules (no cycles, layer direction) | 3 | owner question FRONTEND-DEP-Q (answered: TypeScript compiler test) | none (no new dependency) | D |
+| 11 | CROSS-MODEL-REVIEW | adversarial findings carry a run that proves them; a second model as breaker | 3 | owner questions XMR-Q1, XMR-Q2 (answered) | changes `.claude/`: always human merge | D |
 
 Total 30 h (sum of the est h column). No row is over 4 h.
 
@@ -310,7 +310,7 @@ The test file holds the table's path as a literal string, so a later docs-only e
 
 **Principle.** domain-modeling (vendored): a glossary that holds terms and nothing else; ADRs only for decisions that are hard to reverse, surprising without context and a real trade-off.
 
-**Where they live.** The vendored skills read a root file named CONTEXT.md and the folder docs/adr/ (domain-modeling SKILL.md, ADR-FORMAT.md; improve-codebase-architecture reads both). The owner's row selection calls it a glossary; the file name is owner question GLOSSARY-NAME-Q. This plan assumes CONTEXT.md. The workflow kit's LOCAL.md keeps the owner-decisions file as the ledger; that does not change.
+**Where they live.** The vendored skills read a root file named CONTEXT.md and the folder docs/adr/ (domain-modeling SKILL.md, ADR-FORMAT.md; improve-codebase-architecture reads both). The owner's row selection calls it a glossary; the file name was owner question GLOSSARY-NAME-Q, answered 2026-12-19: CONTEXT.md at the repo root. The workflow kit's LOCAL.md keeps the owner-decisions file as the ledger; that does not change.
 
 **Rules for the content.**
 - The glossary defines what a term is, in one or two sentences, with the words to avoid. No implementation detail, no file paths, no status.
@@ -539,19 +539,24 @@ Must stay unedited: tests/test_verify_all_recalc.py, tests/test_verify_keeps_fla
 
 Because every rule starts at zero violations, no baseline file is needed. If the real tool finds violations the regex scan missed, the builder stops and reports instead of adding a baseline.
 
-**Blocked on owner question FRONTEND-DEP-Q** (a new devDependency, or the same rules with the TypeScript compiler that is already installed). The files below are for the dependency-cruiser answer.
+**Tool: a test on the TypeScript compiler, no new dependency (owner FRONTEND-DEP-Q, 2026-12-19, "TS compiler test, no new dep (Recommended)").** Re-planned in BATCH-1219C; the row id keeps the old name. typescript is already a devDependency of src/frontend (package.json "^5.3.3", locked at 5.9.3 in package-lock.json, read 2026-12-19), and two vitest files already import it as prior art (src/frontend/src/__tests__/ui-tokens.test.ts and ui-micro.test.ts; read, not edited). No dependency-cruiser, no config file, no package.json or lockfile change.
+
+**How the checker works (about 100 lines inside the test file).**
+- Walk every .ts and .tsx file under src/frontend/src, leaving out the __tests__ folders and *.test.* and *.spec.* files as importers.
+- Parse each file with ts.createSourceFile (parse only, no type check, so it is fast) and read its import, export-from and side-effect import declarations, noting which are type-only (import type, or every named import marked type). Resolve each with ts.resolveModuleName using the compiler options of src/frontend/tsconfig.json, read with ts.readConfigFile and ts.parseJsonConfigFileContent, so the @/, @components/, @pages/, @hooks/, @utils/, @stores/ and @services/ aliases resolve the same way tsc resolves them. Keep only targets inside src.
+- Type-only imports are left out of the cycle rule (they vanish at build time, and the plan's 0-cycle figure counted value imports only) and kept for the layer, tests and entry-point rules. The builder states this in the PR.
+- From that graph: cycles (Tarjan's strongly connected components), the layer-direction table above, product files importing __tests__, and deep imports into the listed component folders.
+- Each failure message names the rule, the importing file, the imported file and the fix (import the folder's index; move shared code down a layer).
+- Fixtures are in-memory: the checker takes a map of path to source text, so the planted cases need no fixture files on disk and nothing extra in the vitest include list.
 
 **Files.**
 
 | Path | new/edit | What |
 |---|---|---|
-| `src/frontend/package.json` | edit | the devDependency, pinned exactly |
-| `src/frontend/package-lock.json` | edit | the lockfile |
-| `src/frontend/.dependency-cruiser.cjs` | new | the rules |
-| `src/frontend/src/__tests__/dep-boundaries.test.ts` | new | HC-FDC-001..005: runs the rules on the real tree and on planted fixtures |
+| `src/frontend/src/__tests__/dep-boundaries.test.ts` | new | the checker and HC-FDC-001..006 |
 | `docs/agentic/rule-enforcers.md` | edit | one added row (if RULE-ENFORCER-TABLE has merged) |
 
-Running it inside the existing vitest run means no CI workflow file changes.
+Running it inside the existing vitest run means no CI workflow file changes. src/frontend/package.json, package-lock.json and the tsconfig files are read, not edited.
 
 **Tests first (HC-FDC).**
 
@@ -562,16 +567,18 @@ Running it inside the existing vitest run means no CI workflow file changes.
 | HC-FDC-003 | planted fixture: a service importing a component, and a component importing a page, are each reported |
 | HC-FDC-004 | planted fixture: a product file importing from __tests__ is reported |
 | HC-FDC-005 | planted fixture: a deep import into a listed component folder is reported; an import of a service module by path is not |
+| HC-FDC-006 | the resolver works: on the real tree the graph has more than 400 edges (the scan counted 465, approximate), and one @/ alias import and one relative import in fixtures resolve to the same file. A checker that resolves nothing would pass HC-FDC-001 trivially; this test fails it. |
 
 **Acceptance (from src/frontend, on a machine whose node_modules works).**
 1. `npx vitest run src/__tests__/dep-boundaries.test.ts` passes.
 2. `npx tsc --noEmit`, `npm run lint` and `npx vitest run` pass.
-3. `npm ls dependency-cruiser` shows one pinned version; `npm audit --omit=dev` output pasted (unchanged from main).
-4. The size of the lockfile diff (lines) and the count of added packages, stated in the PR body.
+3. `git diff --stat origin/main -- package.json package-lock.json` prints nothing (no dependency added).
+4. Each rule is proven to bite on the real tree: the builder plants one real violation per rule in a scratch copy (not committed), pastes the failing output, and reverts it.
+5. The PR body states the real tree's file and edge counts the checker found, beside the plan's approximate 142 files and 465 edges.
 
-**What a green suite could miss.** Type-only imports can be excluded by configuration and hide a real coupling; the builder states which way it is set. A dynamic import with a computed path is invisible. The e2e folder is not under src and is not scanned.
+**What a green suite could miss.** A dynamic import with a computed path is invisible. A type-only cycle is not reported (by design, above). The e2e folder is not under src and is not scanned. Our own resolver code can be wrong in ways the fixtures do not cover, which is why acceptance 4 plants violations in the real tree.
 
-**Ask-first / human verification.** Human verification: it adds a dependency (package.json and the lockfile), which the auto-merge policy never lets an agent merge. Run the dependency-policy-auditor agent and put its evidence in the PR.
+**Ask-first / human verification.** No ask-first file, no dependency, no CI file. Agent-mergeable under the auto-merge policy: Opus review, CI green.
 
 **Parallel.** Group D. No file shared with the backend rows except the one table row.
 
@@ -587,12 +594,12 @@ Running it inside the existing vitest run means no CI workflow file changes.
 - The cloud machine has no Codex (CODEX-UNAVAIL), so in practice the second reviewer is the same model as the first.
 - Findings are text: nothing requires a command that shows the failure.
 
-**What this row changes, pending the two owner questions.**
+**What this row changes (XMR-Q1 and XMR-Q2 answered 2026-12-19, "Sonnet breaker + keep UNPROVEN (Recommended)").**
 1. The adversarial prompt (RUNBOOK §10.4 gains an adversarial variant) asks for each finding's exact command, the output it printed and the output the spec requires. The Verify agent re-runs each command and marks the finding PROVEN or UNPROVEN in the PR comment.
-2. XMR-Q2 decides what an UNPROVEN finding does. This plan's default is the conservative one: nothing is dropped, an unproven BLOCKER still blocks, and the label only helps L0 rule faster.
-3. XMR-Q1 decides the second model when Codex is unavailable. This plan's recommendation: keep the Opus adversarial reviewer and add one Sonnet (high) breaker that writes repro tests or scripts in a scratch worktree and gives no verdict. Opus still judges. That adds a different model without moving the review off Opus (model routing invariant).
+2. XMR-Q2 (answered: keep UNPROVEN): nothing is dropped, an unproven BLOCKER still blocks, and the label only helps L0 rule faster.
+3. XMR-Q1 (answered: Sonnet breaker): when Codex is unavailable, keep the Opus adversarial reviewer and add one Sonnet (high) breaker that writes repro tests or scripts in a scratch worktree and gives no verdict. Opus still judges. That adds a different model without moving the review off Opus (model routing invariant).
 
-**Hunks (planner checklist item 2; the builder lists every one in Task 0).** In build-item.js: the Verify step's item 3 sentence; the breaker agent call and its model and effort constants if XMR-Q1 adds it; the return text if it reports proven and unproven counts. Isolation grep: `git grep -n -i "adversarial" -- .claude/workflows` shows only the Verify step and the new call.
+**Hunks (planner checklist item 2; the builder lists every one in Task 0).** In build-item.js: the Verify step's item 3 sentence; the breaker agent call and its model and effort constants (XMR-Q1 adds it); the return text if it reports proven and unproven counts. Isolation grep: `git grep -n -i "adversarial" -- .claude/workflows` shows only the Verify step and the new call.
 
 **Files.**
 
@@ -609,8 +616,8 @@ Running it inside the existing vitest run means no CI workflow file changes.
 |---|---|
 | HC-XMR-001 | the Verify step still runs an adversarial review for an architectural row and none for others |
 | HC-XMR-002 | the prompt requires a command, the observed output and the required output for each finding |
-| HC-XMR-003 | a BLOCKER, proven or not, still keeps the PR in draft (unless XMR-Q2 says otherwise, and then the test pins exactly that answer) |
-| HC-XMR-004 | the breaker runs on the model and effort XMR-Q1 names, in a scratch worktree, and its brief forbids a verdict and any push |
+| HC-XMR-003 | a BLOCKER, proven or not, still keeps the PR in draft (XMR-Q2: an unproven BLOCKER still blocks) |
+| HC-XMR-004 | the breaker runs on Sonnet at effort high (XMR-Q1), in a scratch worktree, and its brief forbids a verdict and any push |
 | HC-XMR-005 | the RUNBOOK prompt and the workflow text name the same fields |
 
 **Acceptance.**
@@ -620,7 +627,7 @@ Running it inside the existing vitest run means no CI workflow file changes.
 
 **What a green suite could miss.** The tests pin sentences in a prompt; they cannot show that a model follows them (mode 1). Acceptance 3 is the only behavioural evidence, and it is one run. A proof requirement can also hide real design problems that no command shows, which is why the default keeps unproven findings.
 
-**Ask-first / human verification.** Always a human merge: it changes a file under .claude/ and the review gate. Blocked on XMR-Q1 and XMR-Q2.
+**Ask-first / human verification.** Always a human merge: it changes a file under .claude/ and the review gate. XMR-Q1 and XMR-Q2 answered 2026-12-19.
 
 **Parallel.** Group D. Never beside another open PR that edits build-item.js or the RUNBOOK.
 
@@ -628,24 +635,49 @@ Running it inside the existing vitest run means no CI workflow file changes.
 
 ## Owner questions
 
-One at a time, each with a recommendation and what each choice costs.
+All four answered by the owner on 2026-12-19 through an L0 AskUserQuestion in the cloud session, and the plan approved; recorded in owner-decisions (BATCH-1219C). Answer labels are verbatim. The questions as first drafted stay below the table.
 
-**GLOSSARY-NAME-Q (blocks GLOSSARY-ADR).** "The vendored Pocock skills look for the glossary in a root file named CONTEXT.md and for decisions in docs/adr/. What should the glossary file be called?"
+| Question | Owner answer (verbatim) | Owner-decisions row | Effect |
+|---|---|---|---|
+| Plan approval | "Approve + merge, build waves (Recommended)" | MODULARITY-PLAN-APPROVE | the plan is approved; rows build in the waves of "Recommended build order" |
+| GLOSSARY-NAME-Q | "CONTEXT.md at root (Recommended)" | GLOSSARY-NAME-Q | GLOSSARY-ADR writes CONTEXT.md at the repo root |
+| FRONTEND-DEP-Q | "TS compiler test, no new dep (Recommended)" | FRONTEND-DEP-Q | FRONTEND-DEP-CRUISER re-planned as a vitest test on the TypeScript compiler API already installed; no new dependency |
+| XMR-Q1 and XMR-Q2 (asked as one question) | "Sonnet breaker + keep UNPROVEN (Recommended)" | XMR-Q | a Sonnet breaker that only writes failing repros, Opus gives every verdict; unproven findings are kept and labelled UNPROVEN, an unproven BLOCKER still blocks |
+
+**Row statuses after the answers (BATCH-1219C).**
+
+| # | Row | Status | Why |
+|---|---|---|---|
+| 1 | BACKEND-PACKAGE-BOUNDARIES | READY | wave 1, no dependency |
+| 2 | BACKEND-IMPORT-CYCLES | waiting on depends_on | BACKEND-PACKAGE-BOUNDARIES (same test file); wave 2 |
+| 3 | FUNCTION-SIZE-RATCHET | READY | wave 1, no dependency |
+| 4 | RULE-ENFORCER-TABLE | waiting on depends_on | rows 1-3; wave 3 |
+| 5 | GLOSSARY-ADR | READY | wave 1; GLOSSARY-NAME-Q answered; owner merge as planned (the owner reads the glossary and ADRs) |
+| 6 | HOTSPOT-ASSESSMENT | waiting on depends_on | GLOSSARY-ADR; wave 2 |
+| 7 | RANGE-DOMAIN-MOVE | waiting on depends_on | RANGE-ORDER-BACKEND, draft #804, not merged |
+| 8 | RANGE-DOMAIN-VERIFY | waiting on depends_on | RANGE-DOMAIN-MOVE |
+| 9 | RANGE-DOMAIN-READERS | waiting on depends_on | RANGE-DOMAIN-VERIFY |
+| 10 | FRONTEND-DEP-CRUISER | READY | FRONTEND-DEP-Q answered; no new dependency, so agent-mergeable |
+| 11 | CROSS-MODEL-REVIEW | READY | XMR-Q1 and XMR-Q2 answered; still owner merge (it edits a file under .claude) |
+
+**The questions as drafted (BATCH-1219B).** One at a time, each with a recommendation and what each choice costs.
+
+**GLOSSARY-NAME-Q (answered; blocked GLOSSARY-ADR).** "The vendored Pocock skills look for the glossary in a root file named CONTEXT.md and for decisions in docs/adr/. What should the glossary file be called?"
 - **CONTEXT.md at the repo root (Recommended).** The skills find it with no change. Cost: the name says "context", not "glossary".
 - GLOSSARY.md at the repo root. Clearer name. Cost: the vendored skills do not read it unless a later row edits them (they are under .claude/, a human merge), and "glossary" already names the analyte-synonym module in the code.
 - docs/GLOSSARY.md. Keeps the root clean. Cost: the same as the second option.
 
-**FRONTEND-DEP-Q (blocks FRONTEND-DEP-CRUISER).** "The frontend import rules need a tool. dependency-cruiser is a new dev dependency; the same rules can be written as a test with the TypeScript compiler that is already installed. Which?"
+**FRONTEND-DEP-Q (answered; blocked FRONTEND-DEP-CRUISER).** "The frontend import rules need a tool. dependency-cruiser is a new dev dependency; the same rules can be written as a test with the TypeScript compiler that is already installed. Which?"
 - **A test on the TypeScript compiler, no new dependency (Recommended).** It matches your backend answer (AGENTIC-UP-Q2, "AST pytest + allowlist"), the scan shows nothing to fix today, and an agent can merge it. Cost: about 100 lines of our own import-graph code to maintain.
 - dependency-cruiser. The tool the Pocock skill names, with better reports. Cost: a new package and its transitive packages in the lockfile, and you merge it by hand.
 - Neither for now. Cost: the frontend keeps no import check; it is clean today by habit only.
 
-**XMR-Q1 (blocks CROSS-MODEL-REVIEW).** "For architectural rows, the second 'adversarial' reviewer should be Codex, but this machine has none, so it is Opus again (your CODEX-UNAVAIL answer). Should a different model take a turn at breaking the diff?"
+**XMR-Q1 (answered; blocked CROSS-MODEL-REVIEW).** "For architectural rows, the second 'adversarial' reviewer should be Codex, but this machine has none, so it is Opus again (your CODEX-UNAVAIL answer). Should a different model take a turn at breaking the diff?"
 - **Keep the Opus adversarial reviewer and add a Sonnet breaker that only writes failing repro tests (Recommended).** A second model, and Opus still gives every verdict. Cost: one more Sonnet run per architectural row.
 - Keep things as they are. Cost: the same model reviews twice.
 - Require real Codex; architectural rows wait where it is missing. Cost: those rows cannot finish on this machine.
 
-**XMR-Q2 (blocks CROSS-MODEL-REVIEW).** "When an adversarial finding comes with no run that proves it, what should happen?"
+**XMR-Q2 (answered; blocked CROSS-MODEL-REVIEW).** "When an adversarial finding comes with no run that proves it, what should happen?"
 - **Label it UNPROVEN and keep it; an unproven BLOCKER still blocks (Recommended).** Nothing is weakened. Cost: noise stays in the review.
 - Drop unproven findings on rows that are not safety-sensitive. Less noise. Cost: this relaxes today's gate for those rows.
 - Drop every unproven finding (Lauren Tan's rule as written). Cost: a real design problem that no command shows is lost, on safety rows too.
