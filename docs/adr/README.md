@@ -1,6 +1,6 @@
 # Architecture decision records
 
-An ADR here records one decision that is hard to reverse, surprising without context, and a real trade-off, so a later reader or agent does not re-argue it. An ADR that records an owner decision quotes that decision's row verbatim and never restates or shortens it. A proposed ADR (status `proposed`) says "the owner has not decided this" and quotes nothing. `docs/INDEX.md` lists the ADRs.
+An ADR here records one decision that is hard to reverse, surprising without context, and a real trade-off, so a later reader or agent does not re-argue it. An ADR that records an owner decision quotes that decision's row verbatim and never restates or shortens it. A proposed ADR (status `proposed`) carries the mark "the owner has not decided this" in place of owner quotes. `docs/INDEX.md` lists the ADRs.
 
 ## Where the owner-decisions file stands
 
@@ -14,6 +14,7 @@ Files are `NNNN-slug.md`, numbered 0001, 0002, ... in the order they are added. 
 
 - A title.
 - A status line: `proposed`, `accepted`, `deprecated`, or `superseded by ADR-NNNN`.
-- The owner-decisions row id and the owner's choice and the option text, quoted verbatim.
+- For an ADR that records an owner decision: the owner-decisions row id and the owner's choice and the option text, quoted verbatim.
+- For a proposed ADR: the words "the owner has not decided this", in place of the quotes.
 - One to three sentences on what was decided and why.
 - A line saying the owner-decisions file wins on any difference.
