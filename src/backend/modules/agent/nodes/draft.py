@@ -41,6 +41,7 @@ from pydantic import BaseModel
 
 from core.time import profile_timezone_name, to_local
 from modules.normalize import NormalizeModule
+from modules.reference_range import observation_range_status, ordered_range
 
 from ..audit import AgentAuditEvent, emit_audit_event
 from ..guardrails.redaction_gate import sanitize_untrusted_field
@@ -135,8 +136,9 @@ _RANGE_QUESTION = re.compile(r"\bnormal\b", re.IGNORECASE)
 
 
 def _range_sentences(row: dict, unit: str) -> str:
-    """ADVICE-CLASSIFIER-FIX: the printed range and the sentence ``observation_range_status``
-    picks for this row, from the wording the interpretation card already uses. No new wording.
+    """ADVICE-CLASSIFIER-FIX: the printed range and the sentence
+    ``modules.reference_range.observation_range_status`` picks for this row, from the wording
+    the interpretation card already uses. No new wording.
 
     above/below/within/disagrees read their sentence; no numeric bound, no range text and no
     printed flag (or a printed normal word) reads the no-range sentence; any other case ("keep":
@@ -144,15 +146,13 @@ def _range_sentences(row: dict, unit: str) -> str:
     rather than guess. A "keep" under a printed flag writes no range line either, and a one-sided
     range gets its status sentence without a printed bound (a bound would be new wording).
     """
-    # Lazy, as InterpretModule does it: api imports modules.
-    from api.observations import observation_range_status
+    # modules.interpret stays an in-function import, as it was.
     from modules.interpret import (
         SENTENCE_ABOVE,
         SENTENCE_BELOW,
         SENTENCE_FLAG_RANGE_DISAGREE,
         SENTENCE_WITHIN,
     )
-    from modules.recommend import ordered_range
 
     low, high = row.get("ref_low"), row.get("ref_high")
     has_text = bool(row.get("has_range_text"))

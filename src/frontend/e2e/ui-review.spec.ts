@@ -202,7 +202,7 @@ const PAGES_BODY = [
 ];
 
 /**
- * What POST /observations/:id/verify does, copied from src/backend/api/observations.py (`_NORMAL_FLAGS` at :82 and the
+ * What POST /observations/:id/verify does, copied from src/backend/api/observations.py (`NORMAL_FLAGS` from modules/reference_range.py, and the
  * recalculation after `observation.version += 1`): the numbers are recalculated only when value, ref_low or ref_high
  * really changed AND the row has a range (#479, VERIFY-EDIT-NO-RANGE), or when the row has no flag or a normal word.
  * A plain Verify keeps any other printed flag, and so does an edit of a row with no range.

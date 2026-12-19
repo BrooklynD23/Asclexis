@@ -206,7 +206,7 @@ PLACE_VALUE = {"above": 300.0, "below": 40.0, "within": 85.0}
 # ── HC-VRC-001: the helper's truth table ─────────────────────────────────────
 
 _MIXED = lambda words: sorted({v for w in words for v in (w, w.lower(), w.capitalize(), f" {w.lower()} ")})  # noqa: E731
-NORMAL_WORDS = _MIXED(obs_api._NORMAL_FLAGS)
+NORMAL_WORDS = _MIXED(obs_api.NORMAL_FLAGS)
 HIGH_WORDS = _MIXED(["H", "HH", "HIGH"]) + ["\tHIGH\n"]
 LOW_WORDS = _MIXED(["L", "LL", "LOW"]) + ["\tlow\n"]
 OTHER_WORDS = ["A", "a", "ABNORMAL", "CRITICAL", "Positive", "  ", "", "\t"]
@@ -274,8 +274,8 @@ def test_hc_vrc_001_numeric_bounds_win_over_range_text():
 def test_hc_vrc_001_normal_words_come_from_the_existing_set():
     # The helper reuses _NORMAL_FLAGS, it does not copy it: every word in the real set
     # must take the normal-word rows, and the set is the one VERIFY-FLAG-WORDS defined.
-    assert obs_api._NORMAL_FLAGS == frozenset({"NORMAL", "N", "WNL", "NO", "FALSE", "0"})
-    for word in obs_api._NORMAL_FLAGS:
+    assert obs_api.NORMAL_FLAGS == frozenset({"NORMAL", "N", "WNL", "NO", "FALSE", "0"})
+    for word in obs_api.NORMAL_FLAGS:
         assert _status(word, 85.0, LO, HI) == "within", word
         assert _status(word, 300.0, LO, HI) == "disagrees", word
         assert _status(word, None, None, None) == "normal_uncompared", word

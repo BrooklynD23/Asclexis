@@ -20,24 +20,6 @@
       "kind": "api"
     },
     {
-      "importer": "api.documents",
-      "imported": "api.observations",
-      "name": "_NORMAL_FLAGS",
-      "kind": "api"
-    },
-    {
-      "importer": "api.documents",
-      "imported": "api.observations",
-      "name": "observation_range_status",
-      "kind": "api"
-    },
-    {
-      "importer": "api.documents",
-      "imported": "api.observations",
-      "name": "status_is_abnormal",
-      "kind": "api"
-    },
-    {
       "importer": "api.export",
       "imported": "api.documents",
       "name": "purge_page_images",
@@ -188,33 +170,9 @@
       "kind": "layer"
     },
     {
-      "importer": "modules.agent.nodes.draft",
-      "imported": "api.observations",
-      "name": "observation_range_status",
-      "kind": "layer"
-    },
-    {
       "importer": "modules.interpret",
       "imported": "api.observations",
       "name": "PANEL_DEFINITIONS",
-      "kind": "layer"
-    },
-    {
-      "importer": "modules.interpret",
-      "imported": "api.observations",
-      "name": "observation_range_status",
-      "kind": "layer"
-    },
-    {
-      "importer": "modules.interpret",
-      "imported": "api.observations",
-      "name": "status_is_abnormal",
-      "kind": "layer"
-    },
-    {
-      "importer": "modules.rag",
-      "imported": "api.observations",
-      "name": "observation_range_status",
       "kind": "layer"
     },
     {
@@ -233,12 +191,6 @@
       "importer": "api.assistant",
       "imported": "modules.rag",
       "name": "_parse_filter_date",
-      "kind": "private"
-    },
-    {
-      "importer": "api.documents",
-      "imported": "api.observations",
-      "name": "_NORMAL_FLAGS",
       "kind": "private"
     },
     {
