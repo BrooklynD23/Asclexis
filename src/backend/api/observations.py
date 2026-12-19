@@ -33,9 +33,10 @@ from modules.normalize import (
     normalize_unit,
 )
 from modules.reference_range import (
-    NORMAL_FLAGS,
+    NORMAL_FLAGS,  # noqa: F401 - read as router attributes by unedited tests (HC-RDM-004)
     observation_range_status,
-    ordered_range,
+    ordered_range,  # noqa: F401 - read as router attributes by unedited tests (HC-RDM-004)
+    recalc_verified_flag,
     status_is_abnormal,
 )
 
@@ -573,25 +574,17 @@ async def verify_observation(
         f in changes and changes[f]["old"] != changes[f]["new"]
         for f in ("value", "ref_low", "ref_high")
     )
-    keeps_flag = (
-        observation.flag is not None
-        and observation.flag.strip().upper() not in NORMAL_FLAGS
-    )
     has_range = observation.ref_low is not None or observation.ref_high is not None
-    recalculate = (numbers_changed and has_range) or not keeps_flag
-    if recalculate and observation.value is not None:
+    recalculated = recalc_verified_flag(
+        observation.flag,
+        observation.value,
+        observation.ref_low,
+        observation.ref_high,
+        edited_with_range=numbers_changed and has_range,
+    )
+    if recalculated is not None:
         old_flag, old_abnormal = observation.flag, observation.is_abnormal
-        # Read the pair low-to-high; the stored pair is never written back (RANGE-ORDER-BACKEND).
-        range_low, range_high = ordered_range(observation.ref_low, observation.ref_high)
-        if range_low is not None and observation.value < range_low:
-            observation.is_abnormal = True
-            observation.flag = "L"
-        elif range_high is not None and observation.value > range_high:
-            observation.is_abnormal = True
-            observation.flag = "H"
-        else:
-            observation.is_abnormal = False
-            observation.flag = None
+        observation.flag, observation.is_abnormal = recalculated
         # The audit records every field the route changed (L0 ruling R14).
         if observation.flag != old_flag and "flag" not in changes:
             changes["flag"] = {"old": old_flag, "new": observation.flag}

@@ -72,6 +72,29 @@ def observation_range_status(flag, value, ref_low, ref_high, has_range_text=Fals
     return "keep"
 
 
+def recalc_verified_flag(flag, value, ref_low, ref_high, *, edited_with_range=False):
+    """The flag and is_abnormal a Verify writes, or None to keep the row as it is.
+
+    One recalculation for a plain Verify (Verify all, and a single Verify with no number edit) and
+    for a single Verify that really changed value, ref_low or ref_high (`edited_with_range`, set
+    by the route when a range exists after the edit). A plain Verify recalculates only a row with
+    no flag or a normal word (NORMAL_FLAGS); any other stored flag is kept, even one that
+    disagrees with the number. An edit with a range recalculates whatever the flag. A row with no
+    value is always kept. Returns (flag, is_abnormal): ("L", True) below the low bound, ("H", True)
+    above the high bound (the low bound is checked first; a value equal to a bound is inside),
+    else (None, False). The stored pair is read low-to-high and never written back.
+    """
+    keeps_flag = flag is not None and flag.strip().upper() not in NORMAL_FLAGS
+    if value is None or not (edited_with_range or not keeps_flag):
+        return None
+    low, high = ordered_range(ref_low, ref_high)
+    if low is not None and value < low:
+        return "L", True
+    if high is not None and value > high:
+        return "H", True
+    return None, False
+
+
 def status_is_abnormal(status: str, fallback) -> bool:
     """is_abnormal for a status; "disagrees" and "keep" return the fallback (the stored value)."""
     if status in ("above", "below"):
