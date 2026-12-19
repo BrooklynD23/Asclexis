@@ -1,0 +1,73 @@
+{
+  "description": "Today's imports of a module inside a deep package (modules.agent, core.llm, modules.wearables) from outside it (see tests/test_layer_boundaries.py). The baseline only shrinks: never add an entry, export the name from the package root instead.",
+  "entries": [
+    {
+      "importer": "api.assistant",
+      "imported": "modules.agent.cache"
+    },
+    {
+      "importer": "api.assistant",
+      "imported": "modules.agent.graph"
+    },
+    {
+      "importer": "api.assistant",
+      "imported": "modules.agent.guardrails.classifier"
+    },
+    {
+      "importer": "api.assistant",
+      "imported": "modules.agent.guardrails.redaction_gate"
+    },
+    {
+      "importer": "api.assistant",
+      "imported": "modules.agent.guardrails.templates"
+    },
+    {
+      "importer": "api.assistant",
+      "imported": "modules.agent.nodes.plan"
+    },
+    {
+      "importer": "api.assistant",
+      "imported": "modules.agent.schemas"
+    },
+    {
+      "importer": "api.assistant",
+      "imported": "modules.agent.settings"
+    },
+    {
+      "importer": "api.assistant",
+      "imported": "modules.agent.state"
+    },
+    {
+      "importer": "api.export",
+      "imported": "modules.agent.cache"
+    },
+    {
+      "importer": "api.interpretations",
+      "imported": "modules.agent.guardrails.templates"
+    },
+    {
+      "importer": "api.model_settings",
+      "imported": "core.llm.factory"
+    },
+    {
+      "importer": "api.model_settings",
+      "imported": "core.llm.ollama_provider"
+    },
+    {
+      "importer": "api.model_settings",
+      "imported": "modules.agent.settings"
+    },
+    {
+      "importer": "core.model_runner",
+      "imported": "core.llm.factory"
+    },
+    {
+      "importer": "core.model_runner",
+      "imported": "core.llm.provider"
+    },
+    {
+      "importer": "modules.interpret",
+      "imported": "modules.agent.guardrails.templates"
+    }
+  ]
+}
