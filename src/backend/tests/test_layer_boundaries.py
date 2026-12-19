@@ -497,3 +497,183 @@ def test_hc_lay_013_product_code_importing_tests_is_reported(tmp_path):
         in m
         for m in messages
     ), messages
+
+
+# --------------------------------------------------------------------------
+# HC-PKG: deep packages are imported through their root (BACKEND-PACKAGE-BOUNDARIES)
+# --------------------------------------------------------------------------
+
+_PKG_TREE = {
+    **_CLEAN,
+    "modules/agent/__init__.py": "from .graph import run_agent\n",
+    "modules/agent/graph.py": "",
+    "modules/agent/cache.py": "",
+    "modules/agent/guardrails/__init__.py": "",
+    "modules/agent/guardrails/classifier.py": "",
+    "modules/agent/nodes/__init__.py": "",
+    "modules/agent/nodes/plan.py": "",
+    "modules/agentic.py": "",
+    "core/llm/__init__.py": "",
+    "core/llm/factory.py": "",
+    "core/llm/provider.py": "",
+    "modules/wearables/__init__.py": "",
+    "modules/wearables/parser.py": "",
+}
+
+
+def _pkg_edge(importer: str, imported: str) -> Edge:
+    return Edge(importer, imported, None, KIND_PACKAGE)
+
+
+def test_hc_pkg_001_real_tree_matches_package_baseline():
+    messages = check_package_tree(BACKEND_DIR, load_package_baseline(PACKAGES_PATH))
+    assert not messages, "\n\n".join(messages)
+
+
+def test_hc_pkg_002_package_baseline_is_sorted_distinct_and_well_formed():
+    assert DEEP_PACKAGES == ("modules.agent", "core.llm", "modules.wearables")
+    raw = json.loads(PACKAGES_PATH.read_text(encoding="utf-8"))
+    assert set(raw) == {"description", "entries"}
+    assert "only shrinks" in raw["description"]
+    for entry in raw["entries"]:
+        assert set(entry) == {"importer", "imported"}, entry
+        owners = [p for p in DEEP_PACKAGES if entry["imported"].startswith(f"{p}.")]
+        assert owners, entry
+        for p in owners:
+            assert entry["importer"] != p and not entry["importer"].startswith(f"{p}."), entry
+    edges = load_package_baseline(PACKAGES_PATH)
+    assert edges == sorted(edges, key=_sort_key), "packages.json entries must be sorted"
+    assert len(set(edges)) == len(edges), "packages.json has duplicate entries"
+    assert PACKAGES_PATH.read_text(encoding="utf-8") == _dump_packages(edges), (
+        "packages.json is not in canonical form (indent=2, trailing newline)"
+    )
+
+
+def test_hc_pkg_003_planted_internal_import_is_reported_with_the_fix(tmp_path):
+    files = dict(_PKG_TREE)
+    files["api/docs.py"] += "from modules.agent.graph import run_agent\n"
+    files["api/notes.py"] += "from core.llm.factory import make\n"
+    files["modules/svc.py"] += "import modules.wearables.parser\n"
+    root = _write_tree(tmp_path, files)
+    assert scan_package_tree(root) == [
+        _pkg_edge("api.docs", "modules.agent.graph"),
+        _pkg_edge("api.notes", "core.llm.factory"),
+        _pkg_edge("modules.svc", "modules.wearables.parser"),
+    ]
+    messages = check_package_tree(root, [])
+    assert len(messages) == 3, messages
+    first = next(m for m in messages if "api.docs" in m)
+    assert first.startswith("Package boundary violation: api.docs imports modules.agent.graph")
+    assert "inside modules.agent" in first
+    assert "export" in first and "modules/agent/__init__.py" in first
+    assert "keep that export list small" in first
+    assert "import it from modules.agent" in first
+    assert "Do not add a baseline entry." in first
+    assert "core.llm" in next(m for m in messages if "api.notes" in m)
+    assert "modules/wearables/__init__.py" in next(m for m in messages if "modules.svc" in m)
+    # a layer scan of the same tree stays out of this rule's way
+    assert scan_tree(root) == []
+
+
+def test_hc_pkg_004_inside_the_package_and_its_subpackages_imports_are_free(tmp_path):
+    files = dict(_PKG_TREE)
+    files["modules/agent/graph.py"] = (
+        "from modules.agent.cache import a\n"
+        "from .cache import b\n"
+        "from . import cache\n"
+        "from .guardrails import classifier\n"
+        "import modules.agent.nodes.plan\n"
+        "def f():\n    from modules.agent.nodes import plan\n"
+    )
+    files["modules/agent/guardrails/classifier.py"] = (
+        "from modules.agent.graph import c\n"
+        "from ..cache import d\n"
+        "from modules.agent.nodes.plan import e\n"
+    )
+    files["modules/agent/nodes/plan.py"] = "from ..guardrails import classifier\n"
+    files["modules/agent/__init__.py"] = "from .graph import run_agent\nfrom . import cache\n"
+    root = _write_tree(tmp_path, files)
+    assert scan_package_tree(root) == []
+    # free only for its own package: a sibling whose name starts the same is outside
+    files["modules/agentic.py"] = "from modules.agent.graph import run_agent\n"
+    # and an agent module reaching into another deep package is outside that one
+    files["modules/agent/cache.py"] = "from core.llm.factory import make\n"
+    assert scan_package_tree(_write_tree(tmp_path, files)) == [
+        _pkg_edge("modules.agent.cache", "core.llm.factory"),
+        _pkg_edge("modules.agentic", "modules.agent.graph"),
+    ]
+
+
+def test_hc_pkg_005_root_imports_pass_and_from_package_import_submodule_is_reported(tmp_path):
+    files = dict(_PKG_TREE)
+    files["api/docs.py"] += (
+        "import modules.agent\n"
+        "from modules.agent import run_agent\n"
+        "from modules.agent import *\n"
+        "from modules import agent\n"
+        "from core.llm import LLMProvider\n"
+        "from core import llm\n"
+        "import core.llm\n"
+    )
+    assert scan_package_tree(_write_tree(tmp_path, files)) == []
+    files["api/docs.py"] += "from modules.agent import graph\n"
+    files["api/notes.py"] += "from modules.agent import guardrails\n"
+    files["modules/svc.py"] += "from modules.agent.guardrails import classifier\n"
+    files["modules/util.py"] += "from modules.agent.guardrails import some_name\n"
+    files["main.py"] += "import modules.agent.cache as c\nfrom core.llm import factory, LLMProvider\n"
+    assert scan_package_tree(_write_tree(tmp_path, files)) == [
+        _pkg_edge("api.docs", "modules.agent.graph"),
+        _pkg_edge("api.notes", "modules.agent.guardrails"),
+        _pkg_edge("main", "core.llm.factory"),
+        _pkg_edge("main", "modules.agent.cache"),
+        _pkg_edge("modules.svc", "modules.agent.guardrails.classifier"),
+        # a name taken from an intermediate subpackage: the subpackage is the module
+        _pkg_edge("modules.util", "modules.agent.guardrails"),
+    ]
+
+
+def test_hc_pkg_006_relative_in_function_and_type_checking_imports_are_reported(tmp_path):
+    files = dict(_PKG_TREE)
+    files["modules/svc.py"] += "from .agent.graph import run_agent\n"
+    files["modules/util.py"] += "from .agent import cache\n"
+    files["api/docs.py"] += "def f():\n    from modules.agent.nodes.plan import go\n"
+    files["api/notes.py"] += (
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n"
+        "    from core.llm.provider import Provider\n"
+    )
+    assert scan_package_tree(_write_tree(tmp_path, files)) == [
+        _pkg_edge("api.docs", "modules.agent.nodes.plan"),
+        _pkg_edge("api.notes", "core.llm.provider"),
+        _pkg_edge("modules.svc", "modules.agent.graph"),
+        _pkg_edge("modules.util", "modules.agent.cache"),
+    ]
+
+
+def test_hc_pkg_007_baseline_hides_known_edge_but_not_a_new_importer_or_a_stale_entry(tmp_path):
+    files = dict(_PKG_TREE)
+    files["api/docs.py"] += "from modules.agent.graph import run_agent\n"
+    known = _pkg_edge("api.docs", "modules.agent.graph")
+    root = _write_tree(tmp_path, files)
+    assert check_package_tree(root, [known]) == []
+    # a repeat import of the same module, with other names or in a function, is the same edge
+    files["api/docs.py"] += (
+        "from modules.agent.graph import other\n"
+        "def f():\n    import modules.agent.graph\n"
+    )
+    assert check_package_tree(_write_tree(tmp_path, files), [known]) == []
+    # the same internal module imported by a NEW importer must fail
+    files["api/notes.py"] += "from modules.agent.graph import run_agent\n"
+    messages = check_package_tree(_write_tree(tmp_path, files), [known])
+    assert len(messages) == 1 and "api.notes imports modules.agent.graph" in messages[0]
+    # the baselined importer reaching a DIFFERENT internal module must fail
+    files["api/notes.py"] = _PKG_TREE["api/notes.py"]
+    files["api/docs.py"] += "from modules.agent.cache import thing\n"
+    messages = check_package_tree(_write_tree(tmp_path, files), [known])
+    assert len(messages) == 1 and "api.docs imports modules.agent.cache" in messages[0]
+    # an entry whose edge is gone is stale
+    messages = check_package_tree(_write_tree(tmp_path, dict(_PKG_TREE)), [known])
+    assert len(messages) == 1
+    assert "Stale" in messages[0] and "api.docs -> modules.agent.graph" in messages[0]
+    assert "only shrinks" in messages[0]
+    assert "scripts/baselines/packages.json" in messages[0]
