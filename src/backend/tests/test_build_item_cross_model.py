@@ -111,8 +111,8 @@ def test_hc_xmr_004_the_breaker_is_sonnet_high_in_a_scratch_worktree_with_no_ver
     p = call["prompt"]
     assert p.lstrip().startswith("Run `command -v codex` first"), p[:120]
     assert 'return "skipped: codex available"' in p
-    assert "scratch" in p and "git worktree add --detach /tmp/claude-1000/" in p
-    assert "git worktree remove" in p
+    assert "scratch" in p and "worktree add --detach /tmp/claude-1000/" in p
+    assert "worktree remove --force /tmp/claude-1000/" in p
     assert re.search(r"give no verdict", p, re.I) and "PASS" in p and "BLOCKER" in p  # no PASS / REVISE, no severity
     assert "never push" in p
     assert "never commit to the item branch" in p
