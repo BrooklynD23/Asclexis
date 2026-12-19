@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-18
 **Owner:** repository owner
-**Status:** PROPOSED, not executed. Three rows planned: INTERPRET-PREV-EARLIER (§A, READY), INTERPRET-STALE-CARDS (§B, READY after §A merges), RANGE-ORDER-BACKEND (§C, blocked: owner question RANGE-ORDER-BACKEND-Q1). No code is changed by this batch.
+**Status:** PROPOSED, not executed. Three rows planned: INTERPRET-PREV-EARLIER (§A, READY), INTERPRET-STALE-CARDS (§B, READY after §A merges), RANGE-ORDER-BACKEND (§C, READY after §B merges: the owner answered Q1 option 1 and Q2 yes on 2026-12-19). No code is changed by this batch.
 **Base measured:** origin/main @ 3c7fc6f2 (2026-12-18). Every file:line below was read at this base.
 **Refresh Trigger:** per row. A new commit on origin/main to a file in a row's Files table means re-reading that row's Evidence before it is built (each Task 0 runs the git log command).
 **Authority:** owner-decisions row PLAN-1214A-FOLLOWUPS (docs/capstone-report/owner-decisions-2026-09-27.md:700). The owner's answer there, verbatim: **"A-Q2 backend inverted ranges", "B-Q2 rebuild stale cards", "B-Q3 previous = earlier only"**. The same row says "The owner says when to build; each needs its own plan first". L0 relayed on 2026-12-18 that the owner now asks for the three rows to be built. That instruction is not in owner-decisions yet (see Notes for L0, item 1), so this plan does not quote it.
@@ -20,7 +20,7 @@
 |---|---|---|---|---|---|
 | INTERPRET-PREV-EARLIER | §A | READY | modules/interpret.py (the history query) | 1 | none |
 | INTERPRET-STALE-CARDS | §B | READY, builds after §A merges | modules/interpret.py (the stale-card check) | 3 | none |
-| RANGE-ORDER-BACKEND | §C | blocked: owner question RANGE-ORDER-BACKEND-Q1 | api/observations.py, api/documents.py, modules/interpret.py, modules/recommend.py, api/assistant.py (under the recommended option) | 4 | Q1 (which fix), Q2 (one-bound edit) |
+| RANGE-ORDER-BACKEND | §C | READY after §B merges (owner answered Q1, Q2 on 2026-12-19) | api/observations.py, api/documents.py, modules/interpret.py, modules/recommend.py, api/assistant.py (under the recommended option) | 4 | answered: Q1 option 1, Q2 yes |
 
 ## Parallelism and build order
 
@@ -317,7 +317,7 @@ What these tests cannot see: the frontend's cached copy of a card (§B7 item 6),
 
 ## C. RANGE-ORDER-BACKEND
 
-**Owner decision:** "A-Q2 backend inverted ranges" (docs/capstone-report/owner-decisions-2026-09-27.md:700, row PLAN-1214A-FOLLOWUPS). The question it answers: "backend reads legacy inverted ranges raw" (same line). The same row says: "RANGE-ORDER-BACKEND reads stored lab data". The queue row adds that which fix "needs an Opus plan and the owner's call first because it touches stored lab data". **The owner has not chosen the fix. This row is blocked on RANGE-ORDER-BACKEND-Q1.**
+**Owner decision:** "A-Q2 backend inverted ranges" (docs/capstone-report/owner-decisions-2026-09-27.md:700, row PLAN-1214A-FOLLOWUPS). The question it answers: "backend reads legacy inverted ranges raw" (same line). The same row says: "RANGE-ORDER-BACKEND reads stored lab data". The queue row adds that which fix "needs an Opus plan and the owner's call first because it touches stored lab data". **The owner chose option 1 on 2026-12-19 (RANGE-ORDER-BACKEND-Q1 "Order when read (Recommended)") and answered Q2 "Yes, in this row (Recommended)"; see owner-decisions.**
 
 Earlier owner answers on inverted ranges, quoted from owner-decisions:
 - RANGE-ORDER-STORE (:555), for new rows at extraction and import: "Swap the bounds; keep the printed text (Recommended)".

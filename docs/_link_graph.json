@@ -1613,6 +1613,9 @@
     "docs/plans/2026-12-18-batch-1218c-plan.md": [
       "docs/plans/2026-10-15-build-program/queue.md"
     ],
+    "docs/plans/2026-12-18-batch-1218d-plan.md": [
+      "docs/plans/2026-10-15-build-program/queue.md"
+    ],
     "docs/plans/2026-12-18-build-later-rows-plan.md": [
       "docs/plans/2026-10-15-build-program/queue.md"
     ],
@@ -4279,6 +4282,7 @@
       "docs/plans/2026-11-06-docs-audit-rows-plan.md",
       "docs/plans/2026-10-13-wearables-01-flag-router.md",
       "docs/plans/2026-10-13-wearables-02-contract-migration.md",
+      "docs/plans/2026-12-18-batch-1218d-plan.md",
       "docs/plans/2026-12-09-batch-1209a-plan.md",
       "docs/plans/2026-12-09-batch-1209b-docs-arch-plan.md",
       "docs/plans/2026-12-11-redact-name-gaps-plan.md",
