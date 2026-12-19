@@ -91,6 +91,9 @@
       "README.md",
       "AGENT.md"
     ],
+    "CONTEXT.md": [
+      "AGENT.md"
+    ],
     "CONTRIBUTING.md": [
       "docs/dev/setup.md",
       "docs/roles/devops-and-ci.md",
@@ -293,6 +296,9 @@
     ],
     "docs/Local_First_Medical_Results_Companion_PRD_v0_1.md": [
       "docs/roles/product-and-prd.md"
+    ],
+    "docs/adr/README.md": [
+      "AGENT.md"
     ],
     "docs/agentic/alignment-judge-prompt.md": [
       "docs/agentic/eval-cards/agentic-alignment.md"
@@ -3082,6 +3088,8 @@
       "docs/architecture/frontend.md",
       "docs/00_architecture_plans_index.md",
       "docs/roles/00_roles_index.md",
+      "CONTEXT.md",
+      "docs/adr/README.md",
       "openwiki/README.md",
       ".claude/skills/README.md",
       "skills/README.md",
