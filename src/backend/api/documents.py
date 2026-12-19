@@ -52,9 +52,8 @@ from modules.highlights import Highlight, derive_highlights
 from modules.import_structured import parse_fhir_bundle, parse_lab_csv
 from modules.normalize import NormalizeModule
 from modules.reference_range import (
-    NORMAL_FLAGS,
     observation_range_status,
-    ordered_range,
+    recalc_verified_flag,
     status_is_abnormal,
 )
 
@@ -1338,31 +1337,6 @@ async def reprocess_document(
     )
 
 
-def _plain_verify_recalc(obs: Observation) -> None:
-    """Recalculate flag/is_abnormal for a row checked by Verify all, as a plain single Verify does.
-
-    VERIFY-ALL-RECALC. Source of truth: the no-edit branch of
-    `api/observations.py::verify_observation` (a plain Verify has no real number
-    change, so the recalculation runs only for a row with no flag or a normal word,
-    `NORMAL_FLAGS`, and only when it has a value). Any other stored flag is kept
-    with its is_abnormal. Parity with that route is pinned by
-    `tests/test_verify_all_recalc.py::test_hc_var_001`. Keep the two in step.
-    """
-    keeps_flag = obs.flag is not None and obs.flag.strip().upper() not in NORMAL_FLAGS
-    if keeps_flag or obs.value is None:
-        return
-    range_low, range_high = ordered_range(obs.ref_low, obs.ref_high)  # RANGE-ORDER-BACKEND
-    if range_low is not None and obs.value < range_low:
-        obs.is_abnormal = True
-        obs.flag = "L"
-    elif range_high is not None and obs.value > range_high:
-        obs.is_abnormal = True
-        obs.flag = "H"
-    else:
-        obs.is_abnormal = False
-        obs.flag = None
-
-
 @router.post("/{document_id}/verify", response_model=DocumentVerifyResponse)
 async def verify_document(
     document_id: str,
@@ -1412,7 +1386,9 @@ async def verify_document(
         # is_abnormal is nullable; NULL and False both mean "not abnormal", so a NULL
         # that becomes False is not a change worth recording.
         before_flag, before_abnormal = obs.flag, bool(obs.is_abnormal)
-        _plain_verify_recalc(obs)
+        recalculated = recalc_verified_flag(obs.flag, obs.value, obs.ref_low, obs.ref_high)
+        if recalculated is not None:
+            obs.flag, obs.is_abnormal = recalculated
         row_fields = set()
         if before_flag != obs.flag:
             row_fields.add("flag")
