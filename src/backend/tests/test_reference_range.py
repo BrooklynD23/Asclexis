@@ -841,7 +841,7 @@ READER_KINDS = {
     "policy": "a policy that needs the ordered pair for its own bands; the side comes from the range module",
 }
 READERS = {
-    ("api/assistant.py", "_build_knowledge_fallback"): (3, "print", "print-only line :1895-1896; the label asks the side function"),
+    ("api/assistant.py", "_build_knowledge_fallback"): (3, "delegate", "ordered_range for the printed pair; the label asks the side function"),
     ("api/documents.py", "_run_extraction_pipeline"): (3, "store", "row constructor and observation_range_status"),
     ("api/documents.py", "_run_structured_import_pipeline"): (3, "store", "row constructor and observation_range_status"),
     ("api/documents.py", "verify_document"): (3, "delegate", "original_value_json snapshot and recalc_verified_flag"),

@@ -57,6 +57,7 @@ from modules.rag import (
 from modules.rag import (
     ResponseSegment as RagResponseSegment,
 )
+from modules.reference_range import ordered_range
 
 logger = logging.getLogger(__name__)
 
@@ -1893,7 +1894,7 @@ async def _build_knowledge_fallback(
                         date_str = f" (collected {obs.collected_at.strftime('%Y-%m-%d')})"
                     ref_str = ""
                     if obs.ref_low is not None and obs.ref_high is not None:
-                        ref_str = f"{obs.ref_low}–{obs.ref_high}"
+                        ref_str = "{}–{}".format(*ordered_range(obs.ref_low, obs.ref_high))
                         if obs.unit:
                             ref_str += f" {obs.unit}"
                     elif obs.ref_range_text:
