@@ -47,6 +47,7 @@ from .reference_range import (
     observation_range_status,
     ordered_range,
     status_is_abnormal,
+    value_side,
 )
 
 logger = logging.getLogger(__name__)
@@ -1190,13 +1191,14 @@ class InterpretModule:
 
         # Check against reference range, read low-to-high (RANGE-ORDER-BACKEND)
         ref_low, ref_high = ordered_range(ref_low, ref_high)
-        if ref_low is not None and value < ref_low:
+        side = value_side(value, ref_low, ref_high)
+        if side == "below":
             pct_below = (ref_low - value) / ref_low * 100 if ref_low > 0 else 100
             if pct_below > 20:
                 return "abnormal_low"
             return "borderline_low"
 
-        if ref_high is not None and value > ref_high:
+        if side == "above":
             pct_above = (value - ref_high) / ref_high * 100 if ref_high > 0 else 100
             if pct_above > 20:
                 return "abnormal_high"

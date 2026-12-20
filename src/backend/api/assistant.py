@@ -1903,12 +1903,12 @@ async def _build_knowledge_fallback(
                         flag_str = f"  **[{obs.flag.upper()}]**"
                     elif obs.is_abnormal:
                         # RANGE-ORDER-BACKEND: the label reads the pair low-to-high.
-                        from modules.reference_range import ordered_range
+                        from modules.reference_range import value_side
 
-                        label_low, label_high = ordered_range(obs.ref_low, obs.ref_high)
-                        if label_high is not None and obs.value > label_high:
+                        side = value_side(obs.value, obs.ref_low, obs.ref_high)
+                        if side == "above":
                             flag_str = "  **[HIGH]**"
-                        elif label_low is not None and obs.value < label_low:
+                        elif side == "below":
                             flag_str = "  **[LOW]**"
 
                     cite_idx = len(obs_citations) + 1

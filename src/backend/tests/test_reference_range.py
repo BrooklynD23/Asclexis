@@ -41,6 +41,7 @@ PUBLIC_NAMES = {
     "ordered_range",
     "recalc_verified_flag",
     "status_is_abnormal",
+    "value_side",
 }
 # Every function name the range logic has ever had outside the module (the swap had two copies).
 MOVED_FUNCTIONS = {"observation_range_status", "status_is_abnormal", "ordered_range", "_ordered_bounds"}
@@ -525,8 +526,8 @@ async def test_hc_rdm_013_plain_verify_audit_row_names_the_changed_fields(
 # RANGE-DOMAIN-READERS: the side a value sits on (below, above, inside) is read in one place,
 # modules/reference_range.py, and the severity check, the condition class and the assistant's
 # own-result label ask it. 021 and 023 characterize today's behaviour (green before the edit);
-# 020, 022 and 024 are the new guards (red before it). The side function is private by name
-# (`_value_side`) because HC-RDM-001 pins the module's public names and stays unedited.
+# 020, 022 and 024 are the new guards (red before it). The side function is public (`value_side`)
+# because test_layer_boundaries bans cross-module underscore imports; HC-RDM-001 lists it.
 
 SIDE_CASES = [
     # (value, ref_low, ref_high, side)
@@ -566,16 +567,16 @@ SIDE_CASES = [
 def test_hc_rdm_020_side_truth_table(value, low, high, want):
     import modules.reference_range as rr
 
-    assert rr._value_side(value, low, high) == want
+    assert rr.value_side(value, low, high) == want
 
 
 def test_hc_rdm_020_the_status_helper_reads_its_side_from_the_side_function(monkeypatch):
     import modules.reference_range as rr
 
     assert rr.observation_range_status(None, 85.0, 70.0, 100.0) == "within"
-    monkeypatch.setattr(rr, "_value_side", lambda *_a: "above")
+    monkeypatch.setattr(rr, "value_side", lambda *_a: "above")
     assert rr.observation_range_status(None, 85.0, 70.0, 100.0) == "above"
-    monkeypatch.setattr(rr, "_value_side", lambda *_a: "below")
+    monkeypatch.setattr(rr, "value_side", lambda *_a: "below")
     assert rr.observation_range_status(None, 85.0, 70.0, 100.0) == "below"
 
 
@@ -875,7 +876,7 @@ READERS = {
     ("modules/interpret.py", "<module>"): (1, "print", "prompt template line"),
     ("modules/interpret.py", "_assemble_context"): (2, "payload", "context copy"),
     ("modules/interpret.py", "_build_llm_prompt"): (4, "delegate", "ordered prompt bounds and observation_range_status"),
-    ("modules/interpret.py", "_classify_severity"): (7, "policy", "ordered_range for the 20% bands; the side from the range module"),
+    ("modules/interpret.py", "_classify_severity"): (6, "policy", "ordered_range for the 20% bands; the side from the range module"),
     ("modules/interpret.py", "_generate_interpretation"): (4, "delegate", "ordered_range, observation_range_status, no-range check"),
     ("modules/interpret.py", "_generate_panel_advice"): (2, "payload", "panel payload"),
     ("modules/interpret.py", "_saved_card_is_stale"): (3, "delegate", "observation_range_status"),
