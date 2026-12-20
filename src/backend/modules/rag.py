@@ -43,7 +43,7 @@ from .faithfulness import (
     FaithfulnessScorer,
 )
 from .interpret_safety import InterpretationSafetyGuard
-from .reference_range import observation_range_status
+from .reference_range import observation_range_status, ordered_range
 from .source_authority import (
     SourceAuthorityScorer,
     SourceMetadata,
@@ -428,7 +428,7 @@ USER QUESTION: {question}"""
                 ref_str = ""
                 if latest.ref_low is not None and latest.ref_high is not None:
                     unit_sfx = f" {latest.unit}" if latest.unit else ""
-                    ref_str = f"{latest.ref_low}–{latest.ref_high}{unit_sfx}"
+                    ref_str = "{}–{}{}".format(*ordered_range(latest.ref_low, latest.ref_high), unit_sfx)
                 elif latest.ref_range_text:
                     ref_str = latest.ref_range_text
 

@@ -832,7 +832,7 @@ def test_hc_rdm_023_bounds_zero_and_inverted_pair_keep_their_status(value, low, 
 READER_KINDS = {
     "field": "a field or parameter that carries the stored pair; no side is stated",
     "payload": "passes the stored pair through to a response, export or tool row; no side is stated",
-    "print": "prints the stored pair (RANGE-PRINT-ORDER, parked); no side is stated",
+    "print": "prints the pair; no side is stated (export._ref_text, row RANGE-EXPORT-PRINT-ORDER; the interpret.py prompt template, filled ordered)",
     "store": "writes the pair at store time, ordered by ordered_range; or hands it to the row constructor",
     "parse": "reads a printed range out of text; no side is stated",
     "delegate": "hands the pair to the range module (observation_range_status, ordered_range, recalc_verified_flag)",
@@ -841,7 +841,7 @@ READER_KINDS = {
     "policy": "a policy that needs the ordered pair for its own bands; the side comes from the range module",
 }
 READERS = {
-    ("api/assistant.py", "_build_knowledge_fallback"): (3, "print", "print-only line :1895-1896; the label asks the side function"),
+    ("api/assistant.py", "_build_knowledge_fallback"): (3, "delegate", "ordered_range for the printed pair; the label asks the side function"),
     ("api/documents.py", "_run_extraction_pipeline"): (3, "store", "row constructor and observation_range_status"),
     ("api/documents.py", "_run_structured_import_pipeline"): (3, "store", "row constructor and observation_range_status"),
     ("api/documents.py", "verify_document"): (3, "delegate", "original_value_json snapshot and recalc_verified_flag"),
@@ -884,7 +884,7 @@ READERS = {
     ("modules/interpret.py", "interpret_observation"): (2, "payload", "context copy"),
     ("modules/interpret.py", "interpret_panel"): (1, "delegate", "observation_range_status"),
     ("modules/interpret.py", "interpret_with_model"): (2, "payload", "context copy"),
-    ("modules/rag.py", "_get_observation_chunks"): (3, "print", "print-only line :429-431; observation_range_status at :447"),
+    ("modules/rag.py", "_get_observation_chunks"): (3, "delegate", "ordered_range for the printed pair; observation_range_status for the flag"),
     ("modules/recommend.py", "_classify_condition"): (13, "policy", "ordered_range for the percent bands and the 10% band; the side from the range module"),
     ("modules/recommend.py", "generate_panel_recommendations"): (3, "payload", "pass-through to the engine"),
     ("modules/recommend.py", "generate_recommendations"): (5, "payload", "parameters and the call to the condition class"),
