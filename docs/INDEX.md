@@ -1880,7 +1880,7 @@ Rows selected by the owner for planning (verbatim): "1-3 guardrails (Recommended
 
 **BATCH-1220A plan: range print order and stale-flag repair**
 
-Total 5 h. No row is over 4 h. Neither row edits an ask-first file. The recommended design for row 2 adds no migration.
+Total 6.5 h for rows 1-3. No row is over 4 h. No row edits an ask-first file. The design for row 2 adds no migration.
 
 ## `docs/plans/archive/HUMAN-BLOCKERS.md`
 

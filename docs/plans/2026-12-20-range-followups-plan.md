@@ -1,25 +1,28 @@
 # BATCH-1220A plan: range print order and stale-flag repair
 
-**Last Updated:** 2026-12-20
+**Last Updated:** 2026-12-20 (owner answers recorded)
 **Owner:** repository owner
-**Status:** PROPOSED (BATCH-1220A). RANGE-PRINT-ORDER is READY: it needs no owner question. RANGE-STALE-FLAG-REPAIR stays PLANNED: nothing is built until the owner approves this plan and answers the questions in "Owner questions". Its merge is the owner's.
+**Status:** APPROVED by the owner on 2026-12-20 (owner-decisions RSF-PLAN-Q, "Approve the plan (Recommended)"); the five owner questions are answered (see "Owner answers"). RANGE-PRINT-ORDER and RANGE-STALE-FLAG-REPAIR are READY; RANGE-STALE-FLAG-CONFIRM-UI is PLANNED (after the repair row); RANGE-EXPORT-PRINT-ORDER needs a plan. RANGE-STALE-FLAG-REPAIR's merge is the owner's. Earlier status: PROPOSED (BATCH-1220A).
 **Base measured:** origin/main @ `c322b07e` (the merge of #818). Every path, line, symbol and date below was read or measured there, with the command named, or is marked unverified.
 **Refresh Trigger:** any commit to modules/reference_range.py, api/observations.py, api/documents.py, api/assistant.py, modules/rag.py or modules/interpret.py after `c322b07e`; an owner answer to any question in "Owner questions"; draft #264 leaving draft (it edits api/assistant.py and modules/rag.py).
-**Authority:** owner answers RANGE-STALE-FLAG-Q "Plan a repair row (Recommended)" and RANGE-PRINT-ORDER-Q "Add a small row (Recommended)", both verbatim in owner-decisions (BATCH-1219D). RANGE-STALE-FLAG-Q licenses a planned row only; the owner approves the plan before anything is built.
+**Authority:** owner answers RANGE-STALE-FLAG-Q "Plan a repair row (Recommended)" and RANGE-PRINT-ORDER-Q "Add a small row (Recommended)" (BATCH-1219D), and RSF-PLAN-Q, RSF-TRIGGER-Q, RSF-UNPROVEN-Q, RSF-CARDS-Q and RPO-EXPORT-Q of 2026-12-20 (BATCH-1220A), all verbatim in owner-decisions.
 
 ## Summary
 
 | # | Row | What it does | est h | Depends on | Merge gate | Status |
 |---|---|---|---|---|---|---|
 | 1 | RANGE-PRINT-ORDER | the assistant's knowledge-fallback block and the RAG context print a stored range low-to-high | 1.5 | #804, #818 merged (met) | Opus safety review, CI green | READY |
-| 2 | RANGE-STALE-FLAG-REPAIR | an explicit, audited, profile-scoped repair clears an L or H flag that the old raw recalculation wrote for a value inside an upside-down stored range, only where the row proves the lab printed no L or H | 3.5 | #815 merged (met); owner plan approval and RSF-TRIGGER-Q, RSF-UNPROVEN-Q, RSF-CARDS-Q | owner merge | PLANNED |
+| 2 | RANGE-STALE-FLAG-REPAIR | an explicit, audited, profile-scoped repair clears an L or H flag that the old raw recalculation wrote for a value inside an upside-down stored range: where the row proves the lab printed no L or H, or (RSF-UNPROVEN-Q) where the row has no record of the printed flag and its flag is exactly the old formula's; it deletes the saved cards and panels of repaired rows | 3.5 | #815 merged (met); owner answers (met) | owner merge | READY |
+| 3 | RANGE-STALE-FLAG-CONFIRM-UI | the app shows the dry-run counts and a button that runs the repair (RSF-TRIGGER-Q) | 1.5 | RANGE-STALE-FLAG-REPAIR merged | Opus review, reviewer-ui, CI green | PLANNED |
+| 4 | RANGE-EXPORT-PRINT-ORDER | the doctor summary and visit-prep packet print the range low-to-high (RPO-EXPORT-Q) | not planned | RANGE-PRINT-ORDER merged | set by its plan | needs a plan |
 
-Total 5 h. No row is over 4 h. Neither row edits an ask-first file. The recommended design for row 2 adds no migration.
+Total 6.5 h for rows 1-3. No row is over 4 h. No row edits an ask-first file. The design for row 2 adds no migration.
 
 **What I am not sure of (read this before approving):**
 - Which code each patient's computer ran, and when. The app is local-first, so a merge date on main is not the date a patient's install changed. Row 2 therefore decides from what each row stores, never from a date.
 - How many rows are affected. No patient data was opened for this plan. The dry run of row 2 is the first count anyone will see.
 - The saved-card finding in row 2 ("Saved explanation cards") is from reading modules/interpret.py, not from a run. HC-RSF-012 is the run that proves or disproves it.
+- RSF-UNPROVEN-Q was answered against the recommendation: rows with no record of the printed flag are repaired when the flag matches the old formula. On code from 2026-11-03 to 2026-11-11 a lab-printed "L" or "H" was kept by a plain Verify, so such a row can be cleared when the lab's flag happens to equal the formula's. The owner accepted that; each such change is audited with the basis "formula_match", so it can be found and restored.
 
 ## Measurements and evidence
 
@@ -54,11 +57,13 @@ All at origin/main `c322b07e`, 2026-12-20, from the repo root unless a row says 
 ## Recommended build order
 
 1. RANGE-PRINT-ORDER now: it is READY and shares no product file with row 2 (row 2 edits api/observations.py and modules/reference_range.py; this row edits api/assistant.py and modules/rag.py). Both rows edit tests/test_reference_range.py (different READERS lines), so the second to merge rebases.
-2. RANGE-STALE-FLAG-REPAIR after the owner approves this plan and answers its questions.
+2. RANGE-STALE-FLAG-REPAIR beside it (READY; plan approved by RSF-PLAN-Q; owner merge).
+3. RANGE-STALE-FLAG-CONFIRM-UI after RANGE-STALE-FLAG-REPAIR merges.
+4. RANGE-EXPORT-PRINT-ORDER: a planner writes its plan first; build after RANGE-PRINT-ORDER merges.
 
 ## Not planned here (candidates only, no row)
 
-- **The doctor summary and visit-prep packet.** modules/export.py:71-79 (_ref_text) prints a stored pair as stored; it is called at :218 (doctor summary) and :645 (visit-prep packet). The brief keeps it out of RANGE-PRINT-ORDER. The owner's RANGE-PRINT-ORDER-Q text named the doctor summary, so this is put to the owner as RPO-EXPORT-Q, which does not block row 1.
+- **The doctor summary and visit-prep packet.** modules/export.py:71-79 (_ref_text) prints a stored pair as stored; it is called at :218 (doctor summary) and :645 (visit-prep packet). Kept out of RANGE-PRINT-ORDER. Owner RPO-EXPORT-Q "Separate small row (Recommended)": queue row RANGE-EXPORT-PRINT-ORDER, which needs its own plan. That text goes to a third party and is redacted at strict, so its plan changes only the print order and never modules/redaction.py.
 - **A disagree card that outlives its disagreement, outside the repair.** The same stale-check gap as in row 2 (the "within", "above" and "below" checks never look for the disagree sentence) should also hit a row whose number the patient corrects after its card was built under "disagrees". Read from the code, not reproduced. Candidate row KEPT-FLAG-CARD-STALE: one more clause in the stale check, its own tests. It is in modules/interpret.py, so it would need the Opus safety review.
 - **The FHIR export** prints the stored pair as two fields (modules/fhir_export.py:134-137), so a legacy inverted row yields a low above its high. It is a full-fidelity structured export, not text; no row proposed.
 - **A general rule that Verify recalculates a flag the app itself wrote.** That changes the owner-ruled Verify rule (VERIFY-KEEPS-FLAG) for every row, not only this leftover. Not proposed.
@@ -137,7 +142,7 @@ HC-RPO-002, -004, -005 and -006 are characterization: written and run GREEN on m
 
 ## RANGE-STALE-FLAG-REPAIR
 
-**Goal.** Rows that the old raw recalculation flagged L or H for a value inside an upside-down stored range read as within range again, with an audit row for each change. A flag the lab printed is never touched.
+**Goal.** Rows that the old raw recalculation flagged L or H for a value inside an upside-down stored range read as within range again, with an audit row for each change. A flag the snapshot shows the lab printed is never touched; a row with no record of the printed flag is repaired only when its flag is exactly the old formula's (RSF-UNPROVEN-Q).
 
 **The problem, as stored.** Before #804, a Verify recalculated a row with no flag or a normal word by comparing the value with the stored bounds raw. For 85 against a pair stored as 99/70, 85 < 99 gave "L" and is_abnormal true; a value equal to the stored low (99) gave "H". Since #804 the pair is read as 70/99 and 85 is inside, but recalc_verified_flag keeps a non-normal flag on every later plain Verify (keeps_flag, modules/reference_range.py:99), and the readers say "disagrees". So the row shows SENTENCE_FLAG_RANGE_DISAGREE ("The flag printed on your report and the printed range disagree...") although nothing was printed, and it counts as abnormal wherever is_abnormal is read, the doctor summary's "Values Outside Reference Range" list included.
 
@@ -145,20 +150,20 @@ HC-RPO-002, -004, -005 and -006 are characterization: written and run GREEN on m
 - A snapshot with a "flag" key (first Verify on code from 2026-11-11 on) records the flag as it stood before any recalculation: the printed one.
 - A snapshot without that key (first Verify on older code) does not say what was printed. On code before 2026-11-03 every Verify overwrote the flag, so the lab's flag was already lost; on code between 2026-11-03 and 2026-11-11 a printed L or H was kept. A patient's install date is unknown, so those rows cannot be told apart.
 
-**The check (one pure function in modules/reference_range.py, beside recalc_verified_flag).** It takes the snapshot text, flag, is_abnormal, value, ref_low and ref_high and answers "repair", "unproven" or nothing. All must hold for "repair":
+**The check (one pure function in modules/reference_range.py, beside recalc_verified_flag).** It takes the snapshot text, flag, is_abnormal, value, ref_low and ref_high and answers "proven", "formula_match" or nothing. All must hold for "proven":
 1. value is not None; ref_low and ref_high are both set and ref_low > ref_high (stored upside down).
 2. flag is exactly "L" or "H" (the only strings the old recalculation wrote) and is_abnormal is true.
 3. flag equals what the old raw recalculation gives from the stored row: "L" when value < ref_low, else "H" when value > ref_high. This pins the bug's own signature and is what makes a rollback exact.
 4. value_side(value, ref_low, ref_high) is "inside".
 5. the snapshot parses as a JSON object with a "flag" key whose value is null or a NORMAL_FLAGS word (after strip and upper).
 
-When 1-4 hold and the snapshot has no "flag" key, the answer is "unproven" (RSF-UNPROVEN-Q). Any other snapshot (a printed L, H, LOW, A..., missing, unparseable) gives nothing. The new values are recalc_verified_flag(snapshot flag, value, ref_low, ref_high), which is (None, False) for an inside value: what a Verify of that row writes today.
+When 1-4 hold and the snapshot parses as a JSON object without a "flag" key, the answer is "formula_match" (RSF-UNPROVEN-Q, "Repair if formula matches"): it is repaired too, with that basis recorded. Check 3 is the formula match and is never skipped. Any other snapshot (a printed L, H, LOW, A..., missing, unparseable) gives nothing. So the answers are "proven" (check 5 holds), "formula_match" or nothing. The new values are recalc_verified_flag(snapshot flag, value, ref_low, ref_high), which is (None, False) for an inside value: what a Verify of that row writes today.
 
 **Options for how the repair runs.**
 
 | Option | How | For | Against |
 |---|---|---|---|
-| A. Explicit repair route (**recommended**) | POST /observations/repair-range-flags on the existing observations router; dry run unless the body says otherwise | nothing changes without a request; a dry run shows the count first; per-row master audit; ProfileDbSession scoping and auth come from the router's dependencies; testable over HTTP; no migration, no ask-first file | something has to call it (RSF-TRIGGER-Q) |
+| A. Explicit repair route (**recommended; chosen**: RSF-PLAN-Q, RSF-TRIGGER-Q) | POST /observations/repair-range-flags on the existing observations router; dry run unless the body says otherwise | nothing changes without a request; a dry run shows the count first; per-row master audit; ProfileDbSession scoping and auth come from the router's dependencies; testable over HTTP; no migration, no ask-first file | something has to call it: RANGE-STALE-FLAG-CONFIRM-UI (RSF-TRIGGER-Q, "Patient confirms in app (Recommended)") |
 | B. One-shot profile migration | a data-only revision in migrations/profile (dual-Alembic rule: a new profile revision with a linear down_revision after 020_wearables) | runs once per vault with no UI | **a migration: human verification**; it runs at the login gate, where a fault can refuse the vault; the master audit DB is not reachable from a profile migration, so no per-row audit row; a downgrade has to rebuild the old flags |
 | C. Correct on read | each reader treats a matching row as unflagged | no write | every reader of flag and is_abnormal has to carry it (recurring-failures mode 9); the CSV and FHIR exports and a later Verify still see L |
 | D. Re-verify path | let a plain Verify recalculate a flag the snapshot proves was not printed | uses the Verify path | changes the owner-ruled Verify rule; an already-verified row with no edit never reaches the recalculation (VERIFY-SINGLE-NOOP), so the patient would have to undo and verify each row |
@@ -168,66 +173,122 @@ Option A is the most conservative: it writes only on an explicit request, after 
 **Design (option A).**
 - Request body: dry_run, default true. A body of {} changes nothing.
 - Read: the current profile's observations through ProfileDbSession only, prefiltered in SQL with positive conditions only (flag in ("L", "H"), is_abnormal is true, value, ref_low, ref_high and original_value_json not null, ref_low > ref_high), then the pure check on each row. The master get_db session is used for audit rows only.
-- Dry run: response lists repair ids and unproven ids; one audit row through audit_and_commit and log_profile_event with details reason "RANGE-STALE-FLAG-REPAIR", trigger "dry_run", observation_count and skipped_count. No profile write.
-- Repair: (1) audit_intent status "started" with reason, observation_ids and observation_count, committed before any write, so a failed audit write stops the repair (AUDIT-ORDER D); (2) set flag None and is_abnormal False on each "repair" row; value, the bounds, original_value_json, user_verified, verified_at and version stay as they are (version counts patient edits; updated_at moves by its onupdate); (3) under RSF-CARDS-Q's recommended answer, delete in the same transaction the saved lab_interpretations row of each repaired observation and each saved panel_interpretations row whose observation_ids_json lists one; (4) commit the profile database; (5) one log_observation_event per repaired row, event "range_flag_repair", details changed_fields ["flag", "is_abnormal"] and reason; then audit_intent "completed" with the same observation_count. Only allowlisted keys and no values (AUDIT-PHI-001).
-- Under RSF-UNPROVEN-Q's recommended answer, "unproven" rows are reported and never written.
+- Dry run: the response gives the proven and formula-match counts separately (proven_count, formula_match_count) and the ids of each; one audit row through audit_and_commit and log_profile_event with details reason "RANGE-STALE-FLAG-REPAIR", trigger "dry_run", observation_count (proven) and match_count (formula match). No profile write.
+- Repair: (1) audit_intent status "started" with reason, observation_ids, observation_count and match_count, committed before any write, so a failed audit write stops the repair (AUDIT-ORDER D); (2) set flag None and is_abnormal False on each "proven" and "formula_match" row; value, the bounds, original_value_json, user_verified, verified_at and version stay as they are (version counts patient edits; updated_at moves by its onupdate); (3) RSF-CARDS-Q "Delete; rebuild on view (Recommended)": in the same profile transaction, through ProfileDbSession only, delete the saved lab_interpretations row of each repaired observation and each saved panel_interpretations row whose observation_ids_json (parsed as JSON, never matched as text) lists one; (4) commit the profile database; (5) one log_observation_event per repaired row, event "range_flag_repair", details changed_fields ["flag", "is_abnormal"], reason "RANGE-STALE-FLAG-REPAIR" and decision "proven" or "formula_match" (the basis); then audit_intent "completed" with observation_count, match_count and item_count (the saved cards and panels deleted). Only allowlisted keys (core/audit.py:72-115) and no values (AUDIT-PHI-001).
+- The card deletion is done in api/observations.py with the two model classes (models/interpretation.py, read, not edited). It needs no change to modules/interpret.py: the next card or panel read finds no saved row and builds one through the existing path. No ask-first file is involved.
 - Idempotent by construction: a repaired row has no flag, so check 2 fails on a second run.
 - Rollback: a code revert removes the route; repaired rows stay repaired. To restore the old state of a row, its id is in the audit, and check 3 means its old values are the raw formula on the stored value and pair (unchanged by the repair) with is_abnormal true. HC-RSF-013 proves that for the grid. Deleted cards are derived and rebuild on the next view. No restore code is shipped.
-- Who calls the route is RSF-TRIGGER-Q. Under its recommended answer a later frontend row (RANGE-STALE-FLAG-REPAIR-UI, about 1.5 h, added to the queue only after the answer) shows the dry-run count and a button. That row is not licensed here.
+- Who calls the route: RSF-TRIGGER-Q "Patient confirms in app (Recommended)". The frontend row RANGE-STALE-FLAG-CONFIRM-UI (section below) shows the dry-run counts and a button. This row licenses no frontend file.
 
-**Saved explanation cards.** After the repair the row reads "within". A template card built after #804 for this row holds only the disagree sentence (modules/interpret.py:1040-1041), and the stale check does not look for that sentence once the status is "within" (:741, :777-782). So the card would keep saying the printed flag and range disagree. A saved panel skips a member with no saved card (:845-846), so deleting only the card can leave the panel's attention line. RSF-CARDS-Q asks whether the repair deletes both; the next view rebuilds them through the existing force path (:306-309). Model-written cards are deleted on the same rule: they were written from the false flag.
+**Saved explanation cards (RSF-CARDS-Q: delete; rebuild on view).** After the repair the row reads "within". A template card built after #804 for this row holds only the disagree sentence (modules/interpret.py:1040-1041), and the stale check does not look for that sentence once the status is "within" (:741, :777-782). So the card would keep saying the printed flag and range disagree. A saved panel skips a member with no saved card (:845-846), so deleting only the card can leave the panel's attention line. The owner chose to delete both in the repair; the next view rebuilds them (for a card, the path at :295-315 finds no saved row). Model-written cards are deleted on the same rule: they were written from the false flag.
 
 **Files.**
 
 | Path | new/edit | Scope |
 |---|---|---|
 | `src/backend/modules/reference_range.py` | edit | one new pure check beside recalc_verified_flag; nothing existing changes |
-| `src/backend/api/observations.py` | edit | one new route function and its request and response models; the verify, unverify, list and trend routes are not touched |
+| `src/backend/api/observations.py` | edit | one new route function, its request and response models, and one import line for the two interpretation model classes; the verify, unverify, list and trend routes are not touched |
 | `src/backend/tests/test_reference_range.py` | edit | one new READERS entry for the new route (kind "delegate") |
-| `src/backend/tests/test_range_stale_flag_repair.py` | new | HC-RSF-001..015 |
+| `src/backend/tests/test_range_stale_flag_repair.py` | new | HC-RSF-001..018 |
 
-Read, not edited: core/audit.py (ask-first; called only), api/documents.py, modules/interpret.py, models/observation.py, models/interpretation.py, tests/support/routes.py. No file under src/backend/migrations under option A.
+Read, not edited: core/audit.py (ask-first; called only), api/documents.py, modules/interpret.py, models/observation.py, models/interpretation.py, tests/support/routes.py. If the build finds the card deletion needs modules/interpret.py, a card table change or any ask-first file, it stops and reports; it is not licensed here. No file under src/backend/migrations under option A.
 
 **Tests first (HC-RSF, in the new file).** Route tests go through HTTP with tests/support/routes.py::route_client and real per-profile databases (profile_db), as CLAUDE.md §4 requires.
 
 | ID | Assertion | What it would catch |
 |---|---|---|
-| HC-RSF-001 | the pure check over a grid: snapshot (none, unparseable, no "flag" key, null, "N", "NORMAL", "L", "H", "LOW", "A"), flag (None, "L", "H", "LOW", "l"), is_abnormal (true, false, None), pair (inverted, ordered, one bound, none, 0.0 bound), value (below, at the true low, inside, at the stored low, above, None); "repair" and "unproven" only in the documented cells | a check broader than the bug |
+| HC-RSF-001 | the pure check over a grid: snapshot (none, unparseable, a JSON list, no "flag" key, null, "N", "NORMAL", "L", "H", "LOW", "A"), flag (None, "L", "H", "LOW", "l"), is_abnormal (true, false, None), pair (inverted, ordered, one bound, none, 0.0 bound), value (below, at the true low, inside, at the stored low, above, None); "proven" and "formula_match" only in the documented cells | a check broader than the bug |
 | HC-RSF-002 | over HTTP: rows whose snapshot flag is L, H, LOW, HH or A are unchanged in every column after a repair | touching a lab-printed flag |
-| HC-RSF-003 | POST with {} is a dry run: 200, ids listed, the profile database unchanged column for column, one audit row with trigger "dry_run" | a default that writes |
+| HC-RSF-003 | POST with {} is a dry run: 200, proven and formula-match counts and ids reported separately, the profile database unchanged column for column, one audit row with trigger "dry_run", observation_count and match_count | a default that writes; counts merged into one |
 | HC-RSF-004 | repair of 85 against 99/70, snapshot flag null: flag None, is_abnormal false; value, bounds, original_value_json, user_verified, verified_at and version unchanged | a repair that rewrites more than it must |
-| HC-RSF-005 | audit: started before the write, completed after, one observation event per repaired row with changed_fields ["flag", "is_abnormal"]; no "_scrubbed" key, no value or analyte in any detail | missing or leaking audit |
+| HC-RSF-005 | audit: started before the write, completed after (with item_count of deleted cards and panels), one observation event per repaired row with changed_fields ["flag", "is_abnormal"] and decision "proven" or "formula_match" matching the row; no "_scrubbed" key, no value or analyte in any detail | missing or leaking audit; the wrong basis recorded |
 | HC-RSF-006 | the started audit write fails: 500 and no profile row changed | an unaudited repair |
 | HC-RSF-007 | a second POST repairs nothing and writes no observation event | not idempotent |
 | HC-RSF-008 | two profiles, each with an affected row: a session for A changes only A's row | broken per-profile scoping |
 | HC-RSF-009 | real_auth: no session gives 401; a session for another profile cannot reach A's rows | a broken dependency (recurring-failures mode 1) |
-| HC-RSF-010 | an "unproven" row (snapshot without "flag") is listed and not written | the unproven tier written by mistake |
+| HC-RSF-010 | formula match over HTTP: 85 against 99/70, flag "L", snapshot without a "flag" key: repaired to flag None and is_abnormal false, audited with decision "formula_match", counted in formula_match_count and not in proven_count | the RSF-UNPROVEN-Q path missing |
 | HC-RSF-011 | after a repair, GET /observations/{id} shows flag null and is_abnormal false, observation_range_status is "within", and the trend point's flag_range_disagree is false | readers still disagreeing |
-| HC-RSF-012 | a saved template card holding the disagree sentence and a saved panel listing the row: before the repair the card read returns the disagree sentence; after it, both saved rows are gone and the next card read over HTTP holds the within sentence; cards of other rows are untouched | the stale card left behind |
+| HC-RSF-012 | a saved template card holding the disagree sentence and a saved panel listing the row: before the repair the card read returns the disagree sentence; after it, both saved rows are gone and the next card read over HTTP holds the within sentence; cards and panels of other rows are untouched, including a panel whose id list only contains the repaired id as a substring of another id | the stale card left behind; a text match deleting the wrong panel |
 | HC-RSF-013 | for every grid row repaired, the raw formula on the stored row with is_abnormal true gives back the pre-repair flag and is_abnormal | a rollback that cannot be exact |
 | HC-RSF-014 | undo then Verify on a repaired row keeps flag null and is_abnormal false | the bug coming back on the next Verify |
 | HC-RSF-015 | rows with NULL flag, NULL is_abnormal, NULL value or NULL snapshot in the same profile are neither matched nor errors | SQL three-valued logic (recurring-failures mode 7) |
+| HC-RSF-016 | formula match refused: a row with a snapshot without a "flag" key, inverted pair and inside value, whose flag is "H" where the old formula gives "L" (and the reverse, and "LOW", "HH", "A") is left unchanged and counted nowhere | a formula-match path that skips check 3 |
+| HC-RSF-017 | formula match keeps every other guard: a snapshot without a "flag" key with an ordered pair, an outside value, is_abnormal false, or a missing value is left unchanged | a formula-match path that skips checks 1, 2 or 4 |
+| HC-RSF-018 | the card deletion is scoped: a repair in profile A deletes no saved card or panel in profile B, and a dry run deletes none | card deletion outside the repair or the profile |
 
-HC-RSF-012's "before" half is run on main's code first: it proves the stale card exists. If it does not, the builder reports that and the card deletion is dropped, not kept speculatively.
+HC-RSF-012's "before" half is run on main's code first: it proves the stale card exists. If it does not, the builder reports it and still deletes the cards, as the owner chose (RSF-CARDS-Q); the report says the deletion guards against a case not reproduced.
 
 **Acceptance (from src/backend).**
 1. `HF_HUB_OFFLINE=1 ~/venvs/asclexis-311/bin/python -m pytest tests/test_range_stale_flag_repair.py tests/test_reference_range.py tests/test_verify_keeps_flag.py tests/test_verify_all_recalc.py tests/test_interpret_stale_cards.py tests/test_value_range_compare.py tests/test_function_size.py tests/test_layer_boundaries.py -q -p no:cacheprovider` passes, output pasted.
-2. Mutations in a scratch worktree, each pasted RED: drop check 5 (HC-RSF-002); drop the ref_low > ref_high check (HC-RSF-001); make dry_run default false (HC-RSF-003); skip the started audit (HC-RSF-005, -006); skip the card deletion (HC-RSF-012).
+2. Mutations in a scratch worktree, each pasted RED: treat a printed L or H snapshot as formula-match (HC-RSF-002); drop the ref_low > ref_high check (HC-RSF-001, -017); drop check 3 (HC-RSF-016); make dry_run default false (HC-RSF-003); record "proven" for every row (HC-RSF-005); skip the started audit (HC-RSF-005, -006); skip the card deletion (HC-RSF-012).
 3. `git diff --name-only $(git merge-base origin/main HEAD)..HEAD -- migrations core` prints nothing.
 4. `git diff --stat $(git merge-base origin/main HEAD)..HEAD` lists only the four files above.
 5. The full backend suite: collected count and delta against the CLAUDE.md baseline, reported.
 
 **What a green suite could miss.** A writer of flag or original_value_json added after `c322b07e` (re-run both greps of Measurements at Task 0). Chat answers and exported files made before the repair still quote the old flag; they are not changed. A patient who has backups restores the old flag with the backup, and the repair would then find it again. The master audit commit follows the profile commit, as in the Verify route, so a crash between them leaves a started row without its completed row: that is the honest record, not a silent change.
 
-**Ask-first / human verification.** No ask-first file under option A: core/audit.py is called, not edited. A build that finds it needs an ask-first file, or a migration, stops. Option B would add a profile migration, which is human verification. The row writes stored patient data, so the merge is the owner's, always; the Opus safety review runs before it.
+**Ask-first / human verification.** No ask-first file under option A: core/audit.py is called, not edited; the card deletion uses the model classes in api/observations.py. A build that finds it needs an ask-first file, modules/interpret.py, or a migration, stops. Option B (a profile migration, human verification) was not chosen. The row writes stored patient data, so the merge is the owner's, always; the Opus safety review runs before it.
 
-**Parallel.** After the owner's answers. Never beside another open PR that edits api/observations.py or modules/reference_range.py.
+**Parallel.** Never beside another open PR that edits api/observations.py or modules/reference_range.py.
 
 ---
 
-## Owner questions
+## RANGE-STALE-FLAG-CONFIRM-UI
 
-Four questions for RANGE-STALE-FLAG-REPAIR; nothing in that row is built until all four are answered. One question about a print site outside RANGE-PRINT-ORDER; it does not block either row. Each is ready for AskUserQuestion: question, header, options with label and description.
+**Goal.** RSF-TRIGGER-Q "Patient confirms in app (Recommended)": when the dry run finds rows to repair, the app says how many saved flags would change (proven and formula-match counts, in plain words) and offers one button that runs the repair. Nothing changes until the button is pressed. With nothing to repair, nothing is shown.
+
+**Design.**
+- Two calls in the observations service: the dry run (POST with {}) and the repair (POST with dry_run false), plus a react-query hook for each, beside the existing verify hooks.
+- One small notice component, mounted once on the Results page. It reads the dry run on mount, shows the counts and the button when either count is above zero, and after a successful repair invalidates the observation and interpretation queries so the page re-reads.
+- Wording says the app's own earlier calculation set these flags from an upside-down range; no medical claim, no advice.
+- The exact mount point and hook names are confirmed by the builder at Task 0 against the Results page as it is then.
+
+**Files.**
+
+| Path | new/edit | Scope |
+|---|---|---|
+| `src/frontend/src/services/observations.ts` | edit | the two calls and their hooks |
+| `src/frontend/src/services/index.ts` | edit | export the two hooks |
+| `src/frontend/src/components/results/StaleFlagRepairNotice.tsx` | new | the notice |
+| `src/frontend/src/pages/ResultsPage.tsx` | edit | one import and one mount line |
+| `src/frontend/src/__tests__/StaleFlagRepairNotice.test.tsx` | new | HC-RSFU-001..004 |
+| `src/frontend/e2e/stale-flag-repair.spec.ts` | new | HC-RSFU-005 |
+
+**Tests first (HC-RSFU).**
+
+| ID | Assertion | What it would catch |
+|---|---|---|
+| HC-RSFU-001 | counts 0 and 0: nothing renders | a notice with nothing to do |
+| HC-RSFU-002 | counts 2 and 1: the notice shows both counts and one button; no repair call before the click | a repair without consent |
+| HC-RSFU-003 | click: exactly one repair call with dry_run false; the observation and interpretation queries are invalidated; the notice goes | a double submit; a stale page |
+| HC-RSFU-004 | the repair call fails: an error is shown and the button can be pressed again | a silent failure |
+| HC-RSFU-005 | e2e on a seeded profile with one affected row: the notice appears, the button is pressed, the row's card no longer shows the disagree sentence after reload | the notice never mounted (recurring-failures mode 10) |
+
+**Acceptance (from src/frontend).** The vitest file and the e2e spec pass, output pasted; the notice's vitest goes RED with the mount line removed and with the click handler calling the dry run; `git diff --stat` against the merge-base lists only the files above.
+
+**What a green suite could miss.** Another page that should also show the notice; wording a patient misreads. reviewer-ui reads the wording.
+
+**Ask-first / human verification.** None. Merge gate: Opus review, reviewer-ui, CI green.
+
+**Parallel.** After RANGE-STALE-FLAG-REPAIR merges (it calls that route). Never beside another open PR that edits ResultsPage.tsx or services/observations.ts.
+
+---
+
+## Owner answers
+
+All five questions were answered by the owner on 2026-12-20 through an L0 AskUserQuestion in the cloud session; recorded in owner-decisions (BATCH-1220A). Labels are verbatim. The questions as first drafted stay below.
+
+| Question | Owner answer (verbatim) | Recommended? | Effect |
+|---|---|---|---|
+| RSF-PLAN-Q | "Approve the plan (Recommended)" | yes | the plan is approved; RANGE-STALE-FLAG-REPAIR is READY, owner merge |
+| RSF-TRIGGER-Q | "Patient confirms in app (Recommended)" | yes | the backend route stays option A; new PLANNED row RANGE-STALE-FLAG-CONFIRM-UI |
+| RSF-UNPROVEN-Q | "Repair if formula matches" | **no** | rows with no record of the printed flag are repaired when every other check holds and the flag equals the old formula's; the dry run counts them apart and the audit records the basis "formula_match"; HC-RSF-010, -016, -017 |
+| RSF-CARDS-Q | "Delete; rebuild on view (Recommended)" | yes | the repair deletes the saved cards and panels of repaired rows in the same audited transaction, ProfileDbSession only; HC-RSF-012, -018 |
+| RPO-EXPORT-Q | "Separate small row (Recommended)" | yes | new row RANGE-EXPORT-PRINT-ORDER (needs a plan) for the doctor summary and visit-prep text; its plan does not touch modules/redaction.py |
+
+## Owner questions (as drafted, BATCH-1220A; all answered)
+
+Four questions for RANGE-STALE-FLAG-REPAIR and one about a print site outside RANGE-PRINT-ORDER. The owner was asked with L0's wording, which is recorded verbatim in owner-decisions; the drafts below are kept for the options' descriptions.
 
 **RSF-PLAN-Q (blocks RANGE-STALE-FLAG-REPAIR).** Header "Repair plan". "The repair plan clears a saved L or H flag only when all of these hold: the saved original shows the lab printed no L or H, the stored range is upside down, the value is inside it read low-to-high, and the flag is exactly what the old calculation gave. Each change gets an audit row, and nothing changes until something asks for it (a dry run comes first). Approve this design?"
 - **"Approve the plan (Recommended)"**: the backend row is built as planned; you merge it.
@@ -254,5 +315,5 @@ Four questions for RANGE-STALE-FLAG-REPAIR; nothing in that row is built until a
 
 ## Notes for L0 (not owner questions)
 
-- The queue row RANGE-DOMAIN-READERS still says "waiting on depends_on" although #818 merged as `c322b07e`; RANGE-DOMAIN-VERIFY likewise for #815 `1a847a96`. That is the post-merge batch's edit, not this plan's.
+- The queue rows RANGE-DOMAIN-VERIFY (#815 `1a847a96`) and RANGE-DOMAIN-READERS (#818 `c322b07e`) said "waiting on depends_on" after their merges; marked done in this batch at L0's request, history kept.
 - RANGE-STALE-FLAG-REPAIR's history cell names keeps_flag at api/observations.py:630-635. #815 moved it to modules/reference_range.py:99; the cell keeps its history and says so.
