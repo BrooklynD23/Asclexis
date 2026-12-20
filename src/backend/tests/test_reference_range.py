@@ -519,3 +519,409 @@ async def test_hc_rdm_013_plain_verify_audit_row_names_the_changed_fields(
     [row] = audit_rows(master)
     details = json.loads(row.details_json) if row.details_json else None
     assert (details or {}).get("changed_fields") == want_fields
+
+
+# HC-RDM-020..024 --------------------------------------------------------------------------------
+# RANGE-DOMAIN-READERS: the side a value sits on (below, above, inside) is read in one place,
+# modules/reference_range.py, and the severity check, the condition class and the assistant's
+# own-result label ask it. 021 and 023 characterize today's behaviour (green before the edit);
+# 020, 022 and 024 are the new guards (red before it). The side function is private by name
+# (`_value_side`) because HC-RDM-001 pins the module's public names and stays unedited.
+
+SIDE_CASES = [
+    # (value, ref_low, ref_high, side)
+    (60.0, 70.0, 100.0, "below"),
+    (70.0, 70.0, 100.0, "inside"),  # equal to a bound is inside
+    (85.0, 70.0, 100.0, "inside"),
+    (100.0, 70.0, 100.0, "inside"),
+    (120.0, 70.0, 100.0, "above"),
+    (-1.0, 0.0, 10.0, "below"),  # 0.0 is a real bound, not a missing one
+    (0.0, 0.0, 10.0, "inside"),
+    (0.0, None, 0.0, "inside"),
+    (0.1, None, 0.0, "above"),
+    (-5.0, None, 0.0, "inside"),
+    (1.0, 0.0, 0.0, "above"),
+    (60.0, 70.0, None, "below"),  # one-sided low
+    (70.0, 70.0, None, "inside"),
+    (120.0, 70.0, None, "inside"),
+    (120.0, None, 100.0, "above"),  # one-sided high
+    (100.0, None, 100.0, "inside"),
+    (60.0, None, 100.0, "inside"),
+    (85.0, None, None, None),  # no pair
+    (None, 70.0, 100.0, None),  # no value
+    (None, None, None, None),
+    (None, 70.0, None, None),
+    (60.0, 100.0, 70.0, "below"),  # inverted pair (100, 70): read low-to-high
+    (70.0, 100.0, 70.0, "inside"),
+    (85.0, 100.0, 70.0, "inside"),
+    (100.0, 100.0, 70.0, "inside"),
+    (120.0, 100.0, 70.0, "above"),
+]
+
+
+# HC-RDM-020 -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value, low, high, want", SIDE_CASES)
+def test_hc_rdm_020_side_truth_table(value, low, high, want):
+    import modules.reference_range as rr
+
+    assert rr._value_side(value, low, high) == want
+
+
+def test_hc_rdm_020_the_status_helper_reads_its_side_from_the_side_function(monkeypatch):
+    import modules.reference_range as rr
+
+    assert rr.observation_range_status(None, 85.0, 70.0, 100.0) == "within"
+    monkeypatch.setattr(rr, "_value_side", lambda *_a: "above")
+    assert rr.observation_range_status(None, 85.0, 70.0, 100.0) == "above"
+    monkeypatch.setattr(rr, "_value_side", lambda *_a: "below")
+    assert rr.observation_range_status(None, 85.0, 70.0, 100.0) == "below"
+
+
+# HC-RDM-021 -------------------------------------------------------------------------------------
+# Characterization over GRID_VALUES x GRID_BOUNDS, generated ONCE by running main's unmodified
+# code and pasted in as literals. One string per grid value, in GRID_VALUES order
+# (60, 70, 85, 100, 120, None). An "!" entry is the exception class the code raised on main:
+# a value of None never reaches these readers (interpret returns early, both recommend callers
+# skip it, the assistant query filters it out), so it is pinned, not endorsed.
+SEVERITY_TABLE = {
+    "both": ["borderline_low", "normal", "normal", "normal", "borderline_high", "normal"],
+    "low": ["borderline_low", "normal", "normal", "normal", "normal", "normal"],
+    "high": ["normal", "normal", "normal", "normal", "borderline_high", "normal"],
+    "none": ["normal", "normal", "normal", "normal", "normal", "normal"],
+    "inverted": ["borderline_low", "normal", "normal", "normal", "borderline_high", "normal"],
+}
+CONDITION_TABLE = {
+    "both": ["borderline_low", "borderline_low", "normal", "borderline_high", "borderline_high", "!TypeError"],
+    "low": ["borderline_low", "normal", "normal", "normal", "normal", "!TypeError"],
+    "high": ["normal", "normal", "normal", "normal", "borderline_high", "!TypeError"],
+    "none": ["normal", "normal", "normal", "normal", "normal", "normal"],
+    "inverted": ["borderline_low", "borderline_low", "normal", "borderline_high", "borderline_high", "!TypeError"],
+}
+# The label is read from a stored row, and the assistant query keeps only rows with a value, so
+# the grid has five values. "H" and "L" are the marks; "-" is a result line with no mark.
+LABEL_TABLE = {
+    "both": "L---H",
+    "low": "L----",
+    "high": "----H",
+    "none": "-----",
+    "inverted": "L---H",
+}
+
+
+def _outcome(call) -> str:
+    try:
+        return call()
+    except Exception as exc:  # the class is the characterized outcome
+        return "!" + type(exc).__name__
+
+
+@pytest.mark.parametrize("bname", list(GRID_BOUNDS))
+def test_hc_rdm_021_severity_matches_the_characterized_grid(bname):
+    from modules.interpret import InterpretModule
+
+    module, (low, high) = InterpretModule(), GRID_BOUNDS[bname]
+    got = [_outcome(lambda v=v: module._classify_severity(v, low, high, None)) for v in GRID_VALUES]
+    assert got == SEVERITY_TABLE[bname]
+
+
+@pytest.mark.parametrize("bname", list(GRID_BOUNDS))
+def test_hc_rdm_021_condition_class_matches_the_characterized_grid(bname):
+    from modules.recommend import RecommendationEngine
+
+    engine, (low, high) = RecommendationEngine(), GRID_BOUNDS[bname]
+    got = [_outcome(lambda v=v: engine._classify_condition(v, low, high)) for v in GRID_VALUES]
+    assert got == CONDITION_TABLE[bname]
+
+
+async def _label_letters(request, db, profile_db, obs, values, low, high) -> str:
+    """The mark the real _build_knowledge_fallback prints for each value: H, L, "-" or "x"."""
+    from api.assistant import _build_knowledge_fallback
+
+    letters = ""
+    for v in values:
+        obs.value, obs.ref_low, obs.ref_high = v, low, high
+        await profile_db.commit()
+        profile_db.expire_all()
+        response = await _build_knowledge_fallback(request, PROFILE, db, profile_db)
+        line = next((ln for ln in response.full_response.splitlines() if "**Your result**" in ln), None)
+        letters += (
+            "x" if line is None else "H" if "**[HIGH]**" in line else "L" if "**[LOW]**" in line else "-"
+        )
+    return letters
+
+
+@pytest.mark.asyncio
+async def test_hc_rdm_021_assistant_label_matches_the_characterized_grid(profile_db):
+    from sqlalchemy.pool import StaticPool
+
+    from api.assistant import ChatRequest
+    from core.database import Base
+    from models.knowledge_base import BiomarkerKnowledge
+    from modules.knowledge_loader import get_knowledge_loader
+    from scripts.seed_knowledge_base import BIOMARKER_DATA
+
+    engine = create_async_engine("sqlite+aiosqlite://", connect_args={"check_same_thread": False},
+                                 poolclass=StaticPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    master_db = AsyncSession(engine, expire_on_commit=False)
+    get_knowledge_loader().clear_cache()  # the process-wide cache would hide the master DB row
+    try:
+        data = next(d for d in BIOMARKER_DATA if d["analyte_canonical"] == "ldl_cholesterol")
+        master_db.add(BiomarkerKnowledge(id=str(uuid.uuid4()), **data))
+        await master_db.commit()
+        doc_id = await _seed_doc(profile_db)
+        # One verified, abnormal, unflagged row: the only kind that reaches the label branch.
+        obs = Observation(id=str(uuid.uuid4()), profile_id=PROFILE, doc_id=doc_id,
+                          analyte_canonical="ldl_cholesterol", analyte_raw="LDL", value=85.0,
+                          unit="mg/dL", ref_low=70.0, ref_high=100.0, flag=None, is_abnormal=True,
+                          user_verified=True, version=1, collected_at=EARLIER)
+        profile_db.add(obs)
+        await profile_db.commit()
+        request = ChatRequest(question="What is my LDL?")
+        got = {
+            bname: await _label_letters(request, master_db, profile_db, obs, GRID_VALUES[:5], low, high)
+            for bname, (low, high) in GRID_BOUNDS.items()
+        }
+    finally:
+        get_knowledge_loader().clear_cache()
+        await master_db.close()
+        await engine.dispose()
+    assert got == LABEL_TABLE
+
+
+# HC-RDM-022 -------------------------------------------------------------------------------------
+# No function under api/ or modules/ (the range module apart) compares a value against a reference
+# bound. A compare is flagged when one operand names a value and another names a bound: a stored
+# bound name, or any local that `ordered_range(...)` was unpacked into (the assistant's label_low,
+# label_high, the card's range_low, range_high, prompt_low, prompt_high). An operand's names are
+# every name inside it, so `value < ref_low + range_size * 0.1` is flagged; a call's arguments are
+# not looked into, except a plain `float(...)`-style cast.
+#
+# NOT a side check, allowed by construction: a bound against a constant (`ref_low > 0`, the
+# percent-band divide guard) or a bound against a bound (`ref_low > ref_high`); neither names a value.
+# Allowlisted by exact source text: the 10% borderline band of recommend._classify_condition, the
+# one policy that is not "which side" (a value inside the range, near an edge).
+
+SIDE_BOUND_NAMES = {"ref_low", "ref_high", "range_low", "range_high"}
+CAST_CALLS = {"float", "int", "abs", "round"}
+BAND_ALLOWLIST = {
+    ("modules/recommend.py", "_classify_condition", "value < ref_low + range_size * 0.1"),
+    ("modules/recommend.py", "_classify_condition", "value > ref_high - range_size * 0.1"),
+}
+
+
+def _operand_names(node: ast.AST) -> set[str]:
+    names: set[str] = set()
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, ast.Name):
+            names.add(n.id)
+        elif isinstance(n, ast.Attribute):
+            names.add(n.attr)
+        elif isinstance(n, ast.Call):
+            if isinstance(n.func, ast.Name) and n.func.id in CAST_CALLS:
+                stack.extend(n.args)
+            continue
+        stack.extend(ast.iter_child_nodes(n) if not isinstance(n, ast.Attribute) else [])
+    return names
+
+
+def _side_compares(tree: ast.AST) -> list[tuple[str, int, str]]:
+    """(enclosing function, line, source) of every value-against-bound compare."""
+    found: list[tuple[str, int, str]] = []
+
+    def walk(node: ast.AST, scope: str, aliases: set[str]) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            scope, aliases = node.name, set(aliases)
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            func = node.value.func
+            if getattr(func, "id", getattr(func, "attr", None)) == "ordered_range":
+                for target in node.targets:
+                    elts = target.elts if isinstance(target, ast.Tuple) else [target]
+                    aliases.update(e.id for e in elts if isinstance(e, ast.Name))
+        if isinstance(node, ast.Compare):
+            operands = [_operand_names(n) for n in [node.left, *node.comparators]]
+            bounds = SIDE_BOUND_NAMES | aliases
+            if any("value" in o for o in operands) and any(o & bounds for o in operands):
+                found.append((scope, node.lineno, ast.unparse(node)))
+        for child in ast.iter_child_nodes(node):
+            walk(child, scope, aliases)
+
+    walk(tree, "<module>", set())
+    return found
+
+
+def test_hc_rdm_022_the_detector_flags_a_side_check_and_allows_the_rest():
+    flagged = (
+        "def f(obs, value):\n"
+        "    label_low, label_high = ordered_range(obs.ref_low, obs.ref_high)\n"
+        "    if obs.value > label_high:\n        pass\n"
+        "    if value < ref_low + range_size * 0.1:\n        pass\n"
+        "    if float(value) <= obs.ref_low:\n        pass\n"
+    )
+    assert [(s, ln) for s, ln, _ in _side_compares(ast.parse(flagged))] == [("f", 3), ("f", 5), ("f", 7)]
+    allowed = (
+        "def f(ref_low, ref_high, value, pct):\n"
+        "    if ref_low > 0 and ref_high > ref_low:\n        pass\n"
+        "    if pct > 20 or range_size > 0:\n        pass\n"
+        "    if obs(value) < 3 or in_kb_unit < critical_low:\n        pass\n"
+        "    if label(value, ref_low) == 'x':\n        pass\n"
+    )
+    assert _side_compares(ast.parse(allowed)) == []
+
+
+def test_hc_rdm_022_no_reader_compares_a_value_against_a_reference_bound():
+    leaks = []
+    for root in ("api", "modules"):
+        for path in sorted((BACKEND_DIR / root).rglob("*.py")):
+            if path == MODULE_PATH or "__pycache__" in path.parts:
+                continue
+            for scope, line, src in _side_compares(ast.parse(path.read_text(encoding="utf-8"))):
+                if (_rel(path), scope, src) not in BAND_ALLOWLIST:
+                    leaks.append(f"{_rel(path)}:{line} in {scope}: {src}")
+    assert not leaks, (
+        "these compare a value against a reference bound; the side is read in "
+        "modules/reference_range.py:\n" + "\n".join(leaks)
+    )
+
+
+def test_hc_rdm_022_the_band_allowlist_still_matches_real_code():
+    path = BACKEND_DIR / "modules" / "recommend.py"
+    got = {(_rel(path), scope, src) for scope, _ln, src in _side_compares(ast.parse(path.read_text(encoding="utf-8")))}
+    assert BAND_ALLOWLIST <= got, "the allowlisted band compares moved or changed: re-read them"
+
+
+# HC-RDM-023 -------------------------------------------------------------------------------------
+
+
+def test_hc_rdm_023_status_truth_table_holds_after_delegation():
+    # The HC-VRC-001 table (tests/test_value_range_compare.py, unedited), run against the module's
+    # own helper: the side now comes from the side function, the words and the mapping do not.
+    import modules.reference_range as rr
+    from tests.test_value_range_compare import ARGS, TABLE
+
+    assert len(TABLE) > 100
+    bad = [(f, p, want, rr.observation_range_status(f, *ARGS[p]))
+           for f, p, want in TABLE if rr.observation_range_status(f, *ARGS[p]) != want]
+    assert bad == []
+
+
+@pytest.mark.parametrize(
+    "value, low, high, want",
+    [(70.0, 70.0, 100.0, "within"), (100.0, 70.0, 100.0, "within"), (-1.0, 0.0, None, "below"),
+     (0.0, None, 0.0, "within"), (0.1, None, 0.0, "above"), (85.0, 100.0, 70.0, "within"),
+     (60.0, 100.0, 70.0, "below"), (120.0, 100.0, 70.0, "above")],
+)
+def test_hc_rdm_023_bounds_zero_and_inverted_pair_keep_their_status(value, low, high, want):
+    import modules.reference_range as rr
+
+    assert rr.observation_range_status(None, value, low, high) == want
+
+
+# HC-RDM-024 -------------------------------------------------------------------------------------
+# The reader list (RANGE-ORDER-BACKEND Task 0, docs/plans/2026-12-18-build-later-rows-plan.md
+# C1/C3/C5), re-run on the working tree: every line under api/ and modules/ that names ref_low or
+# ref_high, counted per (file, innermost def or class). modules/reference_range.py is the range
+# module. A new hit, or a changed count, fails: a reader that names the pair is either one of the
+# kinds below, or it reads the side from the range module.
+READER_KINDS = {
+    "field": "a field or parameter that carries the stored pair; no side is stated",
+    "payload": "passes the stored pair through to a response, export or tool row; no side is stated",
+    "print": "prints the stored pair (RANGE-PRINT-ORDER, parked); no side is stated",
+    "store": "writes the pair at store time, ordered by ordered_range; or hands it to the row constructor",
+    "parse": "reads a printed range out of text; no side is stated",
+    "delegate": "hands the pair to the range module (observation_range_status, ordered_range, recalc_verified_flag)",
+    "edit": "the Verify edit: bound-against-bound or writes the sent bound; recalculation is the range module's",
+    "chart": "the chart's one band, picked from several rows (two reports, not one misprinted range)",
+    "policy": "a policy that needs the ordered pair for its own bands; the side comes from the range module",
+}
+READERS = {
+    ("api/assistant.py", "_build_knowledge_fallback"): (3, "print", "print-only line :1895-1896; the label asks the side function"),
+    ("api/documents.py", "_run_extraction_pipeline"): (3, "store", "row constructor and observation_range_status"),
+    ("api/documents.py", "_run_structured_import_pipeline"): (3, "store", "row constructor and observation_range_status"),
+    ("api/documents.py", "verify_document"): (3, "delegate", "original_value_json snapshot and recalc_verified_flag"),
+    ("api/export.py", "_fetch_observations"): (2, "payload", "full-fidelity export (owner D3)"),
+    ("api/medications.py", "CorrelatedObservation"): (2, "field", "response model"),
+    ("api/medications.py", "get_medication_correlations"): (2, "payload", "response payload"),
+    ("api/observations.py", "ObservationResponse"): (2, "field", "response model"),
+    ("api/observations.py", "ObservationVerify"): (2, "field", "request model"),
+    ("api/observations.py", "TrendPoint"): (3, "field", "response model"),
+    ("api/observations.py", "TrendResponse"): (2, "field", "response model"),
+    ("api/observations.py", "from_model"): (2, "payload", "ObservationResponse copy"),
+    ("api/observations.py", "get_analyte_trend"): (24, "chart", "chart band and per-point pass-through; flag_range_disagree goes through observation_range_status"),
+    ("api/observations.py", "list_observations"): (1, "delegate", "observation_range_status for abnormal_only"),
+    ("api/observations.py", "verify_observation"): (22, "edit", "bound-against-bound guard, bound writes, recalc_verified_flag"),
+    ("api/pinboards.py", "_observation_dict"): (2, "payload", "pinboard payload"),
+    ("modules/agent/nodes/draft.py", "_range_sentences"): (1, "delegate", "reads the row's pair, then ordered_range and the status helper"),
+    ("modules/agent/tools/query_observations.py", "ObservationRow"): (2, "field", "tool row model"),
+    ("modules/agent/tools/query_observations.py", "run"): (2, "payload", "tool row"),
+    ("modules/analytics.py", "TrendDataPoint"): (2, "field", "chart point model"),
+    ("modules/analytics.py", "prepare_chart_data"): (5, "chart", "the latest point's band"),
+    ("modules/export.py", "_ref_text"): (1, "print", "prints the stored range"),
+    ("modules/export.py", "export_csv"): (2, "payload", "full-fidelity CSV (owner D3)"),
+    ("modules/extract.py", "ExtractModule"): (2, "parse", "regex group names, not compares"),
+    ("modules/extract.py", "ExtractedObservation"): (2, "field", "extracted row model"),
+    ("modules/extract.py", "__post_init__"): (1, "store", "orders the pair at store time"),
+    ("modules/extract.py", "_parse_table_row"): (6, "parse", "printed range from a table row"),
+    ("modules/extract.py", "_parse_text_line"): (15, "parse", "printed range from a text line"),
+    ("modules/fhir_export.py", "build_observation"): (4, "payload", "FHIR export prints what is stored"),
+    ("modules/import_structured.py", "<module>"): (2, "parse", "CSV header aliases"),
+    ("modules/import_structured.py", "_map_fhir_observation"): (8, "store", "FHIR range, ordered at store time"),
+    ("modules/import_structured.py", "parse_lab_csv"): (5, "store", "CSV range, ordered at store time"),
+    ("modules/interpret.py", "<module>"): (1, "print", "prompt template line"),
+    ("modules/interpret.py", "_assemble_context"): (2, "payload", "context copy"),
+    ("modules/interpret.py", "_build_llm_prompt"): (4, "delegate", "ordered prompt bounds and observation_range_status"),
+    ("modules/interpret.py", "_classify_severity"): (7, "policy", "ordered_range for the 20% bands; the side from the range module"),
+    ("modules/interpret.py", "_generate_interpretation"): (4, "delegate", "ordered_range, observation_range_status, no-range check"),
+    ("modules/interpret.py", "_generate_panel_advice"): (2, "payload", "panel payload"),
+    ("modules/interpret.py", "_saved_card_is_stale"): (3, "delegate", "observation_range_status"),
+    ("modules/interpret.py", "_saved_panel_is_stale"): (1, "delegate", "observation_range_status"),
+    ("modules/interpret.py", "interpret_observation"): (2, "payload", "context copy"),
+    ("modules/interpret.py", "interpret_panel"): (1, "delegate", "observation_range_status"),
+    ("modules/interpret.py", "interpret_with_model"): (2, "payload", "context copy"),
+    ("modules/rag.py", "_get_observation_chunks"): (3, "print", "print-only line :429-431; observation_range_status at :447"),
+    ("modules/recommend.py", "_classify_condition"): (13, "policy", "ordered_range for the percent bands and the 10% band; the side from the range module"),
+    ("modules/recommend.py", "generate_panel_recommendations"): (3, "payload", "pass-through to the engine"),
+    ("modules/recommend.py", "generate_recommendations"): (5, "payload", "parameters and the call to the condition class"),
+    ("modules/verify.py", "<module>"): (2, "field", "editable field names"),
+    ("modules/verify.py", "VerificationPayload"): (2, "field", "payload model"),
+    ("modules/verify.py", "validate_edit_value"): (1, "field", "editable field names"),
+}
+NAMES_PAIR = re.compile(r"ref_low|ref_high")
+
+
+def _pair_hits() -> dict[tuple[str, str], int]:
+    hits: dict[tuple[str, str], int] = {}
+    for root in ("api", "modules"):
+        for path in sorted((BACKEND_DIR / root).rglob("*.py")):
+            if path == MODULE_PATH or "__pycache__" in path.parts:
+                continue
+            source = path.read_text(encoding="utf-8")
+            spans = [
+                (n.lineno, n.end_lineno, n.name)
+                for n in ast.walk(ast.parse(source))
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            ]
+            for number, text in enumerate(source.splitlines(), 1):
+                if NAMES_PAIR.search(text):
+                    inside = [s for s in spans if s[0] <= number <= s[1]]
+                    scope = min(inside, key=lambda s: s[1] - s[0])[2] if inside else "<module>"
+                    hits[(_rel(path), scope)] = hits.get((_rel(path), scope), 0) + 1
+    return hits
+
+
+def test_hc_rdm_024_every_reader_that_names_the_pair_is_listed():
+    assert {kind for _n, kind, _r in READERS.values()} <= set(READER_KINDS)
+    assert all(reason for _n, _k, reason in READERS.values())
+    got = _pair_hits()
+    unlisted = sorted(set(got) - set(READERS))
+    stale = sorted(set(READERS) - set(got))
+    changed = sorted(k for k in set(got) & set(READERS) if got[k] != READERS[k][0])
+    assert not (unlisted or stale or changed), (
+        f"unlisted readers: {unlisted}; listed but gone: {stale}; "
+        f"changed counts: {[(k, got[k], READERS[k][0]) for k in changed]}"
+    )
