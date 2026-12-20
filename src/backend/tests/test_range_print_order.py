@@ -161,3 +161,73 @@ async def test_hc_rpo_006_fallback_label_on_an_inverted_pair_is_identical_to_mai
         [line] = result_lines
         got[value] = "HIGH" if "**[HIGH]**" in line else "LOW" if "**[LOW]**" in line else "none"
     assert got == {60.0: "LOW", 85.0: "none", 120.0: "HIGH"}
+
+
+# HC-RPO-003 / 004 / RAG half of 005 and 006 ------------------------------------------------------
+
+
+async def _rag_lines(profile_db) -> tuple[list[str], list[str]]:
+    """The "Reference" and "Flag" lines of the RAG "YOUR RESULTS" chunk."""
+    from modules.rag import RAGModule
+
+    chunks = await RAGModule()._get_observation_chunks(
+        query="What is my LDL?",
+        profile_id=PROFILE,
+        selected_analytes=[ANALYTE],
+        from_date=None,
+        to_date=None,
+        profile_db=profile_db,
+    )
+    assert len(chunks) == 1
+    lines = chunks[0].text.splitlines()
+    return ([ln for ln in lines if ln.startswith("Reference")],
+            [ln for ln in lines if ln.startswith("Flag")])
+
+
+@pytest.mark.asyncio
+async def test_hc_rpo_003_rag_chunk_prints_an_inverted_pair_low_to_high(profile_db):
+    await _seed(profile_db, value=85.0, low=99.0, high=70.0, unit="mg/dL")
+    from modules.rag import RAGModule
+
+    [chunk] = await RAGModule()._get_observation_chunks(
+        query="What is my LDL?", profile_id=PROFILE, selected_analytes=[ANALYTE],
+        from_date=None, to_date=None, profile_db=profile_db,
+    )
+    assert f"70.0{EN_DASH}99.0 mg/dL" in chunk.text
+    assert f"99.0{EN_DASH}70.0" not in chunk.text
+
+
+@pytest.mark.asyncio
+async def test_hc_rpo_004_rag_chunk_ordered_pair_is_byte_identical_to_main(profile_db):
+    await _seed(profile_db, value=85.0, low=70.0, high=99.0, unit="mg/dL")
+    ref_lines, _ = await _rag_lines(profile_db)
+    assert ref_lines == [f"Reference    : 70.0{EN_DASH}99.0 mg/dL"]
+
+
+@pytest.mark.asyncio
+async def test_hc_rpo_005_rag_one_bound_and_text_only_are_identical_to_main(profile_db):
+    obs = await _seed(profile_db, value=85.0, low=70.0, high=None)
+    got = {}
+    for name, fields in {
+        "low_only": dict(ref_low=70.0, ref_high=None, ref_range_text=None),
+        "high_only": dict(ref_low=None, ref_high=99.0, ref_range_text=None),
+        "text_only": dict(ref_low=None, ref_high=None, ref_range_text="70-99 mg/dL (adult)"),
+    }.items():
+        await _set(profile_db, obs, **fields)
+        got[name], _ = await _rag_lines(profile_db)
+    assert got == {
+        "low_only": [],
+        "high_only": [],
+        "text_only": ["Reference    : 70-99 mg/dL (adult)"],
+    }
+
+
+@pytest.mark.asyncio
+async def test_hc_rpo_006_rag_flag_on_an_inverted_pair_is_identical_to_main(profile_db):
+    obs = await _seed(profile_db, value=85.0, low=99.0, high=70.0)
+    got = {}
+    for value in (60.0, 85.0, 120.0):
+        await _set(profile_db, obs, value=value)
+        _, flag_lines = await _rag_lines(profile_db)
+        got[value] = flag_lines
+    assert got == {60.0: ["Flag         : LOW"], 85.0: [], 120.0: ["Flag         : HIGH"]}
