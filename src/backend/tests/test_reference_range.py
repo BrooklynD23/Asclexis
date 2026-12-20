@@ -40,6 +40,7 @@ PUBLIC_NAMES = {
     "observation_range_status",
     "ordered_range",
     "recalc_verified_flag",
+    "stale_range_flag_basis",
     "status_is_abnormal",
     "value_side",
 }
