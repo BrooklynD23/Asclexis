@@ -53,10 +53,18 @@ import api.observations as obs_api
 import models  # noqa: F401  (registers tables on Base.metadata)
 from api.interpretations import router as interpretations_router
 from api.observations import router as observations_router
+from core import security as core_security
+from core.auth import create_session_token
 from core.database import Base
-from core.profile_database import ProfileDatabaseBase
+from core.profile_database import (
+    ProfileDatabaseBase,
+    ProfileDatabaseConnection,
+    get_profile_db_manager,
+)
+from core.token_revocation import TokenRevocationList
 from models import Document, LabInterpretation, Observation
 from models.audit import AuditLog
+from models.profile import Profile
 from models.interpretation import PanelInterpretation
 from modules.interpret import SENTENCE_FLAG_RANGE_DISAGREE, SENTENCE_WITHIN, InterpretModule
 from modules.knowledge_loader import get_knowledge_loader
@@ -376,6 +384,21 @@ async def test_hc_rsf_003_an_empty_body_is_a_dry_run_that_reports_both_counts(va
     }
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flag", ["false", "no", "off", "0", 0, "n", None],
+                         ids=["str-false", "str-no", "str-off", "str-0", "int-0", "str-n", "null"])
+async def test_hc_rsf_003b_a_dry_run_that_is_not_a_real_boolean_is_422_and_changes_nothing(vault, flag):
+    """`dry_run` is strict: pydantic's lax bool would read "false", "no", "off", "0", 0 or "n"
+    as False and start a repair. Would not notice: a client that sends the right JSON false
+    (HC-RSF-004 owns that)."""
+    sm = await vault.profile()
+    await _seed(sm, flag="L", snapshot=SNAP_NULL)
+    before = await _all_rows(sm)
+    resp = _call(vault, sm, "POST", URL, soft=True, json={"dry_run": flag})
+    assert resp.status_code == 422, resp.text
+    assert await _all_rows(sm) == before and await _audit(vault) == []
+
+
 # ── HC-RSF-004: a repair rewrites flag and is_abnormal, nothing else ─────────
 
 
@@ -559,6 +582,9 @@ async def test_hc_rsf_009_no_session_is_401_and_nothing_changes(vault, headers, 
 
 @pytest.mark.asyncio
 async def test_hc_rsf_009b_another_profiles_session_cannot_reach_as_rows(vault):
+    """Would not notice: ProfileDbSession routing a session to its own vault. `route_client`
+    always hands the route A's database, so this proves only the route's profile_id filter;
+    HC-RSF-009c owns the routing."""
     sm = await vault.profile(PROFILE)
     await _seed(sm, flag="L", snapshot=SNAP_NULL)  # profile-a's row
     before = await _all_rows(sm)
@@ -567,6 +593,52 @@ async def test_hc_rsf_009b_another_profiles_session_cannot_reach_as_rows(vault):
         assert resp.status_code == 200, resp.text
         assert resp.json()["proven_count"] == 0 and resp.json()["formula_match_count"] == 0
     assert await _all_rows(sm) == before
+
+
+def _open_vault(monkeypatch, profile_id: str, sm: async_sessionmaker) -> None:
+    """Make `sm` the profile's open vault in the real manager, as login does."""
+    connection = ProfileDatabaseConnection(
+        profile_id=profile_id, engine=sm.kw["bind"], session_maker=sm, _encryption_key=b"0" * 32,
+    )
+    monkeypatch.setitem(get_profile_db_manager()._connections, profile_id, connection)
+
+
+@pytest.mark.asyncio
+async def test_hc_rsf_009c_a_real_session_for_b_is_routed_to_bs_vault_and_leaves_a_alone(
+    vault, monkeypatch
+):
+    """The real bearer check and the REAL `get_profile_db_session`: no profile-DB override.
+    Both vaults are open connections in the real manager and the token is minted by the real
+    `create_session_token` for B. The repair must change B's row in B's file and nothing in A's.
+    Would not notice: a SQLCipher key (the suite runs unencrypted), or a token for a profile
+    whose vault is not open (that is a 401 from the manager, not exercised here)."""
+    monkeypatch.setattr(core_security, "_jwt_secret_cache", "test-secret-" + "x" * 32)
+    monkeypatch.setattr(core_security, "_jwt_revocation_list",
+                        TokenRevocationList(vault.tmp_path / "revocations" / ".jwt_revoked.json"))
+    sm_a, sm_b = await vault.profile(PROFILE), await vault.profile(OTHER)
+    for who in (PROFILE, OTHER):
+        vault.master.add(Profile(id=who, display_name=who, encryption_key_id="k" * 36,
+                                 created_at=OBS_AT, updated_at=OBS_AT))
+    await vault.master.commit()
+    for who, sm in ((PROFILE, sm_a), (OTHER, sm_b)):
+        _open_vault(monkeypatch, who, sm)
+    a_row = await _seed(sm_a, flag="L", snapshot=SNAP_NULL)
+    b_row = await _seed(sm_b, flag="L", snapshot=SNAP_NULL, profile=OTHER, doc=f"doc-{OTHER}")
+    a_before = await _all_rows(sm_a)
+    token_b = create_session_token(SimpleNamespace(id=OTHER, display_name=OTHER)).access_token
+    headers = {"Authorization": f"Bearer {token_b}"}
+
+    dry = _call(vault, None, "POST", URL, real_auth=True, headers=headers, json={})
+    assert dry.status_code == 200, dry.text
+    assert dry.json()["proven_ids"] == [b_row]  # B's vault was read, not A's
+    assert await _all_rows(sm_a) == a_before
+
+    resp = _call(vault, None, "POST", URL, real_auth=True, headers=headers, json={"dry_run": False})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["proven_ids"] == [b_row]
+    assert await _all_rows(sm_a) == a_before and a_before[a_row]["flag"] == "L"
+    b_after = await _row(sm_b, b_row)
+    assert b_after["flag"] is None and b_after["is_abnormal"] is False
 
 
 # ── HC-RSF-010 / 016 / 017: the formula-match path ───────────────────────────
