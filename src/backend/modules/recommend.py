@@ -18,7 +18,7 @@ from .knowledge_loader import (
     KnowledgeLoader,
     get_knowledge_loader,
 )
-from .reference_range import ordered_range
+from .reference_range import ordered_range, value_side
 
 logger = logging.getLogger(__name__)
 
@@ -251,11 +251,12 @@ class RecommendationEngine:
         if ref_low is None and ref_high is None:
             return "normal"
 
-        # Check for out of range
-        is_low = ref_low is not None and value < ref_low
-        is_high = ref_high is not None and value > ref_high
+        # A missing value is never "normal": value_side reads it as nothing to compare.
+        if value is None:
+            raise TypeError("a missing value cannot be classified")
+        side = value_side(value, ref_low, ref_high)
 
-        if is_low:
+        if side == "below":
             # Check how far below
             if ref_low > 0:
                 pct_below = (ref_low - value) / ref_low * 100
@@ -264,7 +265,7 @@ class RecommendationEngine:
                 return "borderline_low"
             return "low"
 
-        if is_high:
+        if side == "above":
             # Check how far above
             if ref_high > 0:
                 pct_above = (value - ref_high) / ref_high * 100
