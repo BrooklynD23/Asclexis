@@ -22,6 +22,26 @@ def ordered_range(ref_low, ref_high):
     return ref_low, ref_high
 
 
+def _value_side(value, ref_low, ref_high):
+    """Which side of a stored range a value sits on (RANGE-DOMAIN-READERS).
+
+    Returns "below", "above" or "inside", or None when there is nothing to compare: no value,
+    or neither bound. The pair is read low-to-high (ordered_range). A value equal to a bound is
+    inside, a bound of 0.0 is a real bound, and low is checked first. The one place a value is
+    compared against a stored bound; readers that need the ordered pair for a percent band still
+    take it from ordered_range and ask this only for the side. Private by name: HC-RDM-001 pins
+    the module's public names.
+    """
+    ref_low, ref_high = ordered_range(ref_low, ref_high)
+    if value is None or (ref_low is None and ref_high is None):
+        return None
+    if ref_low is not None and value < ref_low:
+        return "below"
+    if ref_high is not None and value > ref_high:
+        return "above"
+    return "inside"
+
+
 # Words (after strip().upper()) that mean "within range". A plain Verify
 # recalculates a row with a value whose stored flag is one of these, or that
 # has no flag; any other stored flag is kept, even one that disagrees with
@@ -48,15 +68,7 @@ def observation_range_status(flag, value, ref_low, ref_high, has_range_text=Fals
     range exists only as text cannot be compared, and nothing says it is normal, so that
     case is "keep" (today's sentence by the stored is_abnormal), not "normal_uncompared".
     """
-    ref_low, ref_high = ordered_range(ref_low, ref_high)
-    if value is None or (ref_low is None and ref_high is None):
-        place = None
-    elif ref_low is not None and value < ref_low:
-        place = "below"
-    elif ref_high is not None and value > ref_high:
-        place = "above"
-    else:
-        place = "inside"
+    place = _value_side(value, ref_low, ref_high)
 
     if flag is None:
         return {"above": "above", "below": "below", "inside": "within"}.get(place, "keep")
