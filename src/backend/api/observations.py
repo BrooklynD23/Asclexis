@@ -21,12 +21,13 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.audit import audit_and_commit, log_observation_event
+from core.audit import audit_and_commit, audit_intent, log_observation_event, log_profile_event
 from core.auth import ProfileDbSession, RequireAuth, Session
 from core.database import get_db
 from core.denial_audit import audit_denial
 from core.time import NaiveUtcDatetime, utcnow
 from models import Document, Observation
+from models.interpretation import LabInterpretation, PanelInterpretation
 from modules.normalize import (
     canonical_unit_for,
     convert_to_canonical,
@@ -37,6 +38,7 @@ from modules.reference_range import (
     observation_range_status,
     ordered_range,  # noqa: F401 - read as router attributes by unedited tests (HC-RDM-004)
     recalc_verified_flag,
+    stale_range_flag_basis,
     status_is_abnormal,
 )
 
@@ -159,6 +161,22 @@ class ObservationVerify(BaseModel):
     ref_high: Optional[float] = None
     collected_at: Optional[NaiveUtcDatetime] = None
     notes: Optional[str] = None
+
+
+class RepairRangeFlagsRequest(BaseModel):
+    """Body of POST /observations/repair-range-flags. A body of {} (or none) is a dry run."""
+    dry_run: bool = True
+
+
+class RepairRangeFlagsResponse(BaseModel):
+    """What a dry run would repair, or what a repair did (RANGE-STALE-FLAG-REPAIR)."""
+    dry_run: bool
+    proven_count: int
+    formula_match_count: int
+    proven_ids: list[str]
+    formula_match_ids: list[str]
+    cards_deleted: int = 0
+    panels_deleted: int = 0
 
 
 class TrendPoint(BaseModel):
@@ -689,6 +707,118 @@ async def unverify_observation(
     await master_db.commit()
 
     return ObservationResponse.from_model(observation)
+
+
+REPAIR_REASON = "RANGE-STALE-FLAG-REPAIR"
+
+
+async def _delete_saved_cards(profile_db: AsyncSession, profile_id: str, observation_ids: set[str]):
+    """Delete the saved card of each observation and each saved panel that lists one.
+
+    RSF-CARDS-Q: a saved card or panel was written from the false flag; the next view rebuilds
+    it. Panel ids are parsed as JSON, never matched as text; an unreadable list matches nothing.
+    Runs in the caller's profile transaction. Returns (cards deleted, panels deleted).
+    """
+    cards = [
+        card for card in (await profile_db.execute(
+            select(LabInterpretation).where(LabInterpretation.profile_id == profile_id)
+        )).scalars().all() if card.observation_id in observation_ids
+    ]
+    panels = []
+    for panel in (await profile_db.execute(
+        select(PanelInterpretation).where(PanelInterpretation.profile_id == profile_id)
+    )).scalars().all():
+        try:
+            listed = json.loads(panel.observation_ids_json)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(listed, list) and any(
+            isinstance(item, str) and item in observation_ids for item in listed
+        ):
+            panels.append(panel)
+    for row in (*cards, *panels):
+        await profile_db.delete(row)
+    return len(cards), len(panels)
+
+
+@router.post("/repair-range-flags", response_model=RepairRangeFlagsResponse)
+async def repair_range_flags(
+    session: RequireAuth,
+    body: Optional[RepairRangeFlagsRequest] = None,
+    profile_db: ProfileDbSession = None,
+    master_db: AsyncSession = Depends(get_db),
+):
+    """Clear the L/H flag the old raw recalculation wrote for a value inside an inverted range.
+
+    RANGE-STALE-FLAG-REPAIR (owner answers RSF-PLAN-Q, RSF-TRIGGER-Q, RSF-UNPROVEN-Q,
+    RSF-CARDS-Q). A dry run (the default) reports the proven and formula-match rows and writes
+    nothing but one audit row. A repair writes the started audit row first (a failed audit write
+    stops it), then sets flag None and is_abnormal False on each row and deletes the saved cards
+    and panels built from the false flag, in one profile transaction. It never touches a flag the
+    snapshot shows the lab printed. Idempotent: a repaired row has no flag.
+    """
+    dry_run = body.dry_run if body is not None else True
+    profile_id = session.profile_id
+    candidates = await profile_db.execute(
+        select(Observation).where(
+            Observation.profile_id == profile_id,
+            Observation.flag.in_(("L", "H")),
+            Observation.is_abnormal.is_(True),
+            Observation.value.isnot(None),
+            Observation.ref_low.isnot(None),
+            Observation.ref_high.isnot(None),
+            Observation.original_value_json.isnot(None),
+            Observation.ref_low > Observation.ref_high,
+        ).order_by(Observation.id)
+    )
+    found: dict[str, list[Observation]] = {"proven": [], "formula_match": []}
+    for obs in candidates.scalars().all():
+        basis = stale_range_flag_basis(
+            obs.original_value_json, obs.flag, obs.is_abnormal, obs.value, obs.ref_low, obs.ref_high
+        )
+        if basis is not None:
+            found[basis].append(obs)
+    proven, matched = found["proven"], found["formula_match"]
+    counts = {"observation_count": len(proven), "match_count": len(matched)}
+    audit = {"log_fn": log_profile_event, "event": "range_flag_repair",
+             "profile_id": profile_id, "profile_name": session.profile_name}
+    response = RepairRangeFlagsResponse(
+        dry_run=dry_run, proven_count=len(proven), formula_match_count=len(matched),
+        proven_ids=[o.id for o in proven], formula_match_ids=[o.id for o in matched],
+    )
+
+    if dry_run:
+        details = {"reason": REPAIR_REASON, "trigger": "dry_run", **counts}
+        await audit_and_commit(master_db, details=details, **audit)
+        return response
+
+    repair_details = {"reason": REPAIR_REASON, "trigger": "repair", **counts}
+    await audit_intent(
+        master_db, "started", details={
+            **repair_details, "observation_ids": response.proven_ids + response.formula_match_ids,
+        }, **audit,
+    )
+    for obs in (*proven, *matched):
+        obs.flag, obs.is_abnormal = None, False
+    response.cards_deleted, response.panels_deleted = await _delete_saved_cards(
+        profile_db, profile_id, {o.id for o in (*proven, *matched)}
+    )
+    await profile_db.commit()
+
+    for basis, rows in found.items():
+        for obs in rows:
+            await log_observation_event(
+                db=master_db, event="range_flag_repair", profile_id=profile_id,
+                observation_id=obs.id, analyte=obs.analyte_canonical,
+                details={"changed_fields": ["flag", "is_abnormal"], "reason": REPAIR_REASON,
+                         "decision": basis},
+            )
+    await master_db.commit()
+    item_count = response.cards_deleted + response.panels_deleted
+    await audit_intent(
+        master_db, "completed", details={**repair_details, "item_count": item_count}, **audit
+    )
+    return response
 
 
 def _own_bound(analyte_key: str, bound: Optional[float], unit: Optional[str]) -> Optional[float]:

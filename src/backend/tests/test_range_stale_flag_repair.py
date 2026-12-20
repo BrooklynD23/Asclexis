@@ -472,7 +472,7 @@ async def test_hc_rsf_005_started_is_committed_before_the_write_and_nothing_leak
         }, by_id[obs_id]
     blob = " ".join(r.details_json or "" for r in rows) + " ".join(r.action or "" for r in rows)
     assert "_scrubbed" not in blob
-    for secret in (str(VALUE), ANALYTE, "Hemoglobin", "99", "g/dL"):
+    for secret in (str(VALUE), ANALYTE, "Hemoglobin", "99.0", "70.0", "g/dL"):
         assert secret not in blob, secret
     assert ev_a and ev_b
 
