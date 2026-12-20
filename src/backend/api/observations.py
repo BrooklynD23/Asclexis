@@ -17,7 +17,7 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictBool
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -165,7 +165,7 @@ class ObservationVerify(BaseModel):
 
 class RepairRangeFlagsRequest(BaseModel):
     """Body of POST /observations/repair-range-flags. A body of {} (or none) is a dry run."""
-    dry_run: bool = True
+    dry_run: StrictBool = True
 
 
 class RepairRangeFlagsResponse(BaseModel):
@@ -712,7 +712,9 @@ async def unverify_observation(
 REPAIR_REASON = "RANGE-STALE-FLAG-REPAIR"
 
 
-async def _delete_saved_cards(profile_db: AsyncSession, profile_id: str, observation_ids: set[str]):
+async def _delete_saved_cards(
+    profile_db: AsyncSession, profile_id: str, observation_ids: set[str]
+) -> tuple[int, int]:
     """Delete the saved card of each observation and each saved panel that lists one.
 
     RSF-CARDS-Q: a saved card or panel was written from the false flag; the next view rebuilds

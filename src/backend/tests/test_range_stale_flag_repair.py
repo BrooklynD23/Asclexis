@@ -64,8 +64,8 @@ from core.profile_database import (
 from core.token_revocation import TokenRevocationList
 from models import Document, LabInterpretation, Observation
 from models.audit import AuditLog
-from models.profile import Profile
 from models.interpretation import PanelInterpretation
+from models.profile import Profile
 from modules.interpret import SENTENCE_FLAG_RANGE_DISAGREE, SENTENCE_WITHIN, InterpretModule
 from modules.knowledge_loader import get_knowledge_loader
 from modules.model_selector import ModelSelector
