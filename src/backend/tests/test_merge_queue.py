@@ -13,6 +13,9 @@ HC-MQ-040  file list comes from the pulls files API (paginated); renames are cla
 HC-MQ-043  a merge is recorded only after gh confirms state MERGED at the pinned head
 HC-MQ-050  Codex second review (eight inputs that merged and must refuse), see the last section
 HC-MQ-045  gate files, ask-first files, row ask-first and owner-merge cells, WIN-WAIVE boundaries
+HC-MQ-060  MERGEQ-BEHIND: the compare API decides "behind main" even when GitHub says CLEAN; fail closed
+HC-MQ-061  MERGEQ-HUMAN-FILES: five more security and backup files are on the human list (ask-first)
+HC-MQ-062  MERGEQ-HUMAN-DOCS: agent rules, the harness doc, CODEOWNERS and test configs are human-merge
 """
 
 from __future__ import annotations
@@ -68,6 +71,7 @@ class FakeRunner:
         self.raw = raw or {}  # joined-argv substring -> raw stdout override
         self.calls: list[list[str]] = []
         self.merged: list[int] = []
+        self.behind_by: list = [0]  # compare API behind_by, one value per call; the last one repeats
 
     def __call__(self, argv):
         self.calls.append(list(argv))
@@ -98,6 +102,9 @@ class FakeRunner:
             return 0, json.dumps(self.comments[cid])
         if argv[:3] == ["gh", "repo", "view"]:
             return 0, json.dumps({"nameWithOwner": self.repo})
+        if argv[:2] == ["gh", "api"] and "/compare/" in argv[2]:
+            n = self.behind_by.pop(0) if len(self.behind_by) > 1 else self.behind_by[0]
+            return 0, json.dumps({"status": "behind" if n else "ahead", "ahead_by": 1, "behind_by": n})
         if argv == FETCH:
             return 0, ""
         if argv[:2] == ["git", "ls-tree"]:
@@ -1410,3 +1417,140 @@ def test_hc_mq_058_malformed_line_counts_refuse(tmp_path, add, dele):
     d = with_api_files([api_file("src/backend/modules/x.py", add=add, dele=dele)])
     rc, recs, r = run(tmp_path, ok_runner(d))
     assert r.merge_calls() == [] and "gh-error" in codes(recs[-1])
+
+
+# ---- MERGEQ-BEHIND: compare API (HC-MQ-060) ---------------------------------------------------------
+
+COMPARE_CALL = ["gh", "api", f"repos/acme/asclexis/compare/main...{SHA}"]
+
+
+def test_hc_mq_060_clean_pr_behind_main_is_refused(tmp_path, capsys):
+    """GitHub reports CLEAN for a branch behind main when the branch rule does not require up-to-date."""
+    r = ok_runner()
+    r.behind_by = [3]
+    rc, recs, r = run(tmp_path, r)
+    assert rc != 0 and r.merge_calls() == []
+    assert recs[-1]["decision"] == "refused" and recs[-1]["reasons"] == ["behind"] and r.sleeps == []
+    assert COMPARE_CALL in r.calls
+    assert "gh pr update-branch" in capsys.readouterr().out
+
+
+def test_hc_mq_060b_clean_pr_level_with_main_merges_after_two_compare_reads(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner())
+    assert rc == 0 and len(r.merge_calls()) == 1
+    assert r.calls.count(COMPARE_CALL) == 2  # first decision and the re-read right before the merge
+
+
+def test_hc_mq_060c_compare_call_failure_is_a_refusal(tmp_path):
+    rc, recs, r = run(tmp_path, ok_runner(fail=["/compare/"]))
+    assert rc != 0 and r.merge_calls() == [] and "gh-error" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("raw", ["", "not json", "[]", "3", "{}", '{"behind_by": null}', '{"behind_by": "0"}',
+                                 '{"behind_by": false}', '{"behind_by": -1}', '{"behind_by": 0.0}'])
+def test_hc_mq_060d_unreadable_compare_output_is_a_refusal(tmp_path, raw):
+    rc, recs, r = run(tmp_path, ok_runner(raw={"/compare/": raw}))
+    assert rc != 0 and r.merge_calls() == [] and "gh-error" in codes(recs[-1]), raw
+
+
+def test_hc_mq_060e_main_moving_between_the_two_reads_is_a_refusal(tmp_path):
+    r = ok_runner()
+    r.behind_by = [0, 1]
+    rc, recs, r = run(tmp_path, r)
+    assert rc != 0 and r.merge_calls() == [] and recs[-1]["reasons"] == ["behind"]
+
+
+def test_hc_mq_060f_behind_state_and_behind_by_give_one_reason(tmp_path):
+    r = ok_runner(pr(mergeStateStatus="BEHIND"))
+    r.behind_by = [2]
+    rc, recs, r = run(tmp_path, r)
+    assert r.merge_calls() == [] and recs[-1]["reasons"] == ["behind"]
+
+
+def test_hc_mq_060g_dry_run_also_refuses_a_branch_behind_main(tmp_path):
+    r = ok_runner()
+    r.behind_by = [1]
+    rc, recs, r = run(tmp_path, r, None, "--dry-run")
+    assert rc != 0 and recs[-1]["decision"] == "refused" and "behind" in codes(recs[-1])
+
+
+# ---- MERGEQ-HUMAN-FILES (HC-MQ-061) -----------------------------------------------------------------
+
+HUMAN_FILES = [
+    "src/backend/core/denial_audit.py",
+    "src/backend/core/rate_limiter.py",
+    "src/backend/security/audit_middleware.py",
+    "src/backend/security/rate_limit_middleware.py",
+    "src/backend/api/backup.py",
+]
+
+
+@pytest.mark.parametrize("path", HUMAN_FILES)
+def test_hc_mq_061_security_and_backup_files_are_human_merge(tmp_path, path):
+    rc, recs, r = run(tmp_path, ok_runner(with_files(files=[path])))
+    assert rc != 0 and r.merge_calls() == [] and recs[-1]["reasons"] == ["ask-first"]
+    assert path in recs[-1]["messages"][0]
+
+
+@pytest.mark.parametrize("path", HUMAN_FILES)
+def test_hc_mq_061b_rename_away_from_a_human_file_is_refused(tmp_path, path):
+    d = with_api_files([api_file("src/backend/modules/moved.py", "renamed", prev=path)])
+    rc, recs, r = run(tmp_path, ok_runner(d))
+    assert r.merge_calls() == [] and "ask-first" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("path", ["src/backend/api/backup_helpers.py", "src/backend/core/rate_limiter_x.py",
+                                  "src/backend/modules/my_denial_audit.py"])
+def test_hc_mq_061c_look_alike_names_are_not_on_the_human_list(tmp_path, path):
+    rc, recs, r = run(tmp_path, ok_runner(with_files(files=[path])))
+    assert rc == 0 and len(r.merge_calls()) == 1
+
+
+# ---- MERGEQ-HUMAN-DOCS (HC-MQ-062) ------------------------------------------------------------------
+
+HUMAN_DOCS = [
+    "CLAUDE.md",
+    "AGENT.md",
+    "docs/agentic/harness.md",
+    ".github/CODEOWNERS",
+    "src/frontend/playwright.config.ts",
+    "src/frontend/vitest.config.ts",
+]
+
+
+@pytest.mark.parametrize("path", HUMAN_DOCS)
+def test_hc_mq_062_rules_docs_codeowners_and_test_configs_are_human_merge(tmp_path, path):
+    rc, recs, r = run(tmp_path, ok_runner(with_files("pr_frontend_ok.json", files=[path])))
+    assert rc != 0 and r.merge_calls() == [] and recs[-1]["reasons"] == ["human-doc"]
+    assert path in recs[-1]["messages"][0] and "MERGEQ-HUMAN-DOCS" in recs[-1]["messages"][0]
+
+
+@pytest.mark.parametrize("path", HUMAN_DOCS)
+def test_hc_mq_062b_rename_or_removal_of_a_human_doc_is_refused(tmp_path, path):
+    for files in ([api_file("docs/moved.md", "renamed", prev=path)], [api_file(path, "removed", add=0, dele=1)]):
+        rc, recs, r = run(tmp_path, ok_runner(with_api_files(files, **{k: v for k, v in fx("pr_frontend_ok.json").items() if k != "files"})))
+        assert r.merge_calls() == [] and "human-doc" in codes(recs[-1]), files
+
+
+@pytest.mark.parametrize("path", ["docs/plans/2026-10-15-build-program/CLAUDE.md", "src/backend/AGENT.md", "CODEOWNERS",
+                                  "docs/CODEOWNERS", "claude.md", "src/frontend/vitest.config.mts",
+                                  "src/frontend/vitest.workspace.ts", "src/frontend/playwright.config.js",
+                                  "src/frontend/playwright.ci.config.ts",
+                                  "src/frontend/playwright-ct.config.ts", "src/frontend/vitest-setup.ts"])
+def test_hc_mq_062c_other_spellings_and_locations_are_refused_too(tmp_path, path):
+    """Fail closed: a nested rules file, a CODEOWNERS in any of GitHub's three places, another config extension."""
+    rc, recs, r = run(tmp_path, ok_runner(with_files("pr_frontend_ok.json", files=[path])))
+    assert r.merge_calls() == [] and "human-doc" in codes(recs[-1])
+
+
+@pytest.mark.parametrize("path", ["docs/agentic/harness-notes.md", "docs/CLAUDE-notes.md", "docs/agentic/recurring-failures.md"])
+def test_hc_mq_062d_other_docs_are_not_on_the_human_list(tmp_path, path):
+    rc, recs, r = run(tmp_path, ok_runner(with_files(files=[path])))
+    assert rc == 0 and len(r.merge_calls()) == 1
+
+
+def test_hc_mq_060h_dirty_and_behind_reports_both(tmp_path):
+    r = ok_runner(pr(mergeStateStatus="DIRTY"))
+    r.behind_by = [4]
+    rc, recs, r = run(tmp_path, r, None, "--once")
+    assert r.merge_calls() == [] and {"behind", "not-clean"} <= codes(recs[-1])
