@@ -27,6 +27,9 @@ Verdicts, per changed path (added, modified or deleted between --base and --head
                             files are allowed.
     WARN over-broad-token   a matching licence token is a directory of fewer than three segments, or a
                             leading wildcard.
+    WARN duplicate-queue-id a row id the title names is in more than one queue file (the queue and an
+                            archive, or two archives). The row from the last file read is the one used,
+                            and the queue is read last.
 
 Licence, per queue row id found in the title (union over all ids): backtick tokens from the row's
 `files` and `ask-first` cells, plus backtick tokens from the plan section the row links (a
@@ -53,8 +56,12 @@ stripped, base text against head text. Codes weaken-*:
 Waiver: `EVAL-WAIVE:<ID>:weaken` in owner-decisions turns that PR's weaken FAILs into WARNs (like the ask-first waiver).
 Files with other extensions (.txt, .diff fixtures, docs) are never read. Product code is never read.
 
-The queue and owner-decisions files are found by glob (git ls-tree), never named here: a docs file named
-by a tracked script stops being docs-only for scripts/change_scope.py (HC-SLG-012 guards this).
+The queue, queue-archive and owner-decisions files are found by glob (git ls-tree), never named here: a
+docs file named by a tracked script stops being docs-only for scripts/change_scope.py (HC-SLG-012 guards
+this). DOCS-GATE-ARCHIVE: the queue is the last-sorted match, and it is the only queue read. Every
+queue-archive file in that queue's own folder is read with it, and so is every owner-decisions match, all
+from the live ref. Another program folder's queue or archives are never read. A file whose name contains
+"changelog" is never read.
 """
 
 from __future__ import annotations
@@ -73,7 +80,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from queue_drift import parse  # noqa: E402  one queue parser, no second one
 
 QUEUE_GLOB = "docs/plans/*build-program/" + "queue" + ".md"
+ARCHIVE_GLOB = "docs/plans/*build-program/" + "queue" + "-archive-*.md"
 OWNER_GLOB = "docs/capstone-report/owner-decisions-*.md"
+# load_live puts this line before each file it reads, so a row id in two files can be told from one in a single file.
+SOURCE_RE = re.compile(r"^<!-- licence-gate source: (.+) -->$", re.MULTILINE)
 
 # Owner list (CLAUDE.md section 1 plus the owner's 2026-11-12 additions). Level FAIL or WARN.
 ASK_FIRST: tuple[tuple[re.Pattern, str], ...] = tuple(
@@ -224,6 +234,16 @@ def _title_ids(title: str, ids: set[str]) -> list[str]:
     return found
 
 
+def _duplicate_ids(queue_text: str) -> dict[str, list[str]]:
+    """Row id -> the files that hold it, for ids in more than one of the files load_live joined."""
+    parts = SOURCE_RE.split(queue_text)  # [text before the first marker, path, text, path, text, ...]
+    where: dict[str, list[str]] = {}
+    for path, text in zip(parts[1::2], parts[2::2]):
+        for i in sorted({r["i"] for r in parse(text)}):
+            where.setdefault(i, []).append(path)
+    return {i: paths for i, paths in where.items() if len(paths) > 1}
+
+
 def licence_tokens(row: dict, queue_path: str, read_file: Callable[[str], str | None]) -> list[str]:
     cells = row["c"]
     tokens: list[str] = []
@@ -284,6 +304,11 @@ def evaluate(
     if not ids:
         out.append(Finding("FAIL", "no-queue-id", "", "title names no queue row id and is not a BATCH PR"))
         return out
+
+    dup = _duplicate_ids(queue_text)
+    for i in ids:
+        if i in dup:
+            out.append(Finding("WARN", "duplicate-queue-id", "", f"row id `{i}` is in {', '.join(dup[i])}; the row from {dup[i][-1]} is the one used"))
 
     tokens: list[str] = []
     for i in ids:
@@ -663,9 +688,10 @@ def _git(root: str, *args: str) -> str:
     return subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, check=True).stdout
 
 
-def _find(root: str, ref: str, glob: str) -> str | None:
-    names = [n for n in _git(root, "ls-tree", "-r", "--name-only", ref).splitlines() if fnmatch.fnmatchcase(n, glob)]
-    return sorted(names)[-1] if names else None
+def _find_all(root: str, ref: str, glob: str) -> list[str]:
+    """Every path at `ref` that matches, sorted. A file named like a changelog is never one of them."""
+    return sorted(n for n in _git(root, "ls-tree", "-r", "--name-only", ref).splitlines()
+                  if fnmatch.fnmatchcase(n, glob) and "changelog" not in n.rsplit("/", 1)[-1].lower())
 
 
 def _show(root: str, ref: str, path: str) -> str | None:
@@ -676,11 +702,21 @@ def _show(root: str, ref: str, path: str) -> str | None:
 
 
 def load_live(root: str, ref: str) -> tuple[str, str, str]:
-    q = _find(root, ref, QUEUE_GLOB)
-    o = _find(root, ref, OWNER_GLOB)
-    if not q:
+    """(queue text, queue path, owner-decisions text), all read from `ref` and never from the PR head.
+
+    The queue is the last-sorted match, and the only queue read. The queue text is every queue-archive
+    file in that queue's own folder and then the queue, each whole (headings kept) under a SOURCE_RE
+    line. The queue comes last, so its row is the one used when an id is in two files. The
+    owner-decisions text is every match, joined.
+    """
+    queues = _find_all(root, ref, QUEUE_GLOB)
+    if not queues:
         raise SystemExit(f"no build queue found at {ref}")
-    return _show(root, ref, q) or "", q, (_show(root, ref, o) or "") if o else ""
+    folder = posixpath.dirname(queues[-1])
+    sources = [p for p in _find_all(root, ref, ARCHIVE_GLOB) if posixpath.dirname(p) == folder] + queues[-1:]
+    text = "\n".join(f"<!-- licence-gate source: {p} -->\n{_show(root, ref, p) or ''}\n" for p in sources)
+    owner = "\n".join(_show(root, ref, p) or "" for p in _find_all(root, ref, OWNER_GLOB))
+    return text, queues[-1], owner
 
 
 def changed(root: str, base: str, head: str) -> list[tuple[str, str]]:

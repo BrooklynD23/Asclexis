@@ -2,12 +2,16 @@
 """Check that the progress dashboard artifact matches the build-program queue.
 
 Usage:
-    python3 scripts/queue_drift.py <artifact.html> <ref> <queue-path> [--no-prs] [--json out.json]
+    python3 scripts/queue_drift.py <artifact.html> <ref> <queue-path> [<queue-path> ...] [--no-prs] [--json out.json]
 
 <artifact.html> is a saved copy of the dashboard page (L0 saves it with
 `Artifact read`). Its `const DATA=` line holds the rows the page shows. <ref>
 is a git ref (for example origin/main); the queue is read with
-`git show <ref>:<queue-path>`. The queue path is a required argument with no
+`git show <ref>:<queue-path>`. Several paths may be given (the queue and its
+archive files): each is read and parsed on its own, and the rows are joined in
+the order given. An id in two of the paths is reported as a duplicate, and the
+row from the first path that holds it is the one compared with the artifact,
+so give the queue first. The queue path is a required argument with no
 default: scripts/change_scope.py treats a docs file as non-skippable when a
 tracked script names it, so naming the queue file here would stop every
 queue-only PR from taking the docs-only CI path. The RUNBOOK gives the path.
@@ -163,17 +167,24 @@ def open_pr_list() -> list[dict]:
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if len(argv) < 3 or argv[2].startswith("--"):
-        print("usage: queue_drift.py <artifact.html> <ref> <queue-path> [--no-prs] [--json out.json]", file=sys.stderr)
+        print("usage: queue_drift.py <artifact.html> <ref> <queue-path> [<queue-path> ...] [--no-prs] [--json out.json]", file=sys.stderr)
         return 2
-    html, ref, queue_path = argv[0], argv[1], argv[2]
-    rows = parse(read_queue(ref, queue_path))
+    html, ref = argv[0], argv[1]
+    flag = next((n for n in range(2, len(argv)) if argv[n].startswith("--")), len(argv))
+    rows: list[dict] = []
+    live: list[dict] = []  # the rows compared: an id already in an earlier path is not taken from a later one
+    for queue_path in argv[2:flag]:
+        earlier = {r["i"] for r in rows}
+        found = parse(read_queue(ref, queue_path))
+        rows += found
+        live += [r for r in found if r["i"] not in earlier]
     prs = [] if "--no-prs" in argv else open_pr_list()
     open_prs = match_open_prs({r["i"] for r in rows}, prs)
     for r in rows:
         r["b"] = bucket(r, open_prs)
     data = load_artifact(html)
     dup = sorted({r["i"] for r in rows if sum(x["i"] == r["i"] for x in rows) > 1})
-    missing, extra, changed = compare(rows, data)
+    missing, extra, changed = compare(live, data)
     print(f'queue@{ref}: {len(rows)} rows ({len({r["i"] for r in rows})} ids) {dict(Counter(r["b"] for r in rows))}')
     print(f'artifact:   {len(data)} rows {dict(Counter(r["b"] for r in data))}')
     print("duplicate ids in queue:", dup)
