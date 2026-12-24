@@ -8,6 +8,8 @@ modules/recommend.py; api and modules both import it, so no layer edge is needed
 imports nothing from api.
 """
 
+import json as _json
+
 
 def ordered_range(ref_low, ref_high):
     """Return a stored reference pair low-to-high (RANGE-ORDER-BACKEND).
@@ -105,6 +107,45 @@ def recalc_verified_flag(flag, value, ref_low, ref_high, *, edited_with_range=Fa
     if high is not None and value > high:
         return "H", True
     return None, False
+
+
+def stale_range_flag_basis(snapshot, flag, is_abnormal, value, ref_low, ref_high):
+    """Was this row's flag written by the old raw recalculation? (RANGE-STALE-FLAG-REPAIR).
+
+    Before #804 a Verify compared the value with the stored bounds raw, so a pair stored upside
+    down (99/70) flagged an inside value 85 as "L" (and a value equal to the stored low as "H").
+    Returns "proven", "formula_match" or None; pure, nothing is read or written. Every one of
+    these must hold, and the third (the raw formula) is never skipped:
+    1. value is set, ref_low and ref_high are both set and ref_low > ref_high;
+    2. flag is exactly "L" or "H" and is_abnormal is True;
+    3. flag is what the old raw recalculation gives: "L" below ref_low, else "H" above ref_high;
+    4. the value is inside the pair read low-to-high (value_side);
+    5. snapshot (original_value_json) is a JSON object.
+    "proven": the snapshot has a "flag" key that is null or a NORMAL_FLAGS word, so the lab
+    printed none. "formula_match": the snapshot has no "flag" key (a first Verify on older
+    code), so nothing says what was printed (owner RSF-UNPROVEN-Q). A snapshot whose flag is
+    any other word is a lab-printed flag and gives None, as does anything unparseable.
+    """
+    if value is None or ref_low is None or ref_high is None or not ref_low > ref_high:
+        return None
+    if flag not in ("L", "H") or is_abnormal is not True:
+        return None
+    if flag != ("L" if value < ref_low else "H" if value > ref_high else None):
+        return None
+    if value_side(value, ref_low, ref_high) != "inside":
+        return None
+    try:
+        parsed = _json.loads(snapshot) if isinstance(snapshot, (str, bytes)) else None
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    if "flag" not in parsed:
+        return "formula_match"
+    printed = parsed["flag"]
+    if printed is None or (isinstance(printed, str) and printed.strip().upper() in NORMAL_FLAGS):
+        return "proven"
+    return None
 
 
 def status_is_abnormal(status: str, fallback) -> bool:
