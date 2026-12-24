@@ -40,6 +40,7 @@ PUBLIC_NAMES = {
     "observation_range_status",
     "ordered_range",
     "recalc_verified_flag",
+    "stale_range_flag_basis",
     "status_is_abnormal",
     "value_side",
 }
@@ -855,6 +856,7 @@ READERS = {
     ("api/observations.py", "from_model"): (2, "payload", "ObservationResponse copy"),
     ("api/observations.py", "get_analyte_trend"): (24, "chart", "chart band and per-point pass-through; flag_range_disagree goes through observation_range_status"),
     ("api/observations.py", "list_observations"): (1, "delegate", "observation_range_status for abnormal_only"),
+    ("api/observations.py", "repair_range_flags"): (4, "delegate", "SQL prefilter on the inverted pair, then stale_range_flag_basis decides"),
     ("api/observations.py", "verify_observation"): (22, "edit", "bound-against-bound guard, bound writes, recalc_verified_flag"),
     ("api/pinboards.py", "_observation_dict"): (2, "payload", "pinboard payload"),
     ("modules/agent/nodes/draft.py", "_range_sentences"): (1, "delegate", "reads the row's pair, then ordered_range and the status helper"),
