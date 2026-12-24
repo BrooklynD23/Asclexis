@@ -13,7 +13,7 @@
 
 **Design.** Both texts get the range from one helper, `_ref_text` in modules/export.py (callers `_format_abnormal_values` and `compose_visit_prep_packet`). The helper reads its pair through `modules.reference_range.ordered_range`, as #821 did for the assistant and the RAG context. One import line and one changed line.
 
-**Out of scope.** `export_csv` and the JSON export stay as stored (owner D3), and so does the FHIR export. modules/redaction.py is not touched: the text keeps the same shape, so strict redaction sees the same pattern as before.
+**Out of scope.** `export_csv` and the JSON export stay as stored (owner D3), and so does the FHIR export. modules/redaction.py is not touched. For bounds with up to 2 decimals strict redaction behaves as before (safety review, 200,000 random inverted pairs, 0 changed). With 3 or more decimals the `phone` rule can match the digits of a range, so swapping the pair can change whether part of it is masked; the result is what main already prints for the same range stored in order. That rule is an ask-first file and is parked, not changed here.
 
 **Files.**
 
