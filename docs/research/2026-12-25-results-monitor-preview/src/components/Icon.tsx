@@ -1,5 +1,5 @@
 /**
- * Fifteen glyphs drawn for this app: square ends, 1.5 px, no rounded library look. Each one stands beside its word, or
+ * Glyphs drawn for this app: square ends, 1.5 px, no rounded library look. Each one stands beside its word, or
  * carries an aria-label where it stands alone.
  */
 const PATHS = {
@@ -18,6 +18,14 @@ const PATHS = {
   chevron: 'M5 8l5 5 5-5',
   info: 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM10 9v5M10 6v1.200',
   close: 'M5 5l10 10M15 5 5 15',
+  review: 'M3 5h8M3 10h6M3 15h4M10 14l3 3 5-7',
+  timeline: 'M5 3v14M5 6h10M5 14h7M3.500 6h3M3.500 14h3',
+  followups: 'M4 4h12v13H4zM8 2.500h4v3H8zM7 11l2 2 4-4',
+  pin: 'M7 3h6v6l2 3H5l2-3zM10 12v5',
+  summary: 'M5 3h10v14H5zM8 7h4M8 10h4M8 13h2',
+  person: 'M10 3a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM3.500 17c.500-3.500 3-5 6.500-5s6 1.500 6.500 5',
+  plus: 'M10 4v12M4 10h12',
+  back: 'M12 4l-6 6 6 6',
 } as const;
 
 export type IconName = keyof typeof PATHS;

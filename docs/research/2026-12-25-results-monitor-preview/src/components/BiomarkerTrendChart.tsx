@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { dateParts, longDate, monotonePath, newestFirst, PLACE_WORDS, rangePlace, shortDate } from '../lab';
 import type { Measurement } from '../types';
 import { useBox } from './useBox';
@@ -6,8 +6,9 @@ import { useBox } from './useBox';
 interface Props {
   name: string;
   readings: Measurement[];
-  /** Readings stricter safety mode keeps off the chart. */
-  leftOut: number;
+  /** Sentences on what the chart leaves out, and why. */
+  notes: ReactNode[];
+  menu: ReactNode;
   activeId: string | null;
   onHover: (id: string | null) => void;
   onOpen: (id: string) => void;
@@ -21,14 +22,14 @@ const LABEL_ROOM = 52;
  * Made to be read without knowing charts. Every point carries its own number and date, so there is no scale to look up,
  * and the shaded area is named where it is drawn. Time runs left to right.
  */
-export function BiomarkerTrendChart({ name, readings, leftOut, activeId, onHover, onOpen }: Props) {
+export function BiomarkerTrendChart({ name, readings, notes, menu, activeId, onHover, onOpen }: Props) {
   const id = useId();
   const [ref, { width, height }] = useBox<HTMLDivElement>();
-  const points = [...readings].sort(newestFirst).reverse();
+  const points = readings.flatMap((item) => (item.date ? [{ ...item, date: item.date }] : [])).sort(newestFirst).reverse();
   const latest = points[points.length - 1];
   const { low, high } = latest ?? {};
 
-  const values = [...points.map((point) => point.value), ...[low, high].filter((edge) => edge != null)];
+  const values = points.flatMap((point) => [point.value, point.low, point.high]).filter((value) => value != null);
   const [min, max] = [Math.min(...values), Math.max(...values)];
   // Room under the lowest mark, and above a range that has no upper end.
   const span = max - min || 1;
@@ -53,12 +54,23 @@ export function BiomarkerTrendChart({ name, readings, leftOut, activeId, onHover
     lastX = point.x;
   }
   const line = monotonePath(drawn);
-  const [bandTop, bandBottom] = [high != null ? y(high) : MARGIN.top, low != null ? y(low) : plotBottom];
+  // Labs change their ranges. Each stretch of the band is the range its own report printed, and it changes halfway.
+  const bands = drawn.flatMap((point, index) => {
+    if (point.low == null && point.high == null) return [];
+    const [before, after] = [drawn[index - 1], drawn[index + 1]];
+    const left = before ? (before.x + point.x) / 2 : MARGIN.left;
+    const right = after ? (after.x + point.x) / 2 : plotRight;
+    const top = point.high != null ? y(point.high) : MARGIN.top;
+    return [{ ...point, left, right, top, bottom: point.low != null ? y(point.low) : plotBottom }];
+  });
   const target = Math.max(24, Math.min(64, drawn.length > 1 ? reach / (drawn.length - 1) : 64));
 
   return (
     <section className="trend" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>{name} over time</h2>
+      <div className="trend-head">
+        <h2 id={`${id}-title`}>{name} over time</h2>
+        {menu}
+      </div>
       <div className="trend-plot" ref={ref}>
         {width > 0 && active && (
           <>
@@ -73,23 +85,24 @@ export function BiomarkerTrendChart({ name, readings, leftOut, activeId, onHover
                   <stop offset="1" className="light-edge" />
                 </linearGradient>
               </defs>
-              {(low != null || high != null) && (
-                <>
-                  <rect className="band" data-band x={MARGIN.left} width={plotRight - MARGIN.left} y={bandTop} height={bandBottom - bandTop} />
-                  <text className="band-name" x={MARGIN.left + 12} y={bandBottom - 11}>
-                    Your report's range
-                  </text>
-                </>
+              {bands.map((band) => (
+                <g key={band.id}>
+                  <rect className="band" data-band x={band.left} width={band.right - band.left} y={band.top} height={band.bottom - band.top} />
+                  {band.high != null && <line className="band-edge" x1={band.left} x2={band.right} y1={band.top} y2={band.top} />}
+                  {band.low != null && <line className="band-edge" x1={band.left} x2={band.right} y1={band.bottom} y2={band.bottom} />}
+                </g>
+              ))}
+              {bands[0] && (
+                <text className="band-name" x={MARGIN.left + 12} y={bands[0].bottom - 11}>
+                  Your report's range
+                </text>
               )}
               {[high, low].map(
                 (edge) =>
                   edge != null && (
-                    <g key={edge}>
-                      <line className="band-edge" x1={MARGIN.left} x2={plotRight} y1={y(edge)} y2={y(edge)} />
-                      <text className="band-label" x={plotRight + 7} y={y(edge) + 5}>
-                        {edge}
-                      </text>
-                    </g>
+                    <text key={edge} className="band-label" x={plotRight + 7} y={y(edge) + 5}>
+                      {edge}
+                    </text>
                   ),
               )}
               {drawn.length > 1 && (
@@ -153,11 +166,11 @@ export function BiomarkerTrendChart({ name, readings, leftOut, activeId, onHover
           <i className="key-dot is-open" />
           Not yet checked
         </li>
-        {leftOut > 0 && (
-          <li>
-            {leftOut === 1 ? '1 unchecked value is' : `${leftOut} unchecked values are`} left out by stricter safety mode
+        {notes.map((note, index) => (
+          <li key={index} className="legend-note">
+            {note}
           </li>
-        )}
+        ))}
       </ul>
     </section>
   );

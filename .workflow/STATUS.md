@@ -5,7 +5,8 @@ Newest entry on top. Each entry: what moved, the single next step, open question
 ## 2026-12-25
 - Moved: #820 merged on the owner's word (`d348c13b`). Results screen redesign drawn as a clickable preview, sources and open decisions in `docs/research/2026-12-25-results-monitor-preview/`. No app code changed.
 - Decided: dark by default, light version kept (owner).
-- Next: the owner picks which missing features go into the preview first; the list is in that folder's README.
+- Moved: every feature the preview lacked is now drawn in it, with the light version and a comparison with today's app. Still no app code changed.
+- Next: the owner says whether to build it, starting with the Medications name fix on phones.
 - Open: go-ahead for #817, #813, #810, #746, #732, #730; Windows checks for #743, #668, #677; the export print order fix and the stale flag confirm button are built or half built in the session container only and are not pushed.
 
 ## 2026-12-24

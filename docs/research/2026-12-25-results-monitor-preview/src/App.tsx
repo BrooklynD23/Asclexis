@@ -1,140 +1,139 @@
-import { useEffect, useRef, useState } from 'react';
-import { Dialog } from './components/Dialog';
+import { useState } from 'react';
+import { AllTests } from './components/AllTests';
 import { Icon } from './components/Icon';
-import { Page } from './components/Page';
-import { SafetySwitch, Sidebar, TabBar, Wordmark, type Screen } from './components/Sidebar';
+import { MoreSheet, ProfileSheet, SafetySwitch, Sidebar, TabBar, Wordmark } from './components/Sidebar';
 import { SearchBox } from './components/SearchBox';
-import { BIOMARKERS, MEASUREMENTS, MEDICATIONS } from './data';
-import { longDate } from './lab';
+import { EditSheet, PinSheet, SourceSheet } from './components/ValueSheets';
+import { About } from './screens/About';
+import { Ask } from './screens/Ask';
+import { Compare } from './screens/Compare';
+import { Documents } from './screens/Documents';
 import { Medications } from './screens/Medications';
 import { Overview } from './screens/Overview';
+import { FollowUps, Pinboards, SearchRecords, Timeline } from './screens/Records';
 import { Results } from './screens/Results';
 import { Review } from './screens/Review';
-import type { BiomarkerId, LightMode, SaveState } from './types';
+import { Settings } from './screens/Settings';
+import { Summary } from './screens/Summary';
+import { Welcome } from './screens/Welcome';
+import { SCENES, StoreProvider, useStore, type Scene } from './store';
 
-const SCREENS: Screen[] = ['overview', 'results', 'medications', 'documents', 'ask', 'review'];
-const TITLES: Record<Screen, string> = {
-  overview: 'Overview',
-  results: 'Results',
-  medications: 'Medications',
-  documents: 'Documents',
-  ask: 'Ask',
-  review: 'Review values',
-};
-/** Preview-only: lets the reader see the states a happy path hides. */
-const SCENES = { ready: 'Everything working', loading: 'Still loading', error: 'Results fail to load', saves: 'Saving fails', empty: 'No results yet' };
-type Scene = keyof typeof SCENES;
+function Screen({ name, arg }: { name: string; arg?: string }) {
+  switch (name) {
+    case 'overview':
+      return <Overview />;
+    case 'medications':
+      return <Medications key={arg} arg={arg} />;
+    case 'documents':
+      return <Documents />;
+    case 'ask':
+      return <Ask />;
+    case 'review':
+      return <Review />;
+    case 'timeline':
+      return <Timeline />;
+    case 'followups':
+      return <FollowUps />;
+    case 'pinboards':
+      return <Pinboards key={arg} arg={arg} />;
+    case 'summary':
+      return <Summary />;
+    case 'search':
+      return <SearchRecords key={arg} arg={arg} />;
+    case 'settings':
+      return <Settings arg={arg} />;
+    case 'about':
+      return <About />;
+    default:
+      return <Results />;
+  }
+}
 
-const readScreen = (): Screen => SCREENS.find((id) => `#${id}` === window.location.hash) ?? 'results';
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+function Sheets({ screen }: { screen: string }) {
+  const { sheet, setSheet, measurements } = useStore();
+  if (!sheet) return null;
+  if (!('id' in sheet)) {
+    if (sheet.kind === 'more') return <MoreSheet screen={screen} />;
+    return sheet.kind === 'profile' ? <ProfileSheet /> : <AllTests onClose={() => setSheet(null)} />;
+  }
+  if (sheet.kind === 'pin') return <PinSheet label={sheet.id} />;
+  const reading = measurements.find((item) => item.id === sheet.id);
+  if (!reading) return null;
+  return sheet.kind === 'source' ? <SourceSheet reading={reading} /> : <EditSheet reading={reading} />;
+}
 
-export function App() {
-  const [screen, setScreen] = useState(readScreen);
-  const [scene, setScene] = useState<Scene>('ready');
-  const [measurements, setMeasurements] = useState(MEASUREMENTS);
-  const [selected, setSelected] = useState<BiomarkerId>('glucose');
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [light, setLight] = useState<LightMode>('glow');
-  const [stricter, setStricter] = useState(false);
-  const [saves, setSaves] = useState<Record<string, SaveState>>({});
-  const [logged, setLogged] = useState<Record<string, string>>({});
-  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
-  const [more, setMore] = useState(false);
+function PreviewBar({ screen }: { screen: string }) {
+  const { scene, setScene } = useStore();
+  return (
+    <div className="preview-bar">
+      <a href={screen === 'compare' ? '#results' : '#compare'}>{screen === 'compare' ? 'Back to preview' : 'Compare with today'}</a>
+      <label>
+        <span className="preview-label">Show</span>
+        <select aria-label="Show a state" value={scene} onChange={(event) => setScene(event.target.value as Scene)}>
+          {Object.entries(SCENES).map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function Toast() {
+  const { toast, setToast } = useStore();
+  return (
+    <div className="toast-slot" role="status">
+      {toast && (
+        <div className="toast">
+          <span>{toast.text}</span>
+          {toast.undo && (
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                toast.undo?.();
+                setToast(null);
+              }}
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Shell() {
+  const { route } = useStore();
   const [searching, setSearching] = useState(false);
-  const sceneNow = useRef(scene);
-  sceneNow.current = scene;
-
-  useEffect(() => {
-    const follow = () => {
-      setScreen(readScreen());
-      setMore(false);
-      setSearching(false);
-      document.querySelector('.center')?.scrollTo(0, 0);
-    };
-    window.addEventListener('hashchange', follow);
-    return () => window.removeEventListener('hashchange', follow);
-  }, []);
-  useEffect(() => {
-    document.documentElement.dataset.light = light;
-  }, [light]);
-  useEffect(() => {
-    if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(null), 7000);
-    return () => clearTimeout(timer);
-  }, [toast]);
-
-  const mark = (ids: string[], state: SaveState) =>
-    setSaves((old) => ({ ...old, ...Object.fromEntries(ids.map((id) => [id, state])) }));
-
-  const check = async (ids: string[], checked: boolean) => {
-    mark(ids, 'saving');
-    await wait(450);
-    if (sceneNow.current === 'saves') {
-      mark(ids, 'failed');
-      return;
-    }
-    mark(ids, 'idle');
-    setMeasurements((old) => old.map((item) => (ids.includes(item.id) ? { ...item, checked } : item)));
-    const only = ids.length === 1 ? measurements.find((item) => item.id === ids[0]) : undefined;
-    const what = only ? `${longDate(only.date)}, ${only.value} ${only.unit}` : `${ids.length} values`;
-    setToast({
-      text: checked ? `Saved. ${what} checked by you.` : `Saved. ${what} not checked.`,
-      undo: () => void check(ids, !checked),
-    });
-  };
-
-  const logDose = async (id: string, kind: 'taken' | 'skipped') => {
-    await wait(450);
-    if (sceneNow.current === 'saves') return false;
-    const name = MEDICATIONS.find((item) => item.id === id)?.name ?? '';
-    setLogged((old) => ({ ...old, [id]: `Logged as ${kind} today, 12:04` }));
-    setToast({ text: `Saved. ${name} logged as ${kind}, 12:04.` });
-    return true;
-  };
-
-  const select = (id: BiomarkerId) => {
-    setSelected(id);
-    setOpenId(null);
-  };
-  const shown = scene === 'empty' ? [] : measurements;
-  const safety = { stricter, onStricter: setStricter };
-  const nav = { screen, onMore: () => setMore(true) };
-
+  const [screen = 'results', arg] = route.split('/');
+  if (screen === 'compare') {
+    return (
+      <div className="frame">
+        <PreviewBar screen={screen} />
+        <Compare />
+      </div>
+    );
+  }
+  if (screen === 'lock' || screen === 'setup' || screen === 'recover') {
+    return (
+      <div className="frame">
+        <PreviewBar screen={screen} />
+        <Welcome key={screen} mode={screen} />
+      </div>
+    );
+  }
   return (
     <div className="frame">
-      <div className="preview-bar">
-        <span>Sample data</span>
-        <label>
-          Show{' '}
-          <select value={scene} onChange={(event) => setScene(event.target.value as Scene)}>
-            {Object.entries(SCENES).map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
+      <PreviewBar screen={screen} />
       <div className="app">
-        <Sidebar {...nav} {...safety} />
+        <Sidebar screen={screen} />
         <div className="topbar">
           {searching ? (
-            <SearchBox
-              autoFocus
-              biomarkers={BIOMARKERS}
-              measurements={shown}
-              onBiomarker={(item) => {
-                select(item.id);
-                window.location.hash = 'results';
-              }}
-              onMeasurement={(item) => {
-                setSelected(item.biomarkerId);
-                setOpenId(item.id);
-                window.location.hash = 'results';
-              }}
-              onDone={() => setSearching(false)}
-            />
+            <SearchBox autoFocus onDone={() => setSearching(false)} />
           ) : (
             <>
               <Wordmark />
@@ -146,82 +145,23 @@ export function App() {
         </div>
         <main className={`center is-${screen}`} tabIndex={-1}>
           <div className="phone-safety">
-            <SafetySwitch {...safety} />
+            <SafetySwitch />
           </div>
-          {screen === 'results' && (
-            <Results
-              biomarkers={BIOMARKERS}
-              measurements={shown}
-              selected={selected}
-              openId={openId}
-              load={scene === 'loading' || scene === 'error' ? scene : 'ready'}
-              saves={saves}
-              light={light}
-              stricter={stricter}
-              onSelect={select}
-              onOpen={setOpenId}
-              onCheck={(id, checked) => void check([id], checked)}
-              onLight={setLight}
-              onRetry={() => setScene('ready')}
-            />
-          )}
-          {screen === 'overview' && <Overview biomarkers={BIOMARKERS} measurements={shown} nextDose={MEDICATIONS[0]!} />}
-          {screen === 'medications' && <Medications medications={MEDICATIONS} logged={logged} onLog={logDose} />}
-          {screen === 'review' && (
-            <Review biomarkers={BIOMARKERS} measurements={shown} saves={saves} onCheck={(ids, checked) => void check(ids, checked)} />
-          )}
-          {(screen === 'documents' || screen === 'ask') && (
-            <Page title={TITLES[screen]}>
-              <section className="panel lead">
-                <h2>Not drawn in this preview</h2>
-                <p>{TITLES[screen]} keeps the layout it has today. It gets this look once you approve the direction.</p>
-                <a className="button" href="#results">
-                  Back to Results
-                </a>
-              </section>
-            </Page>
-          )}
+          <Screen name={screen} arg={arg} />
         </main>
         <div className="phone-foot">
-          <TabBar {...nav} />
+          <TabBar screen={screen} />
+          <p>Educational only, not medical advice.</p>
         </div>
-        <div className="toast-slot" role="status">
-          {toast && (
-            <div className="toast">
-              <span>{toast.text}</span>
-              {toast.undo && (
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => {
-                    toast.undo?.();
-                    setToast(null);
-                  }}
-                >
-                  Undo
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+        <Toast />
       </div>
-
-      {more && (
-        <Dialog title="More" onClose={() => setMore(false)}>
-          <ul className="more">
-            <li>
-              <a href="#review">Review values</a>
-            </li>
-            <li>
-              <a href="#documents">Documents</a>
-            </li>
-          </ul>
-          <p>Timeline, Pinboards, Follow-ups, Doctor summary and Settings also live here. They are not in this preview.</p>
-          <form method="dialog">
-            <button className="button">Close</button>
-          </form>
-        </Dialog>
-      )}
+      <Sheets screen={screen} />
     </div>
   );
 }
+
+export const App = () => (
+  <StoreProvider>
+    <Shell />
+  </StoreProvider>
+);

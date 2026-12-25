@@ -1,13 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { dateParts, longDate, newestFirst } from '../lab';
-import type { Biomarker, Measurement } from '../types';
+import { count, dateParts, longDate, newestFirst } from '../lab';
+import { useStore } from '../store';
 import { Icon } from './Icon';
+import { PAGES } from './Sidebar';
 
 interface Props {
-  biomarkers: Biomarker[];
-  measurements: Measurement[];
-  onBiomarker: (biomarker: Biomarker) => void;
-  onMeasurement: (measurement: Measurement) => void;
   /** Phones open the field from an icon and close it again. */
   onDone?: () => void;
   autoFocus?: boolean;
@@ -23,7 +20,9 @@ interface Hit {
 
 const FULL_MONTH = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
-export function SearchBox({ biomarkers, measurements, onBiomarker, onMeasurement, onDone, autoFocus = false }: Props) {
+/** One box for tests, dates, pages and actions. Its last line searches the text of every record. */
+export function SearchBox({ onDone, autoFocus = false }: Props) {
+  const { biomarkers, measurements, select, showMeasurement, go } = useStore();
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -33,37 +32,52 @@ export function SearchBox({ biomarkers, measurements, onBiomarker, onMeasurement
   useEffect(() => {
     if (autoFocus) input.current?.focus();
     const shortcut = (event: globalThis.KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)) return;
+      if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey) || !input.current?.offsetParent) return;
       event.preventDefault();
-      input.current?.focus();
-      input.current?.select();
+      input.current.focus();
+      input.current.select();
     };
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   }, [autoFocus]);
 
-  const markerOf = (reading: Measurement) => biomarkers.find((item) => item.id === reading.biomarkerId);
   const all: Hit[] = [
     ...biomarkers.map((item) => {
-      const count = measurements.filter((reading) => reading.biomarkerId === item.id).length;
+      const found = measurements.filter((reading) => reading.biomarkerId === item.id).length;
       return {
         key: item.id,
         label: item.name,
-        detail: count === 0 ? 'No results yet' : count === 1 ? '1 result' : `${count} results`,
+        detail: found === 0 ? 'No results yet' : count(found, 'result'),
         words: `${item.name} ${item.reportName ?? ''}`.toLowerCase(),
-        choose: () => onBiomarker(item),
+        choose: () => {
+          select(item.id);
+          go('results');
+        },
       };
     }),
-    ...[...measurements].sort(newestFirst).map((reading) => ({
-      key: reading.id,
-      label: longDate(reading.date),
-      detail: `${markerOf(reading)?.name}, ${reading.value} ${reading.unit}`,
-      words: `${longDate(reading.date)} ${reading.date} ${FULL_MONTH[Number(reading.date.slice(5, 7)) - 1] ?? ''} ${dateParts(reading.date).day} ${markerOf(reading)?.name} ${markerOf(reading)?.reportName ?? ''}`.toLowerCase(),
-      choose: () => onMeasurement(reading),
-    })),
+    ...[
+      { id: 'documents', label: 'Import a document' },
+      { id: 'medications', label: 'Log a dose' },
+    ].map((action) => ({ key: `do-${action.id}`, label: action.label, detail: 'Action', words: action.label.toLowerCase(), choose: () => go(action.id) })),
+    ...PAGES.map((page) => ({ key: `page-${page.id}`, label: page.label, detail: 'Page', words: page.label.toLowerCase(), choose: () => go(page.id) })),
+    ...[...measurements].sort(newestFirst).map((reading) => {
+      const marker = biomarkers.find((item) => item.id === reading.biomarkerId);
+      const { month = 0, day = '' } = reading.date ? { month: Number(reading.date.slice(5, 7)), day: dateParts(reading.date).day } : {};
+      return {
+        key: reading.id,
+        label: longDate(reading.date),
+        detail: `${marker?.name}, ${reading.value} ${reading.unit}`,
+        words: `${longDate(reading.date)} ${reading.date ?? ''} ${FULL_MONTH[month - 1] ?? ''} ${day} ${marker?.name} ${marker?.reportName ?? ''}`.toLowerCase(),
+        choose: () => showMeasurement(reading),
+      };
+    }),
   ];
   const terms = query.toLowerCase().replace(/,/g, ' ').split(/\s+/).filter(Boolean);
-  const hits = (terms.length ? all.filter((hit) => terms.every((term) => hit.words.includes(term))) : all.slice(0, biomarkers.length)).slice(0, 8);
+  const matches = (terms.length ? all.filter((hit) => terms.every((term) => hit.words.includes(term))) : all).slice(0, 6);
+  const text = query.trim();
+  const hits: Hit[] = text
+    ? [...matches, { key: 'everywhere', label: `Search all records for "${text}"`, detail: '', words: '', choose: () => go(`search/${encodeURIComponent(text)}`) }]
+    : matches;
 
   const close = () => {
     setOpen(false);
@@ -90,7 +104,7 @@ export function SearchBox({ biomarkers, measurements, onBiomarker, onMeasurement
   return (
     <div className="search">
       <label className="sr-only" htmlFor={`${id}-input`}>
-        Search tests or dates
+        Search tests, dates or pages
       </label>
       <Icon name="search" size={16} />
       <input
@@ -99,7 +113,7 @@ export function SearchBox({ biomarkers, measurements, onBiomarker, onMeasurement
         type="text"
         role="combobox"
         autoComplete="off"
-        placeholder="Search tests or dates"
+        placeholder="Search tests, dates or pages"
         aria-expanded={open}
         aria-controls={`${id}-list`}
         aria-activedescendant={open && hits[cursor] ? `${id}-${hits[cursor].key}` : undefined}
@@ -136,7 +150,6 @@ export function SearchBox({ biomarkers, measurements, onBiomarker, onMeasurement
               </li>
             ))}
           </ul>
-          {hits.length === 0 && <p role="status">Nothing matches "{query}". Try a test name, or a month such as March.</p>}
         </div>
       )}
     </div>

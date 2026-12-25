@@ -1,5 +1,5 @@
 // Builds the preview into out/. Needs `npm ci` in src/frontend first. Run: node build.mjs
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -31,3 +31,4 @@ await build({
   plugins: [reactFromPage],
 });
 for (const file of ['src/tokens.css', 'src/monitor.css', 'index.html']) copyFileSync(here(file), here(`out/${file.split('/').pop()}`));
+if (existsSync(here('img'))) cpSync(here('img'), here('out/img'), { recursive: true });

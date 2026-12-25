@@ -1,4 +1,5 @@
-export type BiomarkerId = 'glucose' | 'hemoglobin' | 'wbc' | 'lipids' | 'thyroid';
+export type BiomarkerId = string;
+export type Group = 'CBC' | 'CMP' | 'Lipids' | 'Thyroid';
 
 export interface Biomarker {
   id: BiomarkerId;
@@ -8,15 +9,18 @@ export interface Biomarker {
   reportName?: string;
   /** Shown on the dial. */
   dialLabel: string;
-  /** First sentence of the app's own text for this test (modules/test_intent.py). Not written for this design. */
-  about: string;
+  group: Group;
+  /** First sentence of the app's own text for this test (modules/test_intent.py). Absent when the app has none. */
+  about?: string;
+  /** Values the app could not chart because it does not know their unit. */
+  hiddenUnits?: number;
 }
 
 /** Every field here exists on the app's Observation record or its document. Fasting status and doctor notes do not. */
 export interface Measurement {
   id: string;
   biomarkerId: BiomarkerId;
-  date: string;
+  date?: string;
   value: number;
   unit: string;
   low?: number;
@@ -32,13 +36,52 @@ export interface Measurement {
 
 export type RangePlace = 'above' | 'below' | 'within' | 'none';
 export type LightMode = 'calm' | 'glow';
-export type LoadState = 'ready' | 'loading' | 'error';
+export type Theme = 'dark' | 'light';
 export type SaveState = 'idle' | 'saving' | 'failed';
+
+export interface Dose {
+  id: string;
+  when: string;
+  kind: 'taken' | 'skipped';
+  reason?: string;
+}
 
 export interface Medication {
   id: string;
   name: string;
-  dose: string;
-  schedule: string;
+  generic?: string;
+  amount: string;
+  unit: string;
+  frequency: string;
+  instructions?: string;
+  times: string[];
   next: string;
+  started: string;
+  reminders: boolean;
+  doses: Dose[];
+}
+
+export type DocStatus = 'ready' | 'scan' | 'failed' | 'reading';
+
+export interface Doc {
+  id: string;
+  name: string;
+  category: 'Lab report' | 'Visit note' | 'Imaging';
+  date: string;
+  status: DocStatus;
+}
+
+export interface FollowUp {
+  id: string;
+  title: string;
+  quote: string;
+  document: string;
+  due?: string;
+  state: 'suggested' | 'open' | 'done' | 'ignored';
+}
+
+export interface Pinboard {
+  id: string;
+  name: string;
+  items: string[];
 }

@@ -8,7 +8,7 @@ export function dateParts(iso: string) {
   return { year, month: MONTHS[month - 1] ?? '', day, time: Date.UTC(year, month - 1, day) };
 }
 export const shortDate = (iso: string) => `${dateParts(iso).month} ${dateParts(iso).day}`;
-export const longDate = (iso: string) => `${shortDate(iso)}, ${dateParts(iso).year}`;
+export const longDate = (iso?: string) => (iso ? `${shortDate(iso)}, ${dateParts(iso).year}` : 'No date on report');
 
 export function rangePlace({ value, low, high }: Pick<Measurement, 'value' | 'low' | 'high'>): RangePlace {
   if (low == null && high == null) return 'none';
@@ -35,11 +35,21 @@ export function rangeWords({ low, high, unit }: Pick<Measurement, 'low' | 'high'
 /** Says which way the number moved. It never says whether that is good or bad. */
 export function changeWords(latest: Measurement, previous: Measurement): string {
   const change = Number((latest.value - previous.value).toFixed(2));
-  if (change === 0) return `Same as on ${shortDate(previous.date)}`;
-  return `${Math.abs(change)} ${change > 0 ? 'higher' : 'lower'} than on ${shortDate(previous.date)}`;
+  const when = previous.date ? `on ${shortDate(previous.date)}` : 'before';
+  if (change === 0) return `Same as ${when}`;
+  return `${Math.abs(change)} ${change > 0 ? 'higher' : 'lower'} than ${when}`;
 }
 
-export const newestFirst = (a: Measurement, b: Measurement) => b.date.localeCompare(a.date);
+/** Undated values sort last. */
+export const newestFirst = (a: Measurement, b: Measurement) => (b.date ?? '').localeCompare(a.date ?? '');
+
+/** The report printed H or L beside a number its own range does not call high or low. */
+export function flagDisagrees(item: Measurement): boolean {
+  const place = rangePlace(item);
+  return item.printedFlag != null && place !== 'none' && place !== (item.printedFlag === 'H' ? 'above' : 'below');
+}
+
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * A smooth curve that never rises above or dips below the readings it joins (monotone cubic, Fritsch and Carlson).

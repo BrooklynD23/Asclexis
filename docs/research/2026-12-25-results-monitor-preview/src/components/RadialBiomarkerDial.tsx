@@ -5,10 +5,12 @@ import { useBox } from './useBox';
 
 interface Props {
   biomarkers: Biomarker[];
-  /** Readings of the selected biomarker. */
+  /** Readings of the selected test, which may be one that is not on the dial. */
   readings: Measurement[];
   selected: BiomarkerId;
   onSelect: (id: BiomarkerId) => void;
+  allCount: number;
+  onAll: () => void;
 }
 
 const GAP = 7;
@@ -62,7 +64,7 @@ function labelCentre(outer: number, inner: number, angle: number): [number, numb
  * Chooses the test. Real radio inputs sit behind the drawing, so arrow keys, screen readers and form semantics come
  * from the browser. Labels stay upright: words bent around a ring are the slowest to read.
  */
-export function RadialBiomarkerDial({ biomarkers, readings, selected, onSelect }: Props) {
+export function RadialBiomarkerDial({ biomarkers, readings, selected, onSelect, allCount, onAll }: Props) {
   const id = useId();
   const [ref, { width }] = useBox<HTMLFieldSetElement>();
   const [focused, setFocused] = useState(false);
@@ -139,6 +141,9 @@ export function RadialBiomarkerDial({ biomarkers, readings, selected, onSelect }
           )}
         </div>
       </div>
+      <button type="button" className="link all-tests" onClick={onAll}>
+        All {allCount} tests
+      </button>
     </fieldset>
   );
 }

@@ -20,6 +20,17 @@
   /* Pearl marks what is selected, what has focus and the main action. It never says anything about a result. */
   --pearl: #e5dcbf;
   --on-pearl: #14171d;
+  --selected-line: rgba(229, 220, 191, 0.55);
+  --active-tab: #242c38;
+  --wedge-hover: #1f2631;
+
+  /* Chart: the range band, its edges (3:1 on --card), and the lines from each point to its date. */
+  --band: rgba(255, 255, 255, 0.07);
+  --band-edge: rgba(255, 255, 255, 0.42);
+  --band-halo: #232730;
+  --drop: rgba(255, 255, 255, 0.2);
+  --light-colour: rgb(226, 214, 178);
+  --scrim: rgba(5, 7, 10, 0.72);
 
   /* Range status: words and an icon carry the meaning, colour repeats it. Badges only, never a whole card. */
   --above: #d99b4e;
@@ -47,6 +58,38 @@
 
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
   --dur: 180ms;
+}
+
+/* Light version, for readers who find dark text on a pale page easier. Dark stays the default (owner, 2026-12-25).
+   Pearl is invisible on white, so its job passes to a dark bronze from the same family. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --canvas: #eceef1;
+  --rail: #f5f6f8;
+  --card: #ffffff;
+  --raised: #e9ecf0;
+  --hairline: rgba(15, 20, 30, 0.12);
+  --hairline-strong: rgba(15, 20, 30, 0.2);
+  --top-edge: none;
+  --control-line: #6b7686;
+  --text: #14171d;
+  --text-2: #414a58;
+  --text-3: #545e6d;
+  --pearl: #66531a;
+  --on-pearl: #ffffff;
+  --selected-line: rgba(102, 83, 26, 0.7);
+  --active-tab: #dfe3e9;
+  --wedge-hover: #dde1e7;
+  --above: #844708;
+  --above-tint: rgba(168, 98, 20, 0.12);
+  --within: #1b6257;
+  --within-tint: rgba(40, 125, 112, 0.12);
+  --band: rgba(15, 20, 30, 0.07);
+  --band-edge: rgba(15, 20, 30, 0.5);
+  --band-halo: #eeeff0;
+  --drop: rgba(15, 20, 30, 0.28);
+  --light-colour: rgb(190, 150, 40);
+  --scrim: rgba(20, 23, 29, 0.5);
 }
 
 :root[data-light='calm'] {

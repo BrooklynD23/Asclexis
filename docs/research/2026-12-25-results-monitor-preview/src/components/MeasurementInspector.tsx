@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { longDate, newestFirst, rangePlace, rangeWords } from '../lab';
+import { flagDisagrees, longDate, newestFirst, rangePlace, rangeWords } from '../lab';
 import type { Measurement, SaveState } from '../types';
 import { Icon } from './Icon';
 import { RangeBadge } from './RangeBadge';
@@ -14,9 +14,10 @@ interface Props {
   onOpen: (id: string | null) => void;
   onHover: (id: string | null) => void;
   onCheck: (id: string, checked: boolean) => void;
+  onSource: (id: string) => void;
 }
 
-export function MeasurementInspector({ readings, openId, hoverId, revealId, saves, onOpen, onHover, onCheck }: Props) {
+export function MeasurementInspector({ readings, openId, hoverId, revealId, saves, onOpen, onHover, onCheck, onSource }: Props) {
   return (
     <section className="inspector" aria-labelledby="inspector-title">
       <header>
@@ -35,6 +36,7 @@ export function MeasurementInspector({ readings, openId, hoverId, revealId, save
             onOpen={onOpen}
             onHover={onHover}
             onCheck={onCheck}
+            onSource={onSource}
           />
         ))}
       </ul>
@@ -42,7 +44,7 @@ export function MeasurementInspector({ readings, openId, hoverId, revealId, save
   );
 }
 
-interface CardProps extends Pick<Props, 'onOpen' | 'onHover' | 'onCheck'> {
+interface CardProps extends Pick<Props, 'onOpen' | 'onHover' | 'onCheck' | 'onSource'> {
   reading: Measurement;
   open: boolean;
   lit: boolean;
@@ -50,7 +52,7 @@ interface CardProps extends Pick<Props, 'onOpen' | 'onHover' | 'onCheck'> {
   save: SaveState;
 }
 
-function MeasurementCard({ reading, open, lit, reveal, save, onOpen, onHover, onCheck }: CardProps) {
+function MeasurementCard({ reading, open, lit, reveal, save, onOpen, onHover, onCheck, onSource }: CardProps) {
   const ref = useRef<HTMLLIElement>(null);
   const detailsId = `details-${reading.id}`;
 
@@ -137,6 +139,10 @@ function MeasurementCard({ reading, open, lit, reveal, save, onOpen, onHover, on
             <dd>{reading.readingClarity}</dd>
           </div>
         </dl>
+        {flagDisagrees(reading) && <p className="caution">The report's mark and its range disagree.</p>}
+        <button type="button" className="button is-primary" onClick={() => onSource(reading.id)}>
+          See it on the report
+        </button>
         {reading.checked && (
           <button
             type="button"

@@ -2594,7 +2594,7 @@ Links to: `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `
 
 **Results monitor preview**
 
-A working React and TypeScript mock-up of the Results screen in the matte instrument style the owner asked for, with Overview, Medications and Review values drawn in the same style. All data in it…
+A working React and TypeScript mock-up of the whole app in the matte instrument style the owner asked for, dark by default with a light version. All data in it is made up. `#compare` shows it beside…
 
 ## `docs/research/2026-12-embeddinggemma2-benchmark.md`
 
