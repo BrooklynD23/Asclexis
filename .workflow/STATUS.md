@@ -2,6 +2,11 @@
 
 Newest entry on top. Each entry: what moved, the single next step, open questions, the date.
 
+## 2026-12-25
+- Moved: #820 merged on the owner's word (`d348c13b`). Results screen redesign drawn as a clickable preview, sources and open decisions in `docs/research/2026-12-25-results-monitor-preview/`. No app code changed.
+- Next: the owner tries the preview and picks dark only, or dark with a light version kept.
+- Open: go-ahead for #817, #813, #810, #746, #732, #730; Windows checks for #743, #668, #677; the export print order fix and the stale flag confirm button are built or half built in the session container only and are not pushed.
+
 ## 2026-12-24
 - Moved: BATCH-1224A on branch `claude/brave-hopper-savbu6`: plan for RANGE-EXPORT-PRINT-ORDER, queue status sync (#800 and #821 done; #817 and #820 ready for owner merge). No PR merged: every open PR has an owner or human merge gate. Trial merge of the nine others with #677 left out, on main `0ba0a063`: full backend suite 6975 passed, 16 failed, the same 16 fail on plain main in this container (source: local run, 2026-12-24).
 - Next: the owner decides on merging #820, the backend repair that the confirm button and the doctor-text fix both wait for.

@@ -2590,6 +2590,12 @@ Queue row **JUDGE-NLI-TUNE** and its plan section, lane B: JUDGE-NLI-TUNE. The g
 
 Links to: `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `docs/research/2026-10-22-judge-laya/00-README.md`
 
+## `docs/research/2026-12-25-results-monitor-preview/README.md`
+
+**Results monitor preview**
+
+A working React and TypeScript mock-up of the Results screen in the matte instrument style the owner asked for, with Overview, Medications and Review values drawn in the same style. All data in it…
+
 ## `docs/research/2026-12-embeddinggemma2-benchmark.md`
 
 **EmbeddingGemma 2 benchmark (E-B): results and recommendation**

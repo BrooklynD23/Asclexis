@@ -1,0 +1,55 @@
+/* Asclexis monitor tokens. Reasons sit beside the values so a later edit can argue with them. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: matte, three steps. Depth comes from these steps and hairlines, never from drop shadows. */
+  --canvas: #0a0d12;
+  --rail: #0c0f14;
+  --card: #13171f;
+  --raised: #181e27; /* active nav item, selected card, resting dial wedge */
+  --hairline: rgba(255, 255, 255, 0.06);
+  --hairline-strong: rgba(255, 255, 255, 0.12);
+  --top-edge: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --control-line: #667080; /* switch and field outlines: 3.6:1 on --card (WCAG 1.4.11 asks for 3:1) */
+
+  /* Text */
+  --text: #f3f5f8; /* 16.4:1 on --card */
+  --text-2: #a9b2c0; /* 8.4:1 */
+  --text-3: #8e98a8; /* 6.2:1. The brief's #6b7484 is 3.8:1 on --card, which fails AA */
+
+  /* Pearl marks what is selected, what has focus and the main action. It never says anything about a result. */
+  --pearl: #e5dcbf;
+  --on-pearl: #14171d;
+
+  /* Range status: words and an icon carry the meaning, colour repeats it. Badges only, never a whole card. */
+  --above: #d99b4e;
+  --above-tint: rgba(217, 155, 78, 0.12);
+  --within: #4aa89b;
+  --within-tint: rgba(74, 168, 155, 0.12);
+
+  /* Light. Two places only: the active dial wedge and the active chart point. Calm sets both to zero. */
+  --light: 0.12;
+  --light-area: 0.08;
+
+  /* Type: Inter, for its tall x-height, open 6/8/9 and true tabular figures. Lab values are read in columns. */
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif;
+  --size-value-lg: 34px;
+  --size-value: 24px;
+  --size-title: 22px;
+  --size-heading: 17px;
+  --size-body: 16px;
+  --size-meta: 14px; /* the brief's 12 and 13px were too small for readers who find lab reports hard */
+
+  /* Radius says what a thing is: container, item, control. Only status badges are pills. */
+  --r-card: 16px;
+  --r-item: 12px;
+  --r-control: 8px;
+
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur: 180ms;
+}
+
+:root[data-light='calm'] {
+  --light: 0;
+  --light-area: 0;
+}
