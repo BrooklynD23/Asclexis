@@ -33,9 +33,30 @@ screen now goes: choose a test, read the answer in words, then see the history a
 | `Clinical Diagnostics / Results` | `Lab tests / Results` | Second owner note |
 | Fasting status and doctor notes in the details | Left out | The app does not store either |
 
+## Decided
+
+- 2026-12-25, owner: "keep a light version too, dark by default." The light version is not drawn yet. The app follows the
+  device setting today (UI-DARK-MODE, UI-DARK-LIVE-Q), so this changes the default.
+
+## In the app today, missing from this preview
+
+Read from `src/frontend/src` on 2026-12-25. The app still has all of it.
+
+- **Results:** any number of tests (the dial holds five); panel tabs; Explain this result, with sources, withheld and
+  check-first messages; panel interpretation; questions for the clinician; warning when the printed flag and range
+  disagree; a separate range per report; medicines active at the time; undated values and hidden-unit counts; links from
+  the stricter mode note to the unchecked values; view the source page; PNG and SVG download; privacy override warning.
+- **Review values:** edit a wrong value; view the source page; filter by document; documents needing attention; retry.
+- **Medications:** add, edit, delete; detail page; schedules; reminders and history; skip reasons; dose history,
+  adherence, streaks, achievements; compare with a document; related lab results.
+- **Overview:** first steps for a new user.
+- **Shell:** record search page; command palette pages and actions; profile menu with Lock now; the always-visible
+  "Educational only, not medical advice" line; Documents in the phone tab bar.
+- **Whole screens:** Documents, Ask, Timeline, Pinboards, Follow-ups, Doctor summary and exports, Settings, profile
+  setup, unlock and recovery, About.
+
 ## Needs an owner decision before any of this is built
 
-- Dark only, or keep a light version. The app follows the device setting today (UI-DARK-MODE, UI-DARK-LIVE-Q).
 - "Above report's range" is a word shorter than the approved "Above the report's range" (UI-RANGE-COPY-Q).
 - "In range" is teal here. The app's chip is neutral on purpose.
 - New patient-facing sentence: "Being outside the range is not a diagnosis. Your healthcare provider can tell you what it
