@@ -394,6 +394,7 @@ from modules.interpret import (  # noqa: E402
 )
 from modules.interpret_safety import InterpretationSafetyGuard  # noqa: E402
 from modules.rag import RAGModule  # noqa: E402
+from tests.legacy_eval.harness import AllowJudge  # noqa: E402
 from tests.support.routes import route_client  # noqa: E402
 
 PROFILE = "profile-a"  # route_client's default session
@@ -499,6 +500,8 @@ async def make_vault():
 def _chat(profile_db, question: str, *, agent: bool, runner=None):
     patches = [patch.object(A, "is_agent_enabled", return_value=agent)]
     if not agent:
+        # B-3 R-2: the local advice judge is an explicit ALLOW fake, never a bypass.
+        patches.append(patch("modules.rag.get_model_runner", return_value=AllowJudge()))
         # No embedding model and no reference corpus: the observation context is what is under test.
         patches += [
             patch.object(RAGModule, "_search_vectors_async", AsyncMock(return_value=[])),
