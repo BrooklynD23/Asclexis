@@ -1868,7 +1868,7 @@ async def _build_knowledge_fallback(
             if to_dt is not None:
                 stmt = stmt.where(Observation.collected_at <= to_dt)
             result = await profile_db.execute(
-                stmt.order_by(Observation.collected_at.desc().nullslast()).limit(1)
+                stmt.order_by(*Observation.newest_first()).limit(1)
             )
             return result.scalar_one_or_none()
         except Exception:

@@ -268,7 +268,7 @@ async def get_panel_snapshots(
                 Observation.analyte_canonical.in_(panel_def["analytes"]),
             )
         )
-        .order_by(Observation.collected_at.desc())
+        .order_by(*Observation.newest_first())
     )
     result = await profile_db.execute(query)
     all_obs = result.scalars().all()
@@ -299,10 +299,10 @@ async def get_panel_snapshots(
             )
         )
 
-    def sort_snap(s: PanelSnapshotResponse) -> tuple:
-        # Newest calendar date first; missing date last
-        key_date = s.collection_date or "0000-01-01"
-        return (key_date, s.doc_id)
+    def sort_snap(s: PanelSnapshotResponse) -> str:
+        # Newest calendar date first; missing date last. The sort is stable, so two reports
+        # from one day keep the query's newest_first order.
+        return s.collection_date or "0000-01-01"
 
     snapshots.sort(key=sort_snap, reverse=True)
 
@@ -362,7 +362,9 @@ async def list_observations(
     if needs_verification:
         query = query.where(Observation.user_verified == False)
 
-    query = query.order_by(Observation.collected_at.desc(), Observation.analyte_canonical)
+    query = query.order_by(
+        Observation.collected_at.desc(), Observation.analyte_canonical, *Observation.newest_first()
+    )
 
     result = await profile_db.execute(query)
     observations = result.scalars().all()
@@ -863,7 +865,7 @@ async def get_analyte_trend(
     if to_date:
         query = query.where(Observation.collected_at <= to_date)
 
-    query = query.order_by(Observation.collected_at.asc())
+    query = query.order_by(*Observation.oldest_first())
 
     result = await profile_db.execute(query)
     observations = result.scalars().all()
@@ -1115,7 +1117,7 @@ async def get_panel(
         )
     else:
         # Get most recent for each analyte
-        query = query.order_by(Observation.collected_at.desc())
+        query = query.order_by(*Observation.newest_first())
 
     result = await profile_db.execute(query)
     observations = result.scalars().all()
