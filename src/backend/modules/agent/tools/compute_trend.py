@@ -68,7 +68,7 @@ class ComputeTrendTool:
             stmt = stmt.where(Observation.collected_at >= filters.from_dt)
         if filters.to_dt is not None:
             stmt = stmt.where(Observation.collected_at <= filters.to_dt)
-        stmt = stmt.order_by(Observation.collected_at.asc())
+        stmt = stmt.order_by(*Observation.oldest_first())
 
         async with ctx.db_session() as session:
             result = await session.execute(stmt)

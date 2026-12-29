@@ -380,7 +380,9 @@ async def _fetch_observations(
     if analyte_filter:
         query = query.where(Observation.analyte_canonical.in_(analyte_filter))
 
-    query = query.order_by(Observation.collected_at.desc(), Observation.analyte_canonical)
+    query = query.order_by(
+        Observation.collected_at.desc(), Observation.analyte_canonical, *Observation.newest_first()
+    )
 
     result = await profile_db.execute(query)
     observations = result.scalars().all()
@@ -555,9 +557,9 @@ def _compute_trends(observations: list[dict]) -> list[dict]:
 
     trends = []
     for analyte, obs_list in analyte_groups.items():
-        # Sort by date
+        # Oldest first. The rows arrive newest first, so reverse them: the sort keeps ties in order.
         sorted_obs = sorted(
-            [o for o in obs_list if o.get("collected_at") and o.get("value") is not None],
+            [o for o in reversed(obs_list) if o.get("collected_at") and o.get("value") is not None],
             key=lambda x: x["collected_at"]
         )
 

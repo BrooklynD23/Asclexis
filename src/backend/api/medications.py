@@ -523,7 +523,7 @@ async def get_medication_correlations(
     obs_result = await profile_db.execute(
         select(Observation)
         .where(and_(*conditions))
-        .order_by(Observation.collected_at.asc())
+        .order_by(*Observation.oldest_first())
     )
     observations = list(obs_result.scalars().all())
 

@@ -116,5 +116,20 @@ class Observation(ProfileDatabaseBase):
         cascade="all, delete",
     )
 
+    @classmethod
+    def newest_first(cls) -> tuple:
+        """ORDER BY columns that make "the latest result" one fixed row (SAME-DAY-LATEST).
+
+        Reports often print a date with no time, so results from one day tie on collected_at.
+        The later-imported row wins the tie, then the id. Undated rows come last.
+        Every query that shows, limits or takes the latest result orders by this or oldest_first.
+        """
+        return cls.collected_at.desc().nullslast(), cls.created_at.desc(), cls.id.desc()
+
+    @classmethod
+    def oldest_first(cls) -> tuple:
+        """The exact reverse of newest_first, for charts and trends: the last row is the latest."""
+        return cls.collected_at.asc().nullsfirst(), cls.created_at.asc(), cls.id.asc()
+
     def __repr__(self) -> str:
         return f"<Observation(id={self.id!r}, analyte={self.analyte_canonical!r}, value={self.value!r})>"

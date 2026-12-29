@@ -397,7 +397,7 @@ USER QUESTION: {question}"""
                         # compute_trend tools.
                         Observation.user_verified == True,  # noqa: E712
                     )
-                    .order_by(Observation.collected_at.desc().nullslast())
+                    .order_by(*Observation.newest_first())
                     .limit(5)
                 )
 
