@@ -2,6 +2,14 @@
 
 Newest entry on top. Each entry: what moved, the single next step, open questions, the date.
 
+## 2026-12-29
+- Decided: UI work waits, backend fixes first (owner). That includes the cut-off medicine names (parking lot).
+- Moved: on `claude/brave-hopper-savbu6`: exports print an upside-down range low-to-high (RANGE-EXPORT-PRINT-ORDER); two results from one day now give the same "latest" everywhere (SAME-DAY-LATEST); the chat tool's row limit cuts the oldest results, not the newest; a result with no date no longer breaks the doctor summary and the CSV (EXPORT-UNDATED-CRASH).
+- Moved: architecture drawings, today and proposed, in `docs/research/2026-12-29-architecture-drawings/`.
+- Next: the owner decides whether backups should include the original report files (today they do not, though the Backup screen says so).
+- Open: redaction can mask part of a lab range as a phone number (ask-first file); the Explain button's failed-check answers (parking lot).
+- Open: go-ahead for #817, #813, #810, #746, #732, #730; Windows checks for #743, #668, #677; #677 also fails three newer checks on main.
+
 ## 2026-12-25
 - Moved: #820 merged on the owner's word (`d348c13b`). Results screen redesign drawn as a clickable preview, sources and open decisions in `docs/research/2026-12-25-results-monitor-preview/`. No app code changed.
 - Decided: dark by default, light version kept (owner).

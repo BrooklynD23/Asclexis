@@ -2596,6 +2596,14 @@ Links to: `docs/plans/2026-10-15-build-program/lane-B-interpretation-eval.md`, `
 
 A working React and TypeScript mock-up of the whole app in the matte instrument style the owner asked for, dark by default with a light version. All data in it is made up. `#compare` shows it beside…
 
+## `docs/research/2026-12-29-architecture-drawings/README.md`
+
+**Architecture drawings, 2026-12-29**
+
+Editable draw.io files, drawn with the drawio-design skill the owner chose. Open a `.drawio` file in draw.io or diagrams.net to move boxes; the pictures are copies of the same pages. The hand-kept…
+
+Links to: `docs/architecture/README.md`, `docs/research/2026-12-29-architecture-drawings/current-1-system-today.png`, `docs/research/2026-12-29-architecture-drawings/current-2-report-to-answer.png`, `docs/research/2026-12-29-architecture-drawings/proposed-1-what-would-change.png`, `docs/research/2026-12-29-architecture-drawings/proposed-2-system-after.png`
+
 ## `docs/research/2026-12-embeddinggemma2-benchmark.md`
 
 **EmbeddingGemma 2 benchmark (E-B): results and recommendation**
