@@ -211,7 +211,7 @@ class ExportModule:
     def _format_abnormal_values(self, observations: list[dict]) -> str:
         """Format abnormal values section."""
         lines = []
-        for obs in sorted(observations, key=lambda x: x.get("collected_at", datetime.min), reverse=True):
+        for obs in sorted(observations, key=lambda x: x.get("collected_at") or datetime.min, reverse=True):
             date_str = obs.get("collected_at", "").strftime("%Y-%m-%d") if obs.get("collected_at") else "Unknown date"
             lines.append(
                 f"• {obs['analyte_canonical']}: {obs['value']} {obs.get('unit', '')} "
@@ -310,7 +310,7 @@ class ExportModule:
         ])
 
         # Data rows
-        for obs in sorted(observations, key=lambda x: (x.get("analyte_canonical", ""), x.get("collected_at", datetime.min))):
+        for obs in sorted(observations, key=lambda x: (x.get("analyte_canonical", ""), x.get("collected_at") or datetime.min)):
             date_str = obs.get("collected_at", "").strftime("%Y-%m-%d") if obs.get("collected_at") else ""
             writer.writerow([
                 date_str,
