@@ -31,6 +31,7 @@ from core.security import (
     seal_key_with_dpapi,
     unseal_key_with_dpapi,
     revoke_jwt_token,
+    end_profile_sessions,
     KeySealingError,
 )
 from core.rate_limiter import auth_rate_limiter, recovery_rate_limiter
@@ -578,9 +579,13 @@ async def logout(
     encryption keys from memory.
 
     Phase 4: Revokes the current JWT (by `jti`) so it cannot be reused after logout.
+
+    LOCK-REVOKE-ALL: also ends every other session of this profile (owner ruling
+    2026-12-10), so a second login of the same profile is logged out with it.
     """
     if session.token_jti:
         revoke_jwt_token(session.token_jti, int(session.expires_at.timestamp()))
+    end_profile_sessions(session.profile_id)
 
     result = await db.execute(select(Profile).where(Profile.id == session.profile_id))
     profile = result.scalar_one_or_none()
@@ -1194,6 +1199,9 @@ async def lock_profile(
 
     Phase 3: Closes the per-profile encrypted database and clears
     encryption keys from memory, preventing further access until unlock.
+
+    LOCK-REVOKE-ALL: ends every session of this profile, not only the caller's
+    (owner ruling 2026-12-10). Unlock or login mints a new one.
     """
     result = await db.execute(select(Profile).where(Profile.id == profile_id))
     profile = result.scalar_one_or_none()
@@ -1222,10 +1230,12 @@ async def lock_profile(
         finally:
             await close_profile_database_on_logout(profile_id)
     finally:
-        # Revoke the current JWT so the session can't be reused after locking, even
+        # Revoke the current JWT and end every other session of this profile
+        # (LOCK-REVOKE-ALL), so no token of it can be reused after locking, even
         # when the export purge or the close raised (the error still propagates).
         if session.token_jti:
             revoke_jwt_token(session.token_jti, int(session.expires_at.timestamp()))
+        end_profile_sessions(profile_id)
 
     logger.info(f"Profile locked: {profile_id}")
 
