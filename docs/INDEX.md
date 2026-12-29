@@ -20,7 +20,7 @@ Links to: `.claude/skills/README.md`, `CLAUDE.md`, `docs/00_architecture_plans_i
 
 Behavioral rules for AI agents working in this repo. Repo facts, commands, and architecture live in AGENT.md — read it first.
 
-Links to: `AGENT.md`, `docs/agentic/harness.md`, `docs/agentic/recurring-failures.md`
+Links to: `AGENT.md`, `docs/agentic/harness.md`, `docs/agentic/recurring-failures.md`, `docs/agentic/rule-enforcers.md`
 
 ## `README.md`
 
@@ -207,6 +207,14 @@ Links to: `docs/agentic/evals.md`, `docs/agentic/harness.md`, `docs/agentic/mcp-
 rsi-loop reads two logs that are git-ignored, so they stay on the machine that wrote them: - `.claude/logs/rsi/<date>.jsonl`, written by the `asclexis-rsi` mod when the session starts with…
 
 Links to: `docs/agentic/rsi-runs/2026-10-21-laptop/summary.json`, `docs/agentic/rsi-runs/2026-10-22-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-24-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-26-gpubox/summary.json`, `docs/agentic/rsi-runs/2026-10-31-gpubox/summary.json`, `docs/archive/evidence-manifest.md`
+
+## `docs/agentic/rule-enforcers.md`
+
+**Rule Enforcers**
+
+One table that pairs each agent rule with the check that enforces it, the test that plants a violation and proves the check bites, and the level of that check. A rule nothing enforces is listed too,…
+
+Links to: `docs/capstone-report/owner-decisions-2026-09-27.md`
 
 ## `docs/agile/AGILE_PLAN.md`
 
