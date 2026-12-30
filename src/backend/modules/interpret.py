@@ -914,7 +914,7 @@ class InterpretModule:
                     Observation.id != observation.id,
                     Observation.user_verified == True,  # noqa: E712
                     Observation.collected_at < observation.collected_at,
-                ).order_by(Observation.collected_at.desc()).limit(5)
+                ).order_by(*Observation.newest_first()).limit(5)
             )
             hist_obs = historical.scalars().all()
 

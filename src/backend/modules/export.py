@@ -17,6 +17,7 @@ from io import StringIO
 from typing import Optional
 
 from core.time import utcnow
+from modules.reference_range import ordered_range
 
 
 @dataclass
@@ -70,7 +71,7 @@ NEAR_DUE_WINDOW_DAYS = 14
 
 def _ref_text(obs: dict) -> str:
     """EXPORT-REF-NONE: say what is known about the reference range, never "None"."""
-    low, high = obs.get("ref_low"), obs.get("ref_high")
+    low, high = ordered_range(obs.get("ref_low"), obs.get("ref_high"))
     if low is not None and high is not None:
         return f"{low}-{high}"
     if high is not None:
@@ -211,7 +212,7 @@ class ExportModule:
     def _format_abnormal_values(self, observations: list[dict]) -> str:
         """Format abnormal values section."""
         lines = []
-        for obs in sorted(observations, key=lambda x: x.get("collected_at", datetime.min), reverse=True):
+        for obs in sorted(observations, key=lambda x: x.get("collected_at") or datetime.min, reverse=True):
             date_str = obs.get("collected_at", "").strftime("%Y-%m-%d") if obs.get("collected_at") else "Unknown date"
             lines.append(
                 f"• {obs['analyte_canonical']}: {obs['value']} {obs.get('unit', '')} "
@@ -310,7 +311,7 @@ class ExportModule:
         ])
 
         # Data rows
-        for obs in sorted(observations, key=lambda x: (x.get("analyte_canonical", ""), x.get("collected_at", datetime.min))):
+        for obs in sorted(observations, key=lambda x: (x.get("analyte_canonical", ""), x.get("collected_at") or datetime.min)):
             date_str = obs.get("collected_at", "").strftime("%Y-%m-%d") if obs.get("collected_at") else ""
             writer.writerow([
                 date_str,

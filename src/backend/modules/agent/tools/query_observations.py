@@ -98,7 +98,7 @@ class QueryObservationsTool:
                     Observation.id.label("oid"),
                     func.row_number().over(
                         partition_by=Observation.analyte_canonical,
-                        order_by=Observation.collected_at.desc(),
+                        order_by=Observation.newest_first(),
                     ).label("rn"),
                 )
                 .subquery()
@@ -107,9 +107,9 @@ class QueryObservationsTool:
                 select(Observation)
                 .join(ranked, Observation.id == ranked.c.oid)
                 .where(ranked.c.rn == 1)
-                .order_by(Observation.collected_at.desc())
             )
-        stmt = stmt.limit(args.limit)
+        # Newest first, so the limit cuts the oldest rows, never the latest one.
+        stmt = stmt.order_by(*Observation.newest_first()).limit(args.limit)
 
         async with ctx.db_session() as session:
             result = await session.execute(stmt)
