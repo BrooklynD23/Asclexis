@@ -39,6 +39,16 @@ WAIVERS: dict[str, dict[str, str]] = {
         "owner": "dangtran1022@gmail.com",
         "expires": "2026-12-30",
     },
+    "CVE-2026-137940": {
+        "package": "pillow",
+        "reason": (
+            "No patched release exists (pillow 13.0.0 is the latest). The "
+            "integer overflow is in ImageMath's divide and modulo operators; "
+            "no backend file imports or calls ImageMath."
+        ),
+        "owner": "BrooklynD23",
+        "expires": "2027-01-29",
+    },
 }
 
 
