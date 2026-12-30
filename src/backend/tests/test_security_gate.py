@@ -175,3 +175,40 @@ def test_hc_secgate_007_cli_boundary_exits_2_on_missing_report(tmp_path):
 
     assert result.returncode == 2, result.stdout + result.stderr
     assert "ERROR" in result.stdout
+
+
+def test_hc_secgate_008_pillow_waiver_covers_one_cve_and_lapses(tmp_path, capsys, monkeypatch):
+    """HC-SECGATE-008 (PILLOW-CVE-WAIVER): the waiver covers CVE-2026-137940 only, matched
+    through the alias pip-audit reports it under, and stops working after 2027-01-29.
+
+    It also pins the reason: the waiver holds only while no backend file uses ImageMath.
+    """
+    import datetime as _datetime
+
+    def run(alias: str, today: tuple[int, int, int]) -> int:
+        class _FixedDate(_datetime.date):
+            @classmethod
+            def today(cls):
+                return _datetime.date(*today)
+
+        monkeypatch.setattr(security_gate, "date", _FixedDate)
+        report = {"dependencies": [{"name": "pillow", "version": "13.0.0", "vulns": [
+            {"id": "GHSA-rr9w-vmjp-9cg9", "aliases": [alias], "description": "ImageMath"}]}]}
+        return main([
+            "--bandit", _write(tmp_path / "bandit-report.json", CLEAN_BANDIT),
+            "--pip-audit", _write(tmp_path / "pip-audit-report.json", report),
+        ])
+
+    assert run("CVE-2026-137940", (2027, 1, 29)) == 0
+    assert run("CVE-2026-137940", (2027, 1, 30)) == 1
+    assert "EXPIRED" in capsys.readouterr().out
+    assert run("CVE-2026-999999", (2027, 1, 1)) == 1
+
+    backend = Path(__file__).resolve().parent.parent
+    users = [
+        str(path.relative_to(backend))
+        for folder in ("api", "core", "models", "modules", "monitoring", "scripts", "security")
+        for path in (backend / folder).rglob("*.py")
+        if "ImageMath" in path.read_text(encoding="utf-8")
+    ]
+    assert not users, f"the waiver's reason no longer holds: {users}"
