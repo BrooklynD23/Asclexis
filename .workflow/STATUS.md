@@ -2,6 +2,12 @@
 
 Newest entry on top. Each entry: what moved, the single next step, open questions, the date.
 
+## 2026-12-30
+- Decided (owner, verbatim): "Reports are no longer relevant, we are developing this without senior report in any scopes moving forward". Read as the CS4610 senior (capstone) report, not patients' lab reports. No file moved or deleted; `docs/capstone-report/owner-decisions-2026-09-27.md` stays the live decision record.
+- Moved: status check only. No open PR and no unfinished queue row is report work. The About page still says "Capstone project" (UI, on hold).
+- Next: the owner decides whether backups should include the original files a patient imported.
+- Open: main fails its Security Scan on a published Pillow 13.0.0 hole (CVE-2026-137940); the weekly npm audit is still red; #732 and #677 fail the licence gate on ask-first auth files.
+
 ## 2026-12-29
 - Decided: UI work waits, backend fixes first (owner). That includes the cut-off medicine names (parking lot).
 - Moved: on `claude/brave-hopper-savbu6`: exports print an upside-down range low-to-high (RANGE-EXPORT-PRINT-ORDER); two results from one day now give the same "latest" everywhere (SAME-DAY-LATEST); the chat tool's row limit cuts the oldest results, not the newest; a result with no date no longer breaks the doctor summary and the CSV (EXPORT-UNDATED-CRASH).
