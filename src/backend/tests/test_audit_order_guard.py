@@ -104,6 +104,8 @@ CLASSIFICATION: dict[str, str] = {
     "api/model_settings.py::update_gamification_settings": "C",
     "api/model_settings.py::update_ocr_settings": "C",
     "api/model_settings.py::update_agent_settings": "C",
+    "api/model_settings.py::set_llm_provider":
+        "excluded: runtime provider switch, no vault write; audit_and_commit only",
     "api/notifications.py::get_notification_settings": "excluded: read route, audit_and_commit only",
     "api/notifications.py::update_notification_settings": "C",
     "api/notifications.py::get_notification_history": "excluded: read route, audit_and_commit only",

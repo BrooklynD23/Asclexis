@@ -932,9 +932,9 @@ async def get_llm_provider(session: RequireAuth, probe: bool = True):
 async def set_llm_provider(
     request: ProviderSetRequest,
     session: RequireAuth,
+    master_db: AsyncSession = Depends(get_db),
 ):
     """Switch the active LLM provider at runtime."""
-    _ = session
     from core.config import settings as app_settings
     from core.llm.factory import reset_provider
     from core.llm.ollama_provider import _assert_localhost
@@ -963,6 +963,17 @@ async def set_llm_provider(
         request.llm_provider,
         request.llm_model or "(auto)",
         session.profile_id,
+    )
+
+    # The provider only: the model name is free text and never goes in an audit row.
+    await audit_and_commit(
+        master_db,
+        create_audit_log,
+        event_type="settings.provider.update",
+        action="settings.provider.update",
+        profile_id=session.profile_id,
+        entity_type="settings",
+        entity_id=request.llm_provider,
     )
 
     return ProviderInfoResponse(

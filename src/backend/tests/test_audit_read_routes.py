@@ -17,6 +17,9 @@ HC-ARR-010       fail closed: a master DB that cannot commit means the view is n
 HC-ARR-011       every handler in api/ reaches an audit sink or is named in
                  UNAUDITED_ROUTES with a reason; stale entries fail too.
 HC-ARR-012       break-it: a new unaudited handler in a synthetic tree is reported.
+HC-ARR-013       switching the AI provider writes one row that names the provider and
+                 never the model (free text), and is not reported done if it cannot be
+                 audited.
 
 Route tests go through HTTP via `tests/support/routes.py::route_client`
 (recurring-failures #1).
@@ -37,6 +40,7 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
+from types import SimpleNamespace
 from typing import Any, Optional
 
 import pytest
@@ -49,6 +53,7 @@ import models.response_feedback  # noqa: F401  (MODELS-INIT-FEEDBACK: not in mod
 from api.assistant import router as assistant_router
 from api.feedback import router as feedback_router
 from api.medications import router as medications_router
+from api.model_settings import router as model_settings_router
 from core.auth import get_profile_db_session
 from core.database import Base
 from core.profile_database import ProfileDatabaseBase
@@ -442,9 +447,6 @@ UNAUDITED_ROUTES: dict[str, str] = {
         "no profile data: process-wide scheduler state and counts",
     "api/wearables.py::wearables_status":
         "no profile data: one process-wide feature-flag boolean (WEAR-01)",
-    # Task 3 waits on the open L0 ruling PROVIDER-AUDIT.
-    "api/model_settings.py::set_llm_provider":
-        "process-wide runtime switch, no profile data; pending L0 ruling PROVIDER-AUDIT",
 }
 
 
@@ -499,3 +501,47 @@ def test_hc_arr_012_break_it_new_unaudited_vault_read_is_reported(tmp_path):
     unaudited = {k for k, audits in reach.items() if not audits}
     assert unaudited == {"api/zz.py::zz_read"}
     assert unaudited - set(UNAUDITED_ROUTES) == {"api/zz.py::zz_read"}
+
+
+# --- HC-ARR-013: the provider switch ----------------------------------------
+
+
+@pytest.fixture
+def _provider_switch(monkeypatch):
+    """A stub provider: the route runs for real, nothing loads a model or keeps the switch."""
+    import core.config
+    import core.llm.factory as factory
+
+    caps = SimpleNamespace(context_len=1, multimodal=False, function_calling=False,
+                           streaming=False, provider_name="stub", model_name="stub")
+    stub = SimpleNamespace(capabilities=lambda: caps, is_available=lambda: True)
+    for field in ("llm_provider", "llm_model"):
+        monkeypatch.setattr(core.config.settings, field, getattr(core.config.settings, field))
+    monkeypatch.setattr(factory, "reset_provider", lambda: None)
+    monkeypatch.setattr(factory, "get_provider", lambda: stub)
+
+
+def _switch(provider: str, master, **kwargs):
+    with route_client(model_settings_router, "/settings/model", PROFILE, master, **kwargs) as client:
+        return client.put("/settings/model/provider",
+                          json={"llm_provider": provider, "llm_model": S_MODEL})
+
+
+@pytest.mark.parametrize("provider", ["llama_cpp", "ollama"])
+def test_hc_arr_013_provider_switch_is_audited_without_the_model_name(_provider_switch, provider):
+    master = _RecordingMasterDb()
+    response = _switch(provider, master)
+    assert response.status_code == 200, response.text
+    (row,) = master.audit_rows()
+    assert (row.event_type, row.profile_id, row.entity_type, row.entity_id) == (
+        "settings.provider.update", PROFILE, "settings", provider)
+    assert master.commits == 1
+    for column in AuditLog.__table__.columns:
+        assert S_MODEL not in str(getattr(row, column.name)), column.name
+
+
+@pytest.mark.asyncio
+async def test_hc_arr_013_an_unaudited_switch_is_not_reported_as_done(_provider_switch, failing_master):
+    failing_master.fail_on = 1
+    response = _switch("ollama", failing_master, raise_server_exceptions=False)
+    assert response.status_code >= 500
